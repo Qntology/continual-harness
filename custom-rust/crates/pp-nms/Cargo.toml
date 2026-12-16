@@ -1,0 +1,17 @@
+[package]
+name = "pp-nms"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pp-types.workspace = true
+serde.workspace = true
+pp-vision.workspace = true
+candle-core.workspace = true
+
+[features]
+default = ["vulkan"]
+vulkan = ["candle-core/vulkan"]
+rocm = ["candle-core/rocm"]
+

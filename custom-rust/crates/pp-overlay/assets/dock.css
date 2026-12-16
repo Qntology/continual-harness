@@ -1,0 +1,6 @@
+:root { --scrim: rgba(6, 7, 10, 0.78); --ring: #ffffff; --ring2: #000000; }
+html, body { margin: 0; background: transparent; font-family: system-ui, sans-serif; user-select: none; }
+#poke-pilot-dock { display: flex; gap: 8px; padding: 8px; }
+.dock-btn { min-width: 56px; min-height: 56px; border-radius: 10px; border: 2px solid var(--ring); outline: 2px solid var(--ring2); background: #1b1e26; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; }
+.dock-btn[data-state="armed"] { box-shadow: 0 0 0 3px var(--ring), 0 0 0 6px var(--ring2); }
+.badge { font-weight: 700; font-size: 12px; min-height: 14px; }

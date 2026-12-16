@@ -1,0 +1,21 @@
+{
+  "bridge_params": 2364672,
+  "metric_params": 6511624,
+  "val_text_top1": 0.942857,
+  "val_mm_top1": 1.0,
+  "val_chrome_misselect_rate": 0.0,
+  "val_polarity_confusion_rate": 0.0,
+  "vha_merge_cos_min": 0.999999881,
+  "vha_singular_value_range": [
+    0.9218,
+    1.0798
+  ],
+  "val_watchdog_triggers_txt": 0,
+  "val_watchdog_triggers_mm": 0,
+  "watchdog_bounds": [
+    1.0428798198699951,
+    1273.9505615234375
+  ],
+  "elapsed_s": 293.43,
+  "fp16_tensors": 0
+}

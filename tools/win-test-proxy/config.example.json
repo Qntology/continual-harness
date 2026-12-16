@@ -1,0 +1,6 @@
+{
+  "distro": "Ubuntu",
+  "repoPath": "C:\\Users\\lp\\Documents\\GitHub\\continual-harness",
+  "wslPython": ".venv/bin/python",
+  "port": 8000
+}

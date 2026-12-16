@@ -1,0 +1,244 @@
+{
+  "all_passed": true,
+  "gpu_backend": "candle-rocm-vulkan:Vulkan(0)",
+  "runner": "raon-pokepilot-rust",
+  "schema": "emerald-rom-benchmark/1",
+  "stages": [
+    {
+      "battles_seen": 0,
+      "end_location": "MOVING_VAN",
+      "gpu_infer_ms_total": 1009.75,
+      "in_game_60fps_s": 14.67,
+      "live_vision_family_acc": 0.9595959595959596,
+      "missing": [],
+      "passed": true,
+      "required": [
+        "GAME_RUNNING",
+        "PLAYER_NAME_SET",
+        "INTRO_CUTSCENE_COMPLETE"
+      ],
+      "stage": "00_init",
+      "steps": 104,
+      "trap_blocks": 0,
+      "vision_confusion": {
+        "dialog": {
+          "battle_moves": 1,
+          "dialog": 64
+        },
+        "field_overworld": {
+          "battle_root": 2,
+          "dialog": 1,
+          "field_overworld": 31
+        }
+      },
+      "vision_head_steps": 115,
+      "vision_watchdog_triggers": 0,
+      "wall_clock_s": 13.55
+    },
+    {
+      "battles_seen": 0,
+      "end_location": "LITTLEROOT TOWN MAYS HOUSE 2F",
+      "gpu_infer_ms_total": 3407.09,
+      "in_game_60fps_s": 171.77,
+      "live_vision_family_acc": 0.989041095890411,
+      "missing": [],
+      "passed": true,
+      "required": [
+        "LITTLEROOT_TOWN",
+        "PLAYER_HOUSE_ENTERED",
+        "PLAYER_BEDROOM",
+        "CLOCK_SET",
+        "RIVAL_HOUSE",
+        "RIVAL_BEDROOM"
+      ],
+      "stage": "01_tutorial",
+      "steps": 697,
+      "trap_blocks": 0,
+      "vision_confusion": {
+        "dialog": {
+          "dialog": 116
+        },
+        "field_overworld": {
+          "battle_root": 4,
+          "field_overworld": 245
+        }
+      },
+      "vision_head_steps": 368,
+      "vision_watchdog_triggers": 0,
+      "wall_clock_s": 56.18
+    },
+    {
+      "battles_seen": 0,
+      "end_location": "ROUTE 101",
+      "gpu_infer_ms_total": 649.51,
+      "in_game_60fps_s": 26.93,
+      "live_vision_family_acc": 0.971830985915493,
+      "missing": [],
+      "passed": true,
+      "required": [
+        "ROUTE_101",
+        "STARTER_CHOSEN"
+      ],
+      "stage": "02_starter",
+      "steps": 114,
+      "trap_blocks": 0,
+      "vision_confusion": {
+        "dialog": {
+          "dialog": 32
+        },
+        "field_overworld": {
+          "battle_root": 2,
+          "field_overworld": 37
+        }
+      },
+      "vision_head_steps": 72,
+      "vision_watchdog_triggers": 0,
+      "wall_clock_s": 11.83
+    },
+    {
+      "battles_seen": 6,
+      "end_location": "LITTLEROOT TOWN PROFESSOR BIRCHS LAB",
+      "gpu_infer_ms_total": 3633.95,
+      "in_game_60fps_s": 239.37,
+      "live_vision_family_acc": 0.9896640826873385,
+      "missing": [],
+      "passed": true,
+      "required": [
+        "BIRCH_LAB_VISITED",
+        "OLDALE_TOWN",
+        "ROUTE_103",
+        "RIVAL_BATTLE_WON",
+        "RECEIVED_POKEDEX"
+      ],
+      "stage": "03_birch",
+      "steps": 1307,
+      "trap_blocks": 0,
+      "vision_confusion": {
+        "battle": {
+          "battle_moves": 11,
+          "battle_root": 91,
+          "field_overworld": 1
+        },
+        "dialog": {
+          "dialog": 65
+        },
+        "field_overworld": {
+          "battle_root": 3,
+          "field_overworld": 216
+        }
+      },
+      "vision_head_steps": 396,
+      "vision_watchdog_triggers": 0,
+      "wall_clock_s": 69.4
+    },
+    {
+      "battles_seen": 7,
+      "end_location": "PETALBURG CITY GYM",
+      "gpu_infer_ms_total": 3606.09,
+      "in_game_60fps_s": 253.73,
+      "live_vision_family_acc": 0.9869451697127938,
+      "missing": [],
+      "passed": true,
+      "required": [
+        "ROUTE_102",
+        "PETALBURG_CITY",
+        "DAD_FIRST_MEETING",
+        "GYM_EXPLANATION"
+      ],
+      "stage": "04_rival",
+      "steps": 1516,
+      "trap_blocks": 0,
+      "vision_confusion": {
+        "battle": {
+          "battle_moves": 14,
+          "battle_root": 132,
+          "field_overworld": 3
+        },
+        "dialog": {
+          "dialog": 34
+        },
+        "field_overworld": {
+          "battle_root": 2,
+          "field_overworld": 198
+        }
+      },
+      "vision_head_steps": 390,
+      "vision_watchdog_triggers": 0,
+      "wall_clock_s": 68.52
+    },
+    {
+      "battles_seen": 13,
+      "end_location": "RUSTBORO CITY",
+      "gpu_infer_ms_total": 8237.58,
+      "in_game_60fps_s": 615.9,
+      "live_vision_family_acc": 0.983963344788087,
+      "missing": [],
+      "passed": true,
+      "required": [
+        "ROUTE_104_SOUTH",
+        "PETALBURG_WOODS",
+        "TEAM_AQUA_GRUNT_DEFEATED",
+        "ROUTE_104_NORTH",
+        "RUSTBORO_CITY"
+      ],
+      "stage": "05_petalburg",
+      "steps": 3993,
+      "trap_blocks": 0,
+      "vision_confusion": {
+        "battle": {
+          "battle_moves": 57,
+          "battle_root": 405,
+          "field_overworld": 3
+        },
+        "dialog": {
+          "dialog": 47
+        },
+        "field_overworld": {
+          "battle_root": 10,
+          "field_overworld": 350,
+          "modal_confirm": 1
+        }
+      },
+      "vision_head_steps": 884,
+      "vision_watchdog_triggers": 0,
+      "wall_clock_s": 149.49
+    },
+    {
+      "battles_seen": 6,
+      "end_location": "RUSTBORO CITY GYM",
+      "gpu_infer_ms_total": 8005.22,
+      "in_game_60fps_s": 526.3,
+      "live_vision_family_acc": 0.9694477085781433,
+      "missing": [],
+      "passed": true,
+      "required": [
+        "RUSTBORO_GYM_ENTERED",
+        "STONE_BADGE"
+      ],
+      "stage": "06_road",
+      "steps": 3456,
+      "trap_blocks": 0,
+      "vision_confusion": {
+        "battle": {
+          "battle_moves": 64,
+          "battle_root": 413,
+          "dialog": 17,
+          "field_overworld": 6
+        },
+        "dialog": {
+          "dialog": 196
+        },
+        "field_overworld": {
+          "battle_root": 3,
+          "field_overworld": 152
+        }
+      },
+      "vision_head_steps": 870,
+      "vision_watchdog_triggers": 0,
+      "wall_clock_s": 159.7
+    }
+  ],
+  "stages_passed": 7,
+  "stages_total": 7,
+  "vision_watchdog_triggers": 0
+}
