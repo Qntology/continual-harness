@@ -1,0 +1,165 @@
+{
+  "total_maps": 518,
+  "hm_blocking_objects": {
+    "OBJ_EVENT_GFX_BERRY_TREE": 88,
+    "OBJ_EVENT_GFX_PUSHABLE_BOULDER": 59,
+    "OBJ_EVENT_GFX_BREAKABLE_ROCK": 44,
+    "OBJ_EVENT_GFX_CUTTABLE_TREE": 33
+  },
+  "tall_sliced_indoor_count": 14,
+  "tall_sliced_indoor": [
+    {
+      "name": "ArtisanCave_B1F",
+      "w": 46,
+      "h": 54
+    },
+    {
+      "name": "FarawayIsland_Entrance",
+      "w": 34,
+      "h": 46
+    },
+    {
+      "name": "JaggedPass",
+      "w": 30,
+      "h": 46
+    },
+    {
+      "name": "MeteorFalls_1F_1R",
+      "w": 30,
+      "h": 42
+    },
+    {
+      "name": "MtChimney",
+      "w": 40,
+      "h": 47
+    },
+    {
+      "name": "MtPyre_Exterior",
+      "w": 38,
+      "h": 51
+    },
+    {
+      "name": "NavelRock_Fork",
+      "w": 27,
+      "h": 86
+    },
+    {
+      "name": "NewMauville_Inside",
+      "w": 41,
+      "h": 41
+    },
+    {
+      "name": "PetalburgCity_Gym",
+      "w": 9,
+      "h": 112
+    },
+    {
+      "name": "PetalburgWoods",
+      "w": 48,
+      "h": 44
+    },
+    {
+      "name": "SeafloorCavern_Room9",
+      "w": 27,
+      "h": 46
+    },
+    {
+      "name": "SootopolisCity",
+      "w": 60,
+      "h": 60
+    },
+    {
+      "name": "Underwater_SealedChamber",
+      "w": 22,
+      "h": 48
+    },
+    {
+      "name": "VictoryRoad_1F",
+      "w": 46,
+      "h": 45
+    }
+  ],
+  "trainer_arena_count": 61,
+  "trainer_arenas": [
+    {
+      "name": "AbandonedShip_Rooms2_1F",
+      "trainers": 4
+    },
+    {
+      "name": "AbandonedShip_Rooms_1F",
+      "trainers": 2
+    },
+    {
+      "name": "AquaHideout_B1F",
+      "trainers": 4
+    },
+    {
+      "name": "AquaHideout_B2F",
+      "trainers": 3
+    },
+    {
+      "name": "BattlePyramidSquare01",
+      "trainers": 4
+    },
+    {
+      "name": "BattlePyramidSquare02",
+      "trainers": 4
+    },
+    {
+      "name": "BattlePyramidSquare03",
+      "trainers": 4
+    },
+    {
+      "name": "BattlePyramidSquare04",
+      "trainers": 4
+    },
+    {
+      "name": "BattlePyramidSquare05",
+      "trainers": 4
+    },
+    {
+      "name": "BattlePyramidSquare06",
+      "trainers": 4
+    },
+    {
+      "name": "BattlePyramidSquare07",
+      "trainers": 4
+    },
+    {
+      "name": "BattlePyramidSquare08",
+      "trainers": 4
+    },
+    {
+      "name": "BattlePyramidSquare09",
+      "trainers": 4
+    },
+    {
+      "name": "BattlePyramidSquare10",
+      "trainers": 4
+    },
+    {
+      "name": "BattlePyramidSquare11",
+      "trainers": 4
+    },
+    {
+      "name": "BattlePyramidSquare12",
+      "trainers": 4
+    },
+    {
+      "name": "BattlePyramidSquare13",
+      "trainers": 4
+    },
+    {
+      "name": "BattlePyramidSquare14",
+      "trainers": 4
+    },
+    {
+      "name": "BattlePyramidSquare15",
+      "trainers": 4
+    },
+    {
+      "name": "BattlePyramidSquare16",
+      "trainers": 4
+    }
+  ]
+}

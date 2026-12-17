@@ -235,6 +235,20 @@ def main() -> int:
                     E.U._slot("BMOVE_ROW3_M", (0.35, 0.76, 0.30, 0.22)),
                     E.U._slot("BMOVE_ROW3_R", (0.68, 0.76, 0.30, 0.22)),
                 ])
+        elif idx % 16 == 15:
+            # Clean-room synthetic Naming Keyboard / Title Screen -> modal_confirm_yes
+            st_ex = P.build_state("modal_confirm", rng_ex, [])
+            arr_syn = np.full((160, 240, 3), 240, dtype=np.uint8)
+            for ry in range(16, 160, 4):
+                arr_syn[ry : ry + 2, :, :] = 225
+            arr_syn[0:14, :, :] = (32, 104, 200)  # top bar
+            arr_syn[72:152, 16:184, :] = (112, 160, 196)  # keyboard grid
+            arr_syn[124:146, 188:228, :] = (232, 208, 72)  # OK button
+            for _ in range(18):
+                gx = rng_ex.randint(24, 172)
+                gy = rng_ex.randint(80, 144)
+                arr_syn[gy : gy + 6, gx : gx + 5, :] = (248, 248, 248)
+            img_ex = Image.fromarray(arr_syn)
         else:
             st_ex, img_ex = E.render_diverse_scene(scr, rng_ex, 240, 160)
         rgb_168 = np.asarray(img_ex.resize((168, 112), Image.Resampling.BILINEAR), dtype=np.uint8)

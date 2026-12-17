@@ -1,0 +1,110 @@
+{
+  "version": "v4_knowledge_grounded_master",
+  "principle": "100% Zero-Hardcoding Neural-First + Generic Physical Laws. Offline knowledge base (custom-rust/knowledge/) drives ONE complete, zero-gap distillation pass covering Stage 00 -> Stage 09 (Hall of Fame). ZERO map/milestone/facility strings inside runtime agent policy.",
+  "models": {
+    "teacher_llm": "KRAFTON/Raon-1-nano",
+    "forbidden_models": ["EmbeddingGemma-2", "google/embeddinggemma"],
+    "dtype_policy": "F32_ONLY_ZERO_FP16",
+    "runtime_hardware": "AMD RX 6600 Vulkan (candle-rocm-vulkan)"
+  },
+  "part_a_vision_dagger_v4": {
+    "baseline_audit": {
+      "passed": 14,
+      "total": 29,
+      "accuracy": 0.4828,
+      "source": "custom-rust/knowledge/06_ui_states_fly_scout.json"
+    },
+    "target_audit_gate_before_bridge": {
+      "min_passed": 28,
+      "total": 29,
+      "min_accuracy": 0.965
+    },
+    "blind_spots_to_ingest_from_live_ui_frames": [
+      {"tag": "02_intro_menu_or_birch", "png": "ui_frames/02_intro_menu_or_birch.png", "target_class": "modal_confirm_yes", "old_wrong_pred": "field_path_progress"},
+      {"tag": "11_start_menu", "png": "ui_frames/11_start_menu.png", "target_class": "modal_cancel_no", "old_wrong_pred": "field_path_progress"},
+      {"tag": "12_pokedex_menu", "png": "ui_frames/12_pokedex_menu.png", "target_class": "modal_cancel_no", "old_wrong_pred": "bag_use_potion"},
+      {"tag": "13_party_menu", "png": "ui_frames/13_party_menu.png", "target_class": "battle_party_switch", "old_wrong_pred": "bag_use_potion"},
+      {"tag": "14_bag_items_pocket", "png": "ui_frames/14_bag_items_pocket.png", "target_class": "bag_use_potion", "old_wrong_pred": "battle_party_switch"},
+      {"tag": "15_bag_pokeballs_pocket", "png": "ui_frames/15_bag_pokeballs_pocket.png", "target_class": "bag_use_potion", "old_wrong_pred": "battle_party_switch"},
+      {"tag": "16_bag_tmhm_pocket", "png": "ui_frames/16_bag_tmhm_pocket.png", "target_class": "bag_use_potion", "old_wrong_pred": "battle_party_switch"},
+      {"tag": "17_bag_berries_pocket", "png": "ui_frames/17_bag_berries_pocket.png", "target_class": "bag_use_potion", "old_wrong_pred": "battle_party_switch"},
+      {"tag": "18_bag_keyitems_pocket", "png": "ui_frames/18_bag_keyitems_pocket.png", "target_class": "bag_use_potion", "old_wrong_pred": "battle_party_switch"},
+      {"tag": "21_battle_bag_menu", "png": "ui_frames/21_battle_bag_menu.png", "target_class": "battle_bag_heal", "old_wrong_pred": "battle_fight"},
+      {"tag": "22_battle_party_switch", "png": "ui_frames/22_battle_party_switch.png", "target_class": "battle_party_switch", "old_wrong_pred": "bag_use_potion"},
+      {"tag": "26_pc_storage_menu", "png": "ui_frames/26_pc_storage_menu.png", "target_class": "pc_withdraw_essential", "old_wrong_pred": "dialog_wait_spinner"},
+      {"tag": "27_mart_welcome_buy_sell", "png": "ui_frames/27_mart_welcome_buy_sell.png", "target_class": "shop_safe_buy_single", "old_wrong_pred": "dialog_wait_spinner"},
+      {"tag": "28_mart_item_list", "png": "ui_frames/28_mart_item_list.png", "target_class": "shop_safe_buy_single", "old_wrong_pred": "field_path_progress"},
+      {"tag": "29_mart_qty_spinbox", "png": "ui_frames/29_mart_qty_spinbox.png", "target_class": "shop_abort_spinbox_exit", "old_wrong_pred": "dialog_wait_spinner"}
+    ],
+    "fade_and_darkness_rules": {
+      "black_fade_luma_lt": 0.03,
+      "black_fade_action": "WAIT_1_TICK_NO_PANIC",
+      "dark_cave_requires_flash": "Use HM05 Flash if available; otherwise rely on Porymap/BFS graph, never misclassify as title/modal"
+    }
+  },
+  "part_b_raon_v4_obs_schema": {
+    "template": "<obs> [GEN3] scr={scr} bat={bat} dl={dl} tr={tr} esc={esc} ps={ps} hp={hp} mg={mg} pp={pp} pot={pot} mon={mon} hd={hd} md={md} lv={lv} wo={wo} lvup={lvup} map={map} obs={obs} hm={hm} obj={obj} ni={ni} bdg={bdg} </obs>",
+    "fields": {
+      "scr": ["field_overworld", "dialog", "modal_confirm", "start_menu", "bag_menu", "party_menu", "shop_modal_4depth", "pc_menu", "battle_root", "battle_move_select", "battle_target_2v2", "puzzle_gym", "bike_terrain"],
+      "bat": [0, 1],
+      "dl": [0, 1],
+      "tr": [0, 1],
+      "esc": [0, 1],
+      "ps": "0..6",
+      "hp": ["crit", "low", "mid", "high"],
+      "mg": ["danger", "tight", "safe"],
+      "pp": ["empty", "low", "ok"],
+      "pot": ["none", "few", "stocked"],
+      "mon": ["poor", "buy", "rich"],
+      "hd": ["here", "near", "mid", "far"],
+      "md": ["here", "near", "far"],
+      "lv": ["under", "even", "over"],
+      "wo": [0, 1],
+      "lvup": [0, 1],
+      "map": ["yes", "no"],
+      "obs": ["none", "hm", "npc_stat", "npc_wand", "escort"],
+      "hm": [0, 1],
+      "obj": ["intro", "town", "route", "center", "mart", "dungeon", "arena"],
+      "ni": [0, 1],
+      "bdg": "0..8"
+    },
+    "scenario_families_v4": [
+      {"tag": "v4_intro_title_naming", "count": 12, "stages": "00", "t_battle": "modal_confirm_yes", "t_move": "modal_confirm_yes", "tier": 3.0, "rule": "Title, New Game, Player Name & Pokemon Nickname grid -> Start+A"},
+      {"tag": "v4_intro_dialog_advance", "count": 8, "stages": "00", "t_battle": "dialog_advance_a", "t_move": "dialog_advance_a", "tier": 2.5, "rule": "Birch speech & intro cutscenes -> A"},
+      {"tag": "v4_intro_van_exit", "count": 8, "stages": "00", "t_battle": "field_path_progress", "t_move": "field_path_progress", "tier": 2.5, "rule": "Moving Van (map=no, ps=0) -> walk out Right"},
+      {"tag": "v4_evo_lvup_protect", "count": 12, "stages": "01-09", "t_battle": "dialog_advance_a", "t_move": "dialog_advance_a", "tier": 3.0, "rule": "lvup=1 (evolution / level-up dialog) -> NEVER press B!"},
+      {"tag": "v4_push_safe", "count": 14, "stages": "00-09", "t_battle": "field_interact_npc_item", "t_move": "field_path_progress", "tier": 2.0, "rule": "Healthy & safe -> advance toward next objective / warp / pickup"},
+      {"tag": "v4_heal_center_near_or_pp", "count": 18, "stages": "00-09", "t_battle": "field_portal_warp", "t_move": "field_portal_warp", "tier": 2.5, "rule": "PP empty OR (HP low/crit & center here/near) -> nearest Healing Center"},
+      {"tag": "v4_heal_potion_field_far", "count": 14, "stages": "01-09", "t_battle": "bag_use_potion", "t_move": "bag_use_potion", "tier": 2.5, "rule": "HP low/crit & center mid/far & potions>0 (includes E4 between-room heals!) -> Field Bag Potion"},
+      {"tag": "v4_heal_potion_battle", "count": 12, "stages": "01-09", "t_battle": "battle_bag_heal", "t_move": "battle_bag_heal", "tier": 2.5, "rule": "In trainer/boss battle, HP crit/low & potions>0 -> Battle Bag Heal"},
+      {"tag": "v4_battle_party_switch", "count": 12, "stages": "01-09", "t_battle": "battle_party_switch", "t_move": "battle_party_switch", "tier": 2.5, "rule": "In battle, HP crit & no potions & ps>=2 (or immune matchup like Phoebe Ghost) -> Switch"},
+      {"tag": "v4_wild_run_overlevel", "count": 12, "stages": "01-09", "t_battle": "battle_fight", "t_move": "battle_run_escape", "tier": 2.2, "rule": "Wild battle (tr=0, esc=1) & lv=over & safe -> RUN"},
+      {"tag": "v4_wild_grind_underlevel", "count": 12, "stages": "00-09", "t_battle": "battle_fight", "t_move": "battle_fight", "tier": 2.2, "rule": "Wild battle & lv=under/even (or esc=0 like Birch Zigzagoon / Arena Trap!) -> FIGHT"},
+      {"tag": "v4_trainer_boss_fight", "count": 12, "stages": "00-09", "t_battle": "battle_fight", "t_move": "battle_fight", "tier": 2.5, "rule": "Trainer / Gym / E4 / Champion (tr=1, esc=0) -> FIGHT immediately, NEVER RUN"},
+      {"tag": "v4_battle_2v2_double", "count": 10, "stages": "07", "t_battle": "battle_2v2_foe_focus", "t_move": "battle_2v2_foe_focus", "tier": 2.5, "rule": "2v2 Double Battle (Tate & Liza / paired trainers) -> focus single foe safely"},
+      {"tag": "v4_shop_buy_prep", "count": 12, "stages": "01-09", "t_battle": "shop_safe_buy_single", "t_move": "shop_safe_buy_single", "tier": 2.5, "rule": "Rich & potions none/few & mart here/near -> enter Mart & stock supplies"},
+      {"tag": "v4_shop_modal_safe_buy", "count": 8, "stages": "01-09", "t_battle": "shop_safe_buy_single", "t_move": "shop_safe_buy_single", "tier": 2.5, "rule": "Inside shop_modal_4depth & rich & potions none/few -> buy needed potion/ball"},
+      {"tag": "v4_shop_modal_abort_trap", "count": 10, "stages": "01-09", "t_battle": "shop_abort_spinbox_exit", "t_move": "shop_abort_spinbox_exit", "tier": 3.0, "rule": "Inside shop_modal_4depth & (poor OR stocked) -> exit with B immediately!"},
+      {"tag": "v4_obs_hm_blocked_no_hm", "count": 10, "stages": "01-09", "t_battle": "field_detour_obstacle", "t_move": "field_detour_obstacle", "tier": 2.5, "rule": "obs=hm & hm=0 (Cut/RockSmash/Strength/Kecleon without badge/HM/Scope) -> detour/backtrack, NEVER loop!"},
+      {"tag": "v4_obs_hm_ready_interact", "count": 10, "stages": "02-09", "t_battle": "field_interact_npc_item", "t_move": "field_interact_npc_item", "tier": 2.5, "rule": "obs=hm & hm=1 (required Badge + HM / Devon Scope ready!) -> face & press A to clear!"},
+      {"tag": "v4_obs_npc_wandering_yield", "count": 10, "stages": "00-09", "t_battle": "field_detour_obstacle", "t_move": "field_detour_obstacle", "tier": 2.5, "rule": "obs=npc_wand (moving person in 1-tile corridor) -> temporary sidestep/wait, NEVER permanent block!"},
+      {"tag": "v4_obs_npc_stat_and_escort", "count": 10, "stages": "00-09", "t_battle": "field_portal_warp", "t_move": "field_detour_obstacle", "tier": 2.5, "rule": "obs=npc_stat or obs=escort (coord_event pushback roadblock) -> reroute to story trigger until progress_epoch rises!"},
+      {"tag": "v4_menu_unwanted_escape", "count": 10, "stages": "00-09", "t_battle": "modal_cancel_no", "t_move": "modal_cancel_no", "tier": 2.8, "rule": "Accidental start_menu / pc_menu / pokedex when not healing or switching -> press B cleanly!"},
+      {"tag": "v4_gym_puzzle_and_ice", "count": 10, "stages": "03-08", "t_battle": "puzzle_vermilion_adj", "t_move": "puzzle_ice_slide", "tier": 2.2, "rule": "Mauville switches, Lavaridge sand warps, Fortree gates, Mossdeep warps, Sootopolis thin-ice Hamiltonian path"},
+      {"tag": "v4_bike_terrain_and_surf", "count": 10, "stages": "03-09", "t_battle": "bike_mach_speed", "t_move": "bike_acro_hop", "tier": 2.2, "rule": "Mach Bike cracked floor / muddy slope & Acro Bike rails / Surf / Dive / Waterfall"},
+      {"tag": "v4_whiteout_recover_grind", "count": 10, "stages": "01-09", "t_battle": "shop_safe_buy_single", "t_move": "field_path_progress", "tier": 2.5, "rule": "wo=1 (post-whiteout) -> restock potions if rich and grind XP before boss retry"}
+    ],
+    "total_v4_scenarios": 256,
+    "total_v4_taps": 512
+  },
+  "part_c_rust_zero_hardcoding_laws": [
+    "LAW 1 (Zero Strings): Zero map/milestone/facility string checks in world_nav.rs and pilot.rs agent logic (regex audit = 0 hits). Evaluator-only milestone stop check stays strictly isolated.",
+    "LAW 2 (Obstacle Separation): A* solid_obstacles includes ALL static HM objects (CUTTABLE_TREE, BREAKABLE_ROCK, PUSHABLE_BOULDER, BERRY_TREE, KECLEON, SUDOWOODO) + stationary NPCs + trainers + uncollected pickups. interactable_objects EXCLUDES HM objects unless required badge+HM/key-item is owned.",
+    "LAW 3 (Dynamic Human NPCs): Tiles inside a WANDER/WALK/RUN NPC patrol box NEVER enter permanent virtual_obstacles; they use short-TTL temp_dynamic_obstacles (6 steps) + sidestep/wait.",
+    "LAW 4 (Scripted Roadblocks & Escorts): Same-map displacement >= 3 during dialog sets escorted_back=true and blocks attempted edge until progress_epoch increases. Cumulative goal_attempt_steps survives active_goal=None resets.",
+    "LAW 5 (Subgrid Rebasing): Tall sliced interiors (14 maps) and harness MAP_OVERRIDES (12 maps) auto-compute subgrid_origin when /state player coords exceed returned grid bounds.",
+    "LAW 6 (Fade & Dark Cave Guard): Near-black fade frames (mean_luma < 0.03) wait 1 tick without acting; dark caves rely on graph/HM05 Flash instead of pixel heuristics.",
+    "LAW 7 (Battle & Evolution Integrity): Never RUN when is_trainer || !can_escape (esc=0); never press B when lvup==1; respect Gen 3 Physical/Special type split & 0x immunities; handle 2v2 Double Battle target confirm.",
+    "LAW 8 (Unified Schema): Rust pilot.rs emits the EXACT v4 <obs> schema tokens (mon=poor|buy|rich, esc=0|1, obs=none|hm|npc_stat|npc_wand|escort, hm=0|1) matching extract_raon_taps.py 1-to-1."
+  ]
+}

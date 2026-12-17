@@ -2,5 +2,5 @@
   "params": 874168,
   "val_patch_cos": 0.746926,
   "val_gram_cos": 0.950884,
-  "elapsed_s": 73.83
+  "elapsed_s": 30.84
 }

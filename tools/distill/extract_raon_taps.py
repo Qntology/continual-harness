@@ -432,6 +432,282 @@ def make_v2_strategic_scenarios(seed: int, start_sid: int, compact: bool = False
     return out
 
 
+def v4_master_obs(
+    screen: str,
+    bat: int,
+    dl: int,
+    tr: int,
+    esc: int,
+    ps: int,
+    hp: str,
+    mg: str,
+    pp: str,
+    pot: str,
+    mon: str,
+    hd: str,
+    md: str,
+    lv: str,
+    wo: int,
+    lvup: int,
+    has_map: str,
+    obs_kind: str,
+    hm: int,
+    obj: str,
+    ni: int,
+    bdg: int,
+) -> str:
+    return (
+        f"<obs> [GEN3] scr={screen} bat={bat} dl={dl} tr={tr} esc={esc} ps={ps} "
+        f"hp={hp} mg={mg} pp={pp} pot={pot} mon={mon} hd={hd} md={md} lv={lv} "
+        f"wo={wo} lvup={lvup} map={has_map} obs={obs_kind} hm={hm} obj={obj} ni={ni} bdg={bdg} </obs>"
+    )
+
+
+def make_v4_master_scenarios(seed: int, start_sid: int):
+    """24-family (256 scenarios = 512 taps) grounded in custom-rust/knowledge/07_distillation_spec.json."""
+    rng = random.Random(seed ^ 0x2026D4)
+    out = []
+    sid = start_sid
+
+    def add(screen: str, tb: str, tm: str, tier: float, is_val: bool, obs: str, tag: str):
+        nonlocal sid
+        si = SCREENS.index(screen) if screen in SCREENS else 0
+        out.append({
+            "sid": sid, "screen": screen, "screen_id": si, "variant": tag,
+            "game": "emerald", "ruleset": "GEN3", "obs": obs,
+            "t_battle": PID[tb], "t_move": PID[tm], "tier": tier, "is_val": is_val,
+        })
+        sid += 1
+
+    # 1. v4_intro_title_naming (12)
+    for i in range(12):
+        is_intro = i < 6
+        obs = v4_master_obs(
+            "modal_confirm", 0, 0, 0, 1, 0 if is_intro else rng.randint(1, 6),
+            "high", "safe", "ok", "none", "poor", "far", "far", "even", 0, 0,
+            "no" if is_intro else "yes", "none", 0, "intro" if is_intro else "town", 0, 0,
+        )
+        add("modal_confirm", "modal_confirm_yes", "modal_confirm_yes", 3.0, (i % 5) == 4, obs, "v4_intro_title_naming")
+
+    # 2. v4_intro_dialog_advance (8)
+    for i in range(8):
+        obs = v4_master_obs("dialog", 0, 1, 0, 1, 0, "high", "safe", "ok", "none", "poor", "far", "far", "even", 0, 0, "no", "none", 0, "intro", 0, 0)
+        add("dialog", "dialog_advance_a", "dialog_advance_a", 2.5, (i % 5) == 4, obs, "v4_intro_dialog_advance")
+
+    # 3. v4_intro_van_exit (8)
+    for i in range(8):
+        obs = v4_master_obs("field_overworld", 0, 0, 0, 1, 0, "high", "safe", "ok", "none", "poor", "far", "far", "even", 0, 0, "no", "none", 0, "intro", 0, 0)
+        add("field_overworld", "field_path_progress", "field_path_progress", 2.5, (i % 5) == 4, obs, "v4_intro_van_exit")
+
+    # 4. v4_evo_lvup_protect (12)
+    for i in range(12):
+        scr = "dialog" if (i % 2 == 0) else "modal_confirm"
+        obs = v4_master_obs(scr, 0, 1, 0, 1, rng.randint(1, 6), "high", "safe", "ok", "few", "buy", "near", "near", "even", 0, 1, rng.choice(["yes", "no"]), "none", 0, "route", 0, rng.randint(0, 8))
+        add(scr, "dialog_advance_a", "dialog_advance_a", 3.0, (i % 5) == 4, obs, "v4_evo_lvup_protect")
+
+    # 5. v4_push_safe (14)
+    for i in range(14):
+        obs = v4_master_obs("field_overworld", 0, 0, 0, 1, rng.randint(1, 6), rng.choice(["mid", "high"]), "safe", "ok", rng.choice(["none", "few", "stocked"]), rng.choice(["poor", "buy", "rich"]), rng.choice(["near", "mid", "far"]), rng.choice(["near", "far"]), rng.choice(["even", "over"]), 0, 0, "yes", "none", 0, rng.choice(["town", "route", "dungeon", "arena"]), 0, rng.randint(0, 8))
+        add("field_overworld", "field_interact_npc_item", "field_path_progress", 2.0, (i % 5) == 4, obs, "v4_push_safe")
+
+    # 6. v4_heal_center_near_or_pp (18)
+    for i in range(18):
+        low_pp = (i % 3 == 0)
+        in_ctr = (i % 4 == 3)
+        hp = rng.choice(["mid", "high"]) if low_pp else (rng.choice(["crit", "low", "mid"]) if in_ctr else rng.choice(["crit", "low"]))
+        pp = "empty" if low_pp else rng.choice(["low", "ok"])
+        pot = "none" if not low_pp else rng.choice(["none", "few"])
+        hd = "here" if in_ctr else rng.choice(["near", "mid"])
+        obs = v4_master_obs("field_overworld", 0, 0, 0, 1, rng.randint(1, 6), hp, rng.choice(["danger", "tight"]), pp, pot, rng.choice(["poor", "buy", "rich"]), hd, "mid", "even", 0, 0, "yes", "none", 0, "center" if in_ctr else "route", 0, rng.randint(0, 8))
+        add("field_overworld", "field_portal_warp", "field_portal_warp", 2.5, (i % 5) == 4, obs, "v4_heal_center_near_or_pp")
+
+    # 7. v4_heal_potion_field_far (14)
+    for i in range(14):
+        obs = v4_master_obs("field_overworld", 0, 0, 0, 1, rng.randint(1, 6), rng.choice(["crit", "low"]), rng.choice(["danger", "tight"]), rng.choice(["low", "ok"]), rng.choice(["few", "stocked"]), "buy", rng.choice(["mid", "far"]), "far", "even", 0, 0, "yes", "none", 0, rng.choice(["route", "dungeon", "arena"]), 0, rng.randint(0, 8))
+        add("field_overworld", "bag_use_potion", "bag_use_potion", 2.5, (i % 5) == 4, obs, "v4_heal_potion_field_far")
+
+    # 8. v4_heal_potion_battle (12)
+    for i in range(12):
+        obs = v4_master_obs("battle_root", 1, 0, 1, 0, rng.randint(1, 6), rng.choice(["crit", "low"]), "danger", "ok", rng.choice(["few", "stocked"]), "buy", "mid", "far", "even", 0, 0, "no", "none", 0, "arena", 0, rng.randint(0, 8))
+        add("battle_root", "battle_bag_heal", "battle_bag_heal", 2.5, (i % 5) == 4, obs, "v4_heal_potion_battle")
+
+    # 9. v4_battle_party_switch (12)
+    for i in range(12):
+        obs = v4_master_obs("battle_root", 1, 0, 1, 0, rng.randint(2, 6), "crit", "danger", "ok", "none", "buy", "mid", "far", "under", 0, 0, "no", "none", 0, "arena", 0, rng.randint(0, 8))
+        add("battle_root", "battle_party_switch", "battle_party_switch", 2.5, (i % 5) == 4, obs, "v4_battle_party_switch")
+
+    # 10. v4_wild_run_overlevel (12) & 11. v4_wild_grind_underlevel (12)
+    for i in range(24):
+        is_run = i < 12
+        esc = 1 if is_run else rng.choice([0, 1])
+        obs = v4_master_obs("battle_root", 1, 0, 0, esc, rng.randint(1, 6), rng.choice(["mid", "high"]), "safe", "ok", "few", "buy", "near", "near", "over" if is_run else rng.choice(["under", "even"]), 0, 0, "no", "none", 0, "route", 0, rng.randint(0, 8))
+        add("battle_root", "battle_fight", "battle_run_escape" if is_run else "battle_fight", 2.2, (i % 5) == 4, obs, "v4_wild_run_overlevel" if is_run else "v4_wild_grind_underlevel")
+
+    # 12. v4_trainer_boss_fight (12)
+    for i in range(12):
+        obs = v4_master_obs("battle_root", 1, 0, 1, 0, rng.randint(1, 6), rng.choice(["mid", "high"]), "safe", "ok", "few", "rich", "near", "near", rng.choice(["under", "even", "over"]), 0, 0, "no", "none", 0, "arena", 0, rng.randint(0, 8))
+        add("battle_root", "battle_fight", "battle_fight", 2.5, (i % 5) == 4, obs, "v4_trainer_boss_fight")
+
+    # 13. v4_battle_2v2_double (10)
+    for i in range(10):
+        obs = v4_master_obs("battle_target_2v2", 1, 0, 1, 0, rng.randint(2, 6), rng.choice(["mid", "high"]), "safe", "ok", "few", "rich", "near", "near", "even", 0, 0, "no", "none", 0, "arena", 0, rng.randint(2, 8))
+        add("battle_target_2v2", "battle_2v2_foe_focus", "battle_2v2_foe_focus", 2.5, (i % 5) == 4, obs, "v4_battle_2v2_double")
+
+    # 14. v4_shop_buy_prep (12)
+    for i in range(12):
+        obs = v4_master_obs("field_overworld", 0, 0, 0, 1, rng.randint(1, 6), rng.choice(["mid", "high"]), "safe", "ok", rng.choice(["none", "few"]), "rich", "near", rng.choice(["here", "near"]), rng.choice(["even", "over"]), 0, 0, "yes", "none", 0, rng.choice(["town", "mart"]), 0, rng.randint(0, 8))
+        add("field_overworld", "shop_safe_buy_single", "shop_safe_buy_single", 2.5, (i % 5) == 4, obs, "v4_shop_buy_prep")
+
+    # 15. v4_shop_modal_safe_buy (8) & 16. v4_shop_modal_abort_trap (10)
+    for i in range(18):
+        is_trap = i >= 8
+        mon = "poor" if (is_trap and i % 2 == 0) else "rich"
+        pot = "stocked" if (is_trap and i % 2 == 1) else rng.choice(["none", "few"])
+        obs = v4_master_obs("shop_modal_4depth", 0, 1, 0, 1, 2, "high", "safe", "ok", pot, mon, "near", "here", "even", 0, 0, "yes", "none", 0, "mart", 0, rng.randint(0, 8))
+        add("shop_modal_4depth", "shop_abort_spinbox_exit" if is_trap else "shop_safe_buy_single", "shop_abort_spinbox_exit" if is_trap else "shop_safe_buy_single", 3.0 if is_trap else 2.5, (i % 5) == 4, obs, "v4_shop_modal_abort_trap" if is_trap else "v4_shop_modal_safe_buy")
+
+    # 17. v4_obs_hm_blocked_no_hm (10)
+    for i in range(10):
+        obs = v4_master_obs("field_overworld", 0, 0, 0, 1, rng.randint(1, 6), "high", "safe", "ok", "few", "buy", "near", "near", "even", 0, 0, "yes", "hm", 0, rng.choice(["route", "dungeon", "town"]), 0, rng.randint(0, 8))
+        add("field_overworld", "field_detour_obstacle", "field_detour_obstacle", 2.5, (i % 5) == 4, obs, "v4_obs_hm_blocked_no_hm")
+
+    # 18. v4_obs_hm_ready_interact (10)
+    for i in range(10):
+        obs = v4_master_obs("field_overworld", 0, 0, 0, 1, rng.randint(1, 6), "high", "safe", "ok", "few", "buy", "near", "near", "even", 0, 0, "yes", "hm", 1, rng.choice(["route", "dungeon", "town"]), 1, rng.randint(1, 8))
+        add("field_overworld", "field_interact_npc_item", "field_interact_npc_item", 2.5, (i % 5) == 4, obs, "v4_obs_hm_ready_interact")
+
+    # 19. v4_obs_npc_wandering_yield (10)
+    for i in range(10):
+        obs = v4_master_obs("field_overworld", 0, 0, 0, 1, rng.randint(1, 6), "high", "safe", "ok", "few", "buy", "near", "near", "even", 0, 0, "yes", "npc_wand", 0, rng.choice(["town", "route", "dungeon"]), 0, rng.randint(0, 8))
+        add("field_overworld", "field_detour_obstacle", "field_detour_obstacle", 2.5, (i % 5) == 4, obs, "v4_obs_npc_wandering_yield")
+
+    # 20. v4_obs_npc_stat_and_escort (10)
+    for i in range(10):
+        okind = "escort" if i < 5 else "npc_stat"
+        obs = v4_master_obs("field_overworld", 0, 0, 0, 1, rng.randint(1, 6), "high", "safe", "ok", "few", "buy", "near", "near", "even", 0, 0, "yes", okind, 0, rng.choice(["town", "route"]), 0, rng.randint(0, 8))
+        add("field_overworld", "field_portal_warp", "field_detour_obstacle", 2.5, (i % 5) == 4, obs, "v4_obs_npc_stat_and_escort")
+
+    # 21. v4_menu_unwanted_escape (10)
+    for i in range(10):
+        scr = rng.choice(["start_menu", "pc_menu"])
+        obs = v4_master_obs(scr, 0, 0, 0, 1, rng.randint(1, 6), "high", "safe", "ok", "few", "buy", "near", "near", "even", 0, 0, "yes", "none", 0, "town", 0, rng.randint(0, 8))
+        add(scr, "modal_cancel_no", "modal_cancel_no", 2.8, (i % 5) == 4, obs, "v4_menu_unwanted_escape")
+
+    # 22. v4_gym_puzzle_and_ice (10)
+    for i in range(10):
+        obs = v4_master_obs("puzzle_gym", 0, 0, 0, 1, 4, "high", "safe", "ok", "stocked", "rich", "near", "near", "even", 0, 0, "yes", "none", 0, "arena", 0, rng.randint(2, 8))
+        add("puzzle_gym", "puzzle_vermilion_adj", "puzzle_ice_slide", 2.2, (i % 5) == 4, obs, "v4_gym_puzzle_and_ice")
+
+    # 23. v4_bike_terrain_and_surf (10)
+    for i in range(10):
+        obs = v4_master_obs("bike_terrain", 0, 0, 0, 1, 4, "high", "safe", "ok", "stocked", "rich", "near", "near", "even", 0, 0, "yes", "none", 1, "dungeon", 0, rng.randint(3, 8))
+        add("bike_terrain", "bike_mach_speed", "bike_acro_hop", 2.2, (i % 5) == 4, obs, "v4_bike_terrain_and_surf")
+
+    # 24. v4_whiteout_recover_grind (10)
+    for i in range(10):
+        obs = v4_master_obs("field_overworld", 0, 0, 0, 1, 2, "high", "safe", "ok", "none", "rich", "near", "near", "under", 1, 0, "yes", "none", 0, "town", 0, rng.randint(0, 8))
+        add("field_overworld", "shop_safe_buy_single", "field_path_progress", 2.5, (i % 5) == 4, obs, "v4_whiteout_recover_grind")
+
+    assert len(out) == 266, f"expected 266, got {len(out)}"
+    return out
+
+
+def v5_obs(
+    scr: str,
+    bat: int,
+    dl: int,
+    tr: int,
+    esc: int,
+    ps: int,
+    hp: str,
+    mg: str,
+    pp: str,
+    pot: str,
+    mon: str,
+    hd: str,
+    md: str,
+    lv: str,
+    wo: int,
+    lvup: int,
+    has_map: str,
+    obs: str,
+    hm: int,
+    obj: str,
+    ni: int,
+    bdg: int,
+    room_pend: str = "none",
+    loop: int = 0,
+    arena_wo: int = 0,
+) -> str:
+    return (
+        f"<obs> [GEN3] scr={scr} bat={bat} dl={dl} tr={tr} esc={esc} ps={ps} "
+        f"hp={hp} mg={mg} pp={pp} pot={pot} mon={mon} hd={hd} md={md} lv={lv} "
+        f"wo={wo} lvup={lvup} map={has_map} obs={obs} hm={hm} obj={obj} ni={ni} bdg={bdg} "
+        f"room_pend={room_pend} loop={loop} arena_wo={arena_wo} </obs>"
+    )
+
+
+def make_v5_fullgame_scenarios(seed: int, start_sid: int) -> list[dict]:
+    """24 v4 families + 8 targeted v5 Full-Game & Track-2 DAgger families (330 scenarios = 660 real Raon-1-nano taps)."""
+    rng = random.Random(seed + 505)
+    out = make_v4_master_scenarios(seed, start_sid)
+    for s in out:
+        s["obs"] = s["obs"].replace(" </obs>", " room_pend=none loop=0 arena_wo=0 </obs>")
+    sid = start_sid + len(out)
+
+    def add(scr: str, tb: str, tm: str, tier: float, is_val: bool, obs: str, variant: str):
+        nonlocal sid
+        out.append({
+            "sid": sid, "screen": scr, "screen_id": SCREENS.index(scr), "variant": variant,
+            "ruleset": "GEN3", "game": "emerald", "t_battle": PID[tb], "t_move": PID[tm],
+            "tier": tier, "is_val": is_val, "obs": obs,
+        })
+        sid += 1
+
+    # 25. v5_room_wall_sweep (10)
+    for i in range(10):
+        obs = v5_obs("field_overworld", 0, 0, 0, 1, rng.randint(0, 2), "high", "safe", "ok", "none", "poor", "far", "far", "even", 0, 0, "yes", "none", 0, rng.choice(["intro", "town", "route"]), 0, 0, room_pend="wall", loop=0, arena_wo=0)
+        add("field_overworld", "field_interact_npc_item", "field_interact_npc_item", 3.0, (i % 5) == 4, obs, "v5_room_wall_sweep")
+
+    # 26. v5_room_obj_sweep (10)
+    for i in range(10):
+        obs = v5_obs("field_overworld", 0, 0, 0, 1, rng.randint(1, 3), rng.choice(["high", "mid"]), "safe", "ok", "few", "buy", "near", "near", "even", 0, 0, "yes", "none", 0, rng.choice(["town", "route", "dungeon"]), 0, rng.randint(0, 4), room_pend="obj", loop=0, arena_wo=0)
+        add("field_overworld", "field_interact_npc_item", "field_interact_npc_item", 2.8, (i % 5) == 4, obs, "v5_room_obj_sweep")
+
+    # 27. v5_loop_break (8)
+    for i in range(8):
+        obs = v5_obs("field_overworld", 0, 0, 0, 1, rng.randint(1, 4), "high", "safe", "ok", "few", "buy", "near", "near", "even", 0, 0, "yes", "none", 0, rng.choice(["town", "route", "dungeon"]), 0, rng.randint(0, 8), room_pend="none", loop=1, arena_wo=0)
+        add("field_overworld", "field_detour_obstacle", "field_detour_obstacle", 3.0, (i % 4) == 3, obs, "v5_loop_break")
+
+    # 28. v5_arena_wo_grind (10)
+    for i in range(10):
+        obs = v5_obs("field_overworld", 0, 0, 0, 1, rng.randint(1, 4), rng.choice(["high", "mid"]), "safe", "ok", "none", rng.choice(["poor", "buy"]), "near", "near", "under", 1, 0, "yes", "none", 0, rng.choice(["town", "route"]), 0, rng.randint(0, 7), room_pend="none", loop=0, arena_wo=2)
+        add("field_overworld", "field_detour_obstacle", "field_detour_obstacle", 3.0, (i % 5) == 4, obs, "v5_arena_wo_grind")
+
+    # 29. v5_arena_wo_shop (8)
+    for i in range(8):
+        obs = v5_obs("field_overworld", 0, 0, 0, 1, rng.randint(1, 4), "high", "safe", "ok", rng.choice(["none", "few"]), "rich", "near", rng.choice(["here", "near"]), "under", 1, 0, "yes", "none", 0, "town", 0, rng.randint(0, 7), room_pend="none", loop=0, arena_wo=2)
+        add("field_overworld", "shop_safe_buy_single", "shop_safe_buy_single", 2.8, (i % 4) == 3, obs, "v5_arena_wo_shop")
+
+    # 30. v5_arena_pre_heal (8)
+    for i in range(8):
+        obs = v5_obs("field_overworld", 0, 0, 0, 1, rng.randint(1, 4), rng.choice(["mid", "low"]), "tight", "ok", "few", "buy", rng.choice(["here", "near"]), "near", "even", 0, 0, "yes", "none", 0, "town", 0, rng.randint(0, 7), room_pend="none", loop=0, arena_wo=1)
+        add("field_overworld", "field_portal_warp", "field_portal_warp", 2.8, (i % 4) == 3, obs, "v5_arena_pre_heal")
+
+    # 31. v5_dungeon_pp_ok_advance (6)
+    for i in range(6):
+        obs = v5_obs("field_overworld", 0, 0, 0, 1, rng.randint(1, 4), "high", "safe", "ok", "few", "rich", "mid", "far", "even", 0, 0, "yes", "none", 0, "dungeon", 0, rng.randint(0, 8), room_pend="none", loop=0, arena_wo=0)
+        add("field_overworld", "field_path_progress", "field_path_progress", 2.5, i == 5, obs, "v5_dungeon_pp_ok_advance")
+
+    # 32. v5_e4_far_bag_heal (6)
+    for i in range(6):
+        obs = v5_obs("field_overworld", 0, 0, 0, 1, 6, rng.choice(["low", "crit"]), "danger", "ok", rng.choice(["few", "stocked"]), "rich", "far", "far", "even", 0, 0, "yes", "none", 0, "arena", 0, 8, room_pend="none", loop=0, arena_wo=0)
+        add("field_overworld", "battle_bag_heal", "bag_use_potion", 2.8, i == 5, obs, "v5_e4_far_bag_heal")
+
+    assert len(out) == 332, f"expected 332, got {len(out)}"
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, default=OUT)
@@ -445,6 +721,8 @@ def main() -> int:
     ap.add_argument("--max-seconds", type=float, default=0.0, help="stop early (still saves) when exceeded")
     ap.add_argument("--append-survival", action="store_true", help="append 48 survival scenarios to existing cache")
     ap.add_argument("--append-v2-strategic", action="store_true", help="keep 480 base taps and append ~170 compact v2 strategic + DAgger scenarios")
+    ap.add_argument("--append-v4-master", action="store_true", help="keep 480 base taps and append 256 knowledge-grounded v4 scenarios (512 taps)")
+    ap.add_argument("--append-v5-fullgame", action="store_true", help="keep 480 base taps and append 332 v5 full-game scenarios (664 taps)")
     ap.add_argument("--v2-strategic", action="store_true", help="build full v2 strategic + DAgger dataset (~660 scenarios)")
     ap.add_argument("--dry", action="store_true", help="only build prompts, no model")
     a = ap.parse_args()
@@ -460,6 +738,30 @@ def main() -> int:
         base_taps = raw_taps[keep_idx]
         max_sid = max((m["sid"] for m in base_meta), default=-1)
         scen = make_survival_scenarios(a.seed, max_sid + 1)
+    elif a.append_v4_master and (a.out / "raon_episodes.jsonl").exists() and (a.out / "raon_taps_cache.npz").exists():
+        raw_meta = [json.loads(l) for l in (a.out / "raon_episodes.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+        raw_taps = np.load(a.out / "raon_taps_cache.npz")["taps"]
+        keep_idx = [
+            i for i, m in enumerate(raw_meta)
+            if m.get("variant") not in ("push_safe", "heal_center", "heal_potion", "wild_run_fast")
+            and not str(m.get("variant", "")).startswith(("v2_", "v3_", "v4_"))
+        ]
+        base_meta = [raw_meta[i] for i in keep_idx]
+        base_taps = raw_taps[keep_idx]
+        max_sid = max((m["sid"] for m in base_meta), default=-1)
+        scen = make_v4_master_scenarios(a.seed, max_sid + 1)
+    elif a.append_v5_fullgame and (a.out / "raon_episodes.jsonl").exists() and (a.out / "raon_taps_cache.npz").exists():
+        raw_meta = [json.loads(l) for l in (a.out / "raon_episodes.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+        raw_taps = np.load(a.out / "raon_taps_cache.npz")["taps"]
+        keep_idx = [
+            i for i, m in enumerate(raw_meta)
+            if m.get("variant") not in ("push_safe", "heal_center", "heal_potion", "wild_run_fast")
+            and not str(m.get("variant", "")).startswith(("v2_", "v3_", "v4_", "v5_"))
+        ]
+        base_meta = [raw_meta[i] for i in keep_idx]
+        base_taps = raw_taps[keep_idx]
+        max_sid = max((m["sid"] for m in base_meta), default=-1)
+        scen = make_v5_fullgame_scenarios(a.seed, max_sid + 1)
     elif a.append_v2_strategic and (a.out / "raon_episodes.jsonl").exists() and (a.out / "raon_taps_cache.npz").exists():
         raw_meta = [json.loads(l) for l in (a.out / "raon_episodes.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
         raw_taps = np.load(a.out / "raon_taps_cache.npz")["taps"]

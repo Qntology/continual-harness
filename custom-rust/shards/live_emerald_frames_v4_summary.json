@@ -1,0 +1,22 @@
+{
+  "total_frames": 1094,
+  "val_frames": 204,
+  "v3_base_frames": 596,
+  "v4_ui_frames_added": 498,
+  "added_by_class": {
+    "bag_pocket_switch": 60,
+    "bag_use_ball": 24,
+    "bag_use_potion": 24,
+    "battle_bag_heal": 24,
+    "battle_fight": 14,
+    "battle_move_super_eff": 18,
+    "battle_party_switch": 48,
+    "dialog_wait_spinner": 32,
+    "field_path_progress": 62,
+    "modal_cancel_no": 48,
+    "modal_confirm_yes": 48,
+    "pc_withdraw_essential": 24,
+    "shop_abort_spinbox_exit": 24,
+    "shop_safe_buy_single": 48
+  }
+}

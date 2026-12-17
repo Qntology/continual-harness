@@ -135,9 +135,11 @@ def classify_frame(st: dict, rgb: np.ndarray, mode_hint: str = "") -> int | None
 
 def row3_neg(pos_label: int, idx: int) -> int:
     if pos_label == PID["dialog_wait_spinner"]:
+        if idx % 4 == 0:
+            return PID["modal_cancel_no"]
         return PID["field_path_progress"] if (idx % 5 != 0) else PID["battle_fight"]
     if pos_label == PID["modal_confirm_yes"]:
-        return PID["field_path_progress"]
+        return PID["field_path_progress"] if (idx % 2 == 0) else PID["dialog_wait_spinner"]
     return PID["dialog_wait_spinner"]
 
 
@@ -207,13 +209,126 @@ def pack_from_dump(dump_dir: Path) -> int:
     return 0
 
 
+def build_v3(base_url: str) -> int:
+    """Extend live_emerald_frames_v2.npz with real Title, Naming Keyboard, and Bag frames."""
+    v2_path = SHARDS / "live_emerald_frames_v2.npz"
+    if not v2_path.exists():
+        raise SystemExit(f"missing {v2_path}")
+    z2 = np.load(v2_path, allow_pickle=False)
+    frames_168: list[np.ndarray] = [x for x in z2["rgb_168x112"]]
+    labels: list[int] = [int(x) for x in z2["labels"]]
+    stage_ids: list[int] = [int(x) for x in z2["stage_id"]]
+    added: dict[str, int] = {}
+    inv_pid = {v: k for k, v in PID.items()}
+
+    def add_rgb(rgb: np.ndarray, lab: int, stage_id: int = 0) -> bool:
+        small = np.asarray(
+            Image.fromarray(rgb).resize((168, 112), Image.Resampling.BILINEAR),
+            dtype=np.uint8,
+        )
+        for prev, plab in zip(frames_168[-32:], labels[-32:]):
+            if plab == lab and float(np.abs(small.astype(np.float32) - prev.astype(np.float32)).mean()) < 2.2:
+                return False
+        frames_168.append(small)
+        labels.append(lab)
+        stage_ids.append(stage_id)
+        nm = inv_pid[lab]
+        added[nm] = added.get(nm, 0) + 1
+        return True
+
+    # 1. Include already-captured real GBA stall frames if present
+    scratch = Path(r"C:\Users\lp\.gemini\antigravity\brain\02006a2e-bb43-43cb-8a6c-ee95d957a0f7\scratch")
+    for fname, lab in [("birch_stall.png", PID["modal_confirm_yes"]), ("run2_check.png", PID["dialog_wait_spinner"])]:
+        p = scratch / fname
+        if p.exists():
+            arr = np.asarray(Image.open(p).convert("RGB"), dtype=np.uint8)
+            add_rgb(arr, lab, 2)
+
+    # 2. Harvest Title Screen + Birch Intro + Player Naming Screen from 00_init
+    http_json(f"{base_url}/debug/reset_milestones", {})
+    http_json(f"{base_url}/load_state", {"filepath": "Emerald-GBAdvance/splits/00_init/00_init.state"})
+    time.sleep(0.15)
+    for step_i in range(45):
+        st = http_json(f"{base_url}/state")
+        rgb = decode_frame(st)
+        if rgb is not None:
+            ml, bl, br, wf, _ = ui_stats(rgb)
+            if ml >= 0.08:
+                loc = str(st.get("player", {}).get("location") or "").upper()
+                has_dl = bool(st.get("game", {}).get("dialogue_detected", {}).get("has_dialogue", False))
+                if not has_dl and wf < 0.45 and ml >= 0.30 and ("TITLE" in loc or not loc):
+                    add_rgb(rgb, PID["modal_confirm_yes"], 0)
+                elif has_dl or wf >= 0.55:
+                    add_rgb(rgb, PID["dialog_wait_spinner"], 0)
+                elif ml >= 0.15:
+                    add_rgb(rgb, PID["field_path_progress"], 0)
+        btns = ["Start", "A"] if step_i % 4 == 0 else ["A"]
+        send_buttons(base_url, btns, hold=6, release=6)
+
+    # 3. Harvest Overworld Bag Menu from 06_road
+    http_json(f"{base_url}/debug/reset_milestones", {})
+    http_json(f"{base_url}/load_state", {"filepath": "Emerald-GBAdvance/splits/06_road/06_road.state"})
+    time.sleep(0.15)
+    send_buttons(base_url, ["Start"], hold=6, release=6)
+    send_buttons(base_url, ["Down", "A"], hold=6, release=10)
+    for _ in range(4):
+        st_b = http_json(f"{base_url}/state")
+        rgb_b = decode_frame(st_b)
+        if rgb_b is not None:
+            add_rgb(rgb_b, PID["bag_use_potion"], 6)
+        send_buttons(base_url, ["Right"], hold=5, release=6)
+
+    n = len(frames_168)
+    rgb_arr = np.stack(frames_168).astype(np.uint8)
+    lab_arr = np.array(labels, dtype=np.int64)
+    st_arr = np.array(stage_ids, dtype=np.int64)
+    is_val = np.array([(i % 5) == 4 for i in range(n)], dtype=bool)
+    c_scene, c_mask, c_pos, c_neg, c_val = [], [], [], [], []
+    row3_groups = ([18, 19], [20, 21], [22, 23])
+    for i in range(n):
+        neg = row3_neg(int(lab_arr[i]), i)
+        for cells in row3_groups:
+            m = np.zeros(24, dtype=np.float32)
+            m[cells] = 1.0
+            c_scene.append(i)
+            c_mask.append(m)
+            c_pos.append(int(lab_arr[i]))
+            c_neg.append(neg)
+            c_val.append(bool(is_val[i]))
+
+    out_npz = SHARDS / "live_emerald_frames_v3.npz"
+    np.savez_compressed(
+        out_npz,
+        rgb_168x112=rgb_arr,
+        labels=lab_arr,
+        is_val=is_val,
+        stage_id=st_arr,
+        crop_scene=np.array(c_scene, dtype=np.int64),
+        crop_mask=np.stack(c_mask).astype(np.float32),
+        crop_pos=np.array(c_pos, dtype=np.int64),
+        crop_neg=np.array(c_neg, dtype=np.int64),
+        crop_is_val=np.array(c_val, dtype=bool),
+    )
+    counts = {inv_pid.get(int(k), str(k)): int((lab_arr == k).sum()) for k in np.unique(lab_arr)}
+    out_json = SHARDS / "live_emerald_frames_v3_summary.json"
+    out_json.write_text(
+        json.dumps({"total_frames": n, "val_frames": int(is_val.sum()), "added_v3": added, "counts": counts}, indent=2),
+        encoding="utf-8",
+    )
+    print(f"Saved {out_npz} ({n} frames, {int(is_val.sum())} val) added={added} counts={counts}", flush=True)
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default="http://127.0.0.1:8000")
     ap.add_argument("--max-per-split", type=int, default=140)
     ap.add_argument("--l1-thresh", type=float, default=3.2)
     ap.add_argument("--from-dump", type=Path, default=None, help="pack live_dump_v2 dir into live_emerald_frames_v2.npz")
+    ap.add_argument("--build-v3", action="store_true", help="extend v2 with real Title/Naming/Bag frames into v3")
     a = ap.parse_args()
+    if a.build_v3:
+        return build_v3(a.url)
     if a.from_dump is not None:
         return pack_from_dump(a.from_dump)
 

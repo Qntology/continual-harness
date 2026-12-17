@@ -29,6 +29,25 @@ pub fn select_best_device() -> (Device, String) {
     (Device::Cpu, "candle-rocm-vulkan:Cpu".to_string())
 }
 
+/// Returns `(free_mb, total_mb)` for a GPU device if supported by the backend.
+pub fn gpu_mem_info_mb(device: &Device) -> Option<(f64, f64)> {
+    if device.is_cpu() {
+        return None;
+    }
+    device
+        .mem_info()
+        .ok()
+        .flatten()
+        .map(|(free, total)| (free as f64 / (1024.0 * 1024.0), total as f64 / (1024.0 * 1024.0)))
+}
+
+/// Trims idle GPU scratch pools on Vulkan/ROCm/CUDA after a forward pass.
+pub fn trim_gpu_pool(device: &Device) {
+    if !device.is_cpu() {
+        let _ = device.trim_memory_pool(0);
+    }
+}
+
 fn load_f32_tensor(
     st: &SafeTensors<'_>,
     name: &str,
@@ -597,6 +616,149 @@ impl GpuRaonVisionBridge {
     }
 }
 
+pub const JEV_QK_DIM: usize = 256;
+pub const JEV_MLP_HID: usize = 512;
+
+/// GPU-resident 0-Generation 2-Layer L2-Norm Cosine JEV Pointer Head (`1536 -> 512 -> 256`, F32-only).
+pub struct GpuJevHead {
+    pub device: Device,
+    q_fc1_w_t: Tensor,
+    q_fc1_b: Tensor,
+    q_fc2_w_t: Tensor,
+    q_fc2_b: Tensor,
+    k_fc1_w_t: Tensor,
+    k_fc1_b: Tensor,
+    k_fc2_w_t: Tensor,
+    k_fc2_b: Tensor,
+    scale: f64,
+}
+
+impl GpuJevHead {
+    pub fn load_safetensors(path: &Path, device: &Device) -> Result<Self> {
+        let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
+        let st = SafeTensors::deserialize(&bytes)?;
+        let s_t = load_f32_tensor(&st, "logit_scale", &[1], device)?;
+        let scale = s_t.to_vec1::<f32>()?[0] as f64;
+        Ok(Self {
+            device: device.clone(),
+            q_fc1_w_t: load_f32_tensor(&st, "q_fc1.weight", &[JEV_MLP_HID, IN_DIM], device)?.t()?.contiguous()?,
+            q_fc1_b: load_f32_tensor(&st, "q_fc1.bias", &[1, JEV_MLP_HID], device)?,
+            q_fc2_w_t: load_f32_tensor(&st, "q_fc2.weight", &[JEV_QK_DIM, JEV_MLP_HID], device)?.t()?.contiguous()?,
+            q_fc2_b: load_f32_tensor(&st, "q_fc2.bias", &[1, JEV_QK_DIM], device)?,
+            k_fc1_w_t: load_f32_tensor(&st, "k_fc1.weight", &[JEV_MLP_HID, IN_DIM], device)?.t()?.contiguous()?,
+            k_fc1_b: load_f32_tensor(&st, "k_fc1.bias", &[1, JEV_MLP_HID], device)?,
+            k_fc2_w_t: load_f32_tensor(&st, "k_fc2.weight", &[JEV_QK_DIM, JEV_MLP_HID], device)?.t()?.contiguous()?,
+            k_fc2_b: load_f32_tensor(&st, "k_fc2.bias", &[1, JEV_QK_DIM], device)?,
+            scale,
+        })
+    }
+
+    pub fn probabilities(&self, h_query: &[f32], h_opts: &[&[f32]]) -> Result<Vec<f32>> {
+        if h_query.len() != IN_DIM || h_opts.is_empty() {
+            bail!("invalid GpuJevHead input");
+        }
+        let q_in = Tensor::from_slice(h_query, (1, IN_DIM), &self.device)?;
+        let mut flat = Vec::with_capacity(h_opts.len() * IN_DIM);
+        for o in h_opts {
+            if o.len() != IN_DIM {
+                bail!("option hidden dim != {IN_DIM}");
+            }
+            flat.extend_from_slice(o);
+        }
+        let k_in = Tensor::from_vec(flat, (h_opts.len(), IN_DIM), &self.device)?;
+        self.probabilities_tensor(&q_in, &k_in)
+    }
+
+    /// Zero-copy GPU-resident JEV scoring on `[1, 1536]` query and `[K, 1536]` option tensors.
+    pub fn probabilities_tensor(&self, q_in: &Tensor, k_in: &Tensor) -> Result<Vec<f32>> {
+        let q_h = q_in.matmul(&self.q_fc1_w_t)?.broadcast_add(&self.q_fc1_b)?.gelu()?;
+        let q_raw = q_h.matmul(&self.q_fc2_w_t)?.broadcast_add(&self.q_fc2_b)?;
+        let q_n = q_raw.sqr()?.sum_keepdim(D::Minus1)?.sqrt()?.clamp(1e-12f64, f64::MAX)?;
+        let q = q_raw.broadcast_div(&q_n)?; // [1, 256]
+
+        let k_h = k_in.matmul(&self.k_fc1_w_t)?.broadcast_add(&self.k_fc1_b)?.gelu()?;
+        let k_raw = k_h.matmul(&self.k_fc2_w_t)?.broadcast_add(&self.k_fc2_b)?;
+        let k_n = k_raw.sqr()?.sum_keepdim(D::Minus1)?.sqrt()?.clamp(1e-12f64, f64::MAX)?;
+        let k = k_raw.broadcast_div(&k_n)?; // [K, 256]
+
+        let logits = (k.matmul(&q.t()?)?.squeeze(1)? * self.scale)?; // [K]
+        let probs: Vec<f32> = candle_nn::ops::softmax_last_dim(&logits)?.to_vec1()?;
+        if probs.iter().any(|x| !x.is_finite()) {
+            bail!("GpuJevHead produced non-finite probabilities");
+        }
+        Ok(probs)
+    }
+}
+
+/// GPU-resident `< 0.5ms` Vulkan fallback JEV Student (`2048` hashed features -> `256` Q/K).
+pub struct GpuJevStudent {
+    pub device: Device,
+    q_fc1_w_t: Tensor,
+    q_fc1_b: Tensor,
+    q_fc2_w_t: Tensor,
+    q_fc2_b: Tensor,
+    k_fc1_w_t: Tensor,
+    k_fc1_b: Tensor,
+    k_fc2_w_t: Tensor,
+    k_fc2_b: Tensor,
+    scale: f64,
+}
+
+impl GpuJevStudent {
+    pub fn load_safetensors(path: &Path, device: &Device) -> Result<Self> {
+        let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
+        let st = SafeTensors::deserialize(&bytes)?;
+        let s_t = load_f32_tensor(&st, "logit_scale", &[1], device)?;
+        let scale = s_t.to_vec1::<f32>()?[0] as f64;
+        Ok(Self {
+            device: device.clone(),
+            q_fc1_w_t: load_f32_tensor(&st, "q_fc1.weight", &[JEV_QK_DIM, 2048], device)?.t()?.contiguous()?,
+            q_fc1_b: load_f32_tensor(&st, "q_fc1.bias", &[1, JEV_QK_DIM], device)?,
+            q_fc2_w_t: load_f32_tensor(&st, "q_fc2.weight", &[JEV_QK_DIM, JEV_QK_DIM], device)?.t()?.contiguous()?,
+            q_fc2_b: load_f32_tensor(&st, "q_fc2.bias", &[1, JEV_QK_DIM], device)?,
+            k_fc1_w_t: load_f32_tensor(&st, "k_fc1.weight", &[JEV_QK_DIM, 2048], device)?.t()?.contiguous()?,
+            k_fc1_b: load_f32_tensor(&st, "k_fc1.bias", &[1, JEV_QK_DIM], device)?,
+            k_fc2_w_t: load_f32_tensor(&st, "k_fc2.weight", &[JEV_QK_DIM, JEV_QK_DIM], device)?.t()?.contiguous()?,
+            k_fc2_b: load_f32_tensor(&st, "k_fc2.bias", &[1, JEV_QK_DIM], device)?,
+            scale,
+        })
+    }
+
+    pub fn score_options(&self, facts_str: &str, options: &[String]) -> Result<Vec<f32>> {
+        if options.is_empty() {
+            bail!("empty options");
+        }
+        let fq = hash_obs_prompt_2048(facts_str);
+        let xq = Tensor::from_slice(&fq, (1, 2048), &self.device)?;
+        let hq = xq.matmul(&self.q_fc1_w_t)?.broadcast_add(&self.q_fc1_b)?.gelu()?;
+        let q_raw = hq.matmul(&self.q_fc2_w_t)?.broadcast_add(&self.q_fc2_b)?;
+        let q_n = q_raw.sqr()?.sum_keepdim(D::Minus1)?.sqrt()?.clamp(1e-12f64, f64::MAX)?;
+        let q = q_raw.broadcast_div(&q_n)?; // [1, 256]
+
+        let mut flat = Vec::with_capacity(options.len() * 2048);
+        for opt in options {
+            let target = opt.split_once(':').map(|(_, t)| t).unwrap_or("");
+            let is_prev = (!target.is_empty() && facts_str.contains(&format!("prev={target}"))) as u8;
+            let is_cur = (!target.is_empty() && facts_str.contains(&format!("map={target}"))) as u8;
+            let o_clean = opt.replace([':', '_'], " ");
+            let fk = hash_obs_prompt_2048(&format!("opt={opt} {o_clean} is_prev={is_prev} is_cur={is_cur}"));
+            flat.extend_from_slice(&fk);
+        }
+        let xk = Tensor::from_vec(flat, (options.len(), 2048), &self.device)?;
+        let hk = xk.matmul(&self.k_fc1_w_t)?.broadcast_add(&self.k_fc1_b)?.gelu()?;
+        let k_raw = hk.matmul(&self.k_fc2_w_t)?.broadcast_add(&self.k_fc2_b)?;
+        let k_n = k_raw.sqr()?.sum_keepdim(D::Minus1)?.sqrt()?.clamp(1e-12f64, f64::MAX)?;
+        let k = k_raw.broadcast_div(&k_n)?; // [K, 256]
+
+        let logits = (k.matmul(&q.t()?)?.squeeze(1)? * self.scale)?;
+        let probs: Vec<f32> = candle_nn::ops::softmax_last_dim(&logits)?.to_vec1()?;
+        if probs.iter().any(|x| !x.is_finite()) {
+            bail!("GpuJevStudent produced non-finite probabilities");
+        }
+        Ok(probs)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -681,6 +843,28 @@ mod tests {
             let c_br = cos_sim(&cb, &gb);
             println!("GPU vs CPU RaonVisionBridge cos = {c_br:.8}");
             assert!(c_br >= 0.99999, "vision bridge gpu parity {c_br}");
+        }
+
+        let jh_path = root.join("models/raon_jev_head.safetensors");
+        if jh_path.exists() {
+            let cpu_jh = GpuJevHead::load_safetensors(&jh_path, &Device::Cpu).unwrap();
+            let gpu_jh = GpuJevHead::load_safetensors(&jh_path, &dev).unwrap();
+            let hq = vec![0.1f32; IN_DIM];
+            let ho1 = vec![0.2f32; IN_DIM];
+            let ho2 = vec![-0.1f32; IN_DIM];
+            let cp = cpu_jh.probabilities(&hq, &[&ho1, &ho2]).unwrap();
+            let gp = gpu_jh.probabilities(&hq, &[&ho1, &ho2]).unwrap();
+            assert!((cp[0] - gp[0]).abs() < 1e-5 && (gp.iter().sum::<f32>() - 1.0).abs() < 1e-5);
+        }
+
+        let js_path = root.join("models/raon_jev_student.safetensors");
+        if js_path.exists() {
+            let cpu_js = GpuJevStudent::load_safetensors(&js_path, &Device::Cpu).unwrap();
+            let gpu_js = GpuJevStudent::load_safetensors(&js_path, &dev).unwrap();
+            let opts = vec!["YES".to_string(), "NO".to_string()];
+            let cp = cpu_js.score_options("{\"ev\":\"yes_no\"}", &opts).unwrap();
+            let gp = gpu_js.score_options("{\"ev\":\"yes_no\"}", &opts).unwrap();
+            assert!((cp[0] - gp[0]).abs() < 1e-5 && (gp.iter().sum::<f32>() - 1.0).abs() < 1e-5);
         }
     }
 }

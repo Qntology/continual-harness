@@ -1,0 +1,6534 @@
+[
+  {
+    "id": "stage_00",
+    "file": "stage_00_intro_to_birch.md",
+    "title": "Stage 00 \u2014 Intro, Moving Van, Clock, Starter & Rival (00_init \u2192 04_rival / RECEIVED_POKEDEX)",
+    "segment": "Stage 1 (Track 2 Official Splits 00_init \u2192 04_rival)",
+    "clear_conditions": [
+      "Complete Title Screen, Birch Intro, Gender & Player Name entry (`PLAYER_NAME_SET`, `INTRO_CUTSCENE_COMPLETE`)",
+      "Exit Moving Van (`InsideOfTruck` / `Map_11_01`) into Littleroot Town (`LITTLEROOT_TOWN`)",
+      "Enter Player House 1F \u2192 2F \u2192 set Wall Clock (`5,1`) (`CLOCK_SET`) \u2192 Mom cutscene",
+      "Visit Rival's House 1F \u2192 2F \u2192 interact with Pok\u00e9 Ball / meet Rival (`RIVAL_HOUSE`, `RIVAL_BEDROOM`)",
+      "Step North onto Route 101 \u2192 trigger Birch Rescue (`ROUTE_101`) \u2192 pick Starter from Birch's Bag (`STARTER_CHOSEN`) \u2192 defeat Lv 2 Zigzagoon (NOTE: escape disabled!)",
+      "Handle post-battle 'Give a nickname?' prompt cleanly (if YES -> Naming Keyboard Grid `Start+A`!)",
+      "Leave Birch's Lab (`BIRCH_LAB_VISITED`) \u2192 pass Oldale Town (`OLDALE_TOWN`) \u2192 defeat Rival on Route 103 (`ROUTE_103`)",
+      "Return to Birch's Lab \u2192 receive Pok\u00e9dex & 5 Pok\u00e9 Balls (`RECEIVED_POKEDEX`) + Running Shoes from Mom"
+    ],
+    "maps": [
+      {
+        "name": "InsideOfTruck",
+        "w": 5,
+        "h": 5,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "LittlerootTown",
+        "w": 20,
+        "h": 20,
+        "kind": "outdoor_town",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": [
+          "up->ROUTE101"
+        ]
+      },
+      {
+        "name": "LittlerootTown_BrendansHouse_1F",
+        "w": 11,
+        "h": 9,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "LittlerootTown_BrendansHouse_2F",
+        "w": 9,
+        "h": 8,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": true,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 1,
+        "conns": []
+      },
+      {
+        "name": "LittlerootTown_MaysHouse_1F",
+        "w": 11,
+        "h": 9,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "LittlerootTown_MaysHouse_2F",
+        "w": 9,
+        "h": 8,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 1,
+        "conns": []
+      },
+      {
+        "name": "LittlerootTown_ProfessorBirchsLab",
+        "w": 13,
+        "h": 13,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "Route101",
+        "w": 20,
+        "h": 20,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": true,
+        "mart": false,
+        "trainers": 0,
+        "warps": 0,
+        "conns": [
+          "up->OLDALE_TOWN",
+          "down->LITTLEROOT_TOWN"
+        ]
+      },
+      {
+        "name": "OldaleTown",
+        "w": 20,
+        "h": 20,
+        "kind": "outdoor_town",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 4,
+        "conns": [
+          "up->ROUTE103",
+          "down->ROUTE101",
+          "left->ROUTE102"
+        ]
+      },
+      {
+        "name": "OldaleTown_PokemonCenter_1F",
+        "w": 14,
+        "h": 9,
+        "kind": "heal_center_or_bed",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": true,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "OldaleTown_Mart",
+        "w": 11,
+        "h": 8,
+        "kind": "poke_mart",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": true,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "Route103",
+        "w": 80,
+        "h": 22,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 9,
+        "warps": 1,
+        "conns": [
+          "down->OLDALE_TOWN",
+          "right->ROUTE110"
+        ]
+      }
+    ],
+    "counts": {
+      "maps": 12,
+      "trainers": 9,
+      "hm_obstacles": 5,
+      "chokepoint_stationary_npcs": 21,
+      "chokepoint_wandering_npcs": 6,
+      "coord_roadblocks": 14,
+      "pickups": 8,
+      "hidden_items": 0,
+      "marts": 2
+    },
+    "terrain_hazards": {
+      "tall_grass": 183,
+      "ledge_oneway": 37,
+      "pc_or_counter": 5,
+      "indoor_warp_pad": 1,
+      "water_surf": 343
+    },
+    "hms_key_items": [
+      "Starter Pok\u00e9mon (Lv 5)",
+      "Potion (Bedroom PC optional)",
+      "Pok\u00e9dex",
+      "5\u00d7 Pok\u00e9 Ball",
+      "Running Shoes"
+    ],
+    "bosses": [
+      {
+        "id": 520,
+        "name": "BRENDAN",
+        "class": "PKMN TRAINER",
+        "double_battle": false,
+        "items": [],
+        "ai_flags": 7,
+        "max_level": 5,
+        "party": [
+          {
+            "species": "TREECKO",
+            "types": [
+              "Grass"
+            ],
+            "level": 5,
+            "held_item": "",
+            "moves": [
+              "POUND",
+              "LEER"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 523,
+        "name": "BRENDAN",
+        "class": "PKMN TRAINER",
+        "double_battle": false,
+        "items": [],
+        "ai_flags": 11,
+        "max_level": 5,
+        "party": [
+          {
+            "species": "TORCHIC",
+            "types": [
+              "Fire"
+            ],
+            "level": 5,
+            "held_item": "",
+            "moves": [
+              "SCRATCH",
+              "GROWL"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 526,
+        "name": "BRENDAN",
+        "class": "PKMN TRAINER",
+        "double_battle": false,
+        "items": [],
+        "ai_flags": 7,
+        "max_level": 5,
+        "party": [
+          {
+            "species": "MUDKIP",
+            "types": [
+              "Water"
+            ],
+            "level": 5,
+            "held_item": "",
+            "moves": [
+              "TACKLE",
+              "GROWL"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 529,
+        "name": "MAY",
+        "class": "PKMN TRAINER",
+        "double_battle": false,
+        "items": [],
+        "ai_flags": 7,
+        "max_level": 5,
+        "party": [
+          {
+            "species": "TREECKO",
+            "types": [
+              "Grass"
+            ],
+            "level": 5,
+            "held_item": "",
+            "moves": [
+              "POUND",
+              "LEER"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 532,
+        "name": "MAY",
+        "class": "PKMN TRAINER",
+        "double_battle": false,
+        "items": [],
+        "ai_flags": 7,
+        "max_level": 5,
+        "party": [
+          {
+            "species": "TORCHIC",
+            "types": [
+              "Fire"
+            ],
+            "level": 5,
+            "held_item": "",
+            "moves": [
+              "SCRATCH",
+              "GROWL"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 535,
+        "name": "MAY",
+        "class": "PKMN TRAINER",
+        "double_battle": false,
+        "items": [],
+        "ai_flags": 7,
+        "max_level": 5,
+        "party": [
+          {
+            "species": "MUDKIP",
+            "types": [
+              "Water"
+            ],
+            "level": 5,
+            "held_item": "",
+            "moves": [
+              "TACKLE",
+              "GROWL"
+            ]
+          }
+        ]
+      }
+    ],
+    "wild_encounters": [
+      {
+        "map": "Route101",
+        "level_range": [
+          2,
+          3
+        ],
+        "species": [
+          "POOCHYENA",
+          "WURMPLE",
+          "ZIGZAGOON"
+        ]
+      },
+      {
+        "map": "Route103",
+        "level_range": [
+          2,
+          35
+        ],
+        "species": [
+          "POOCHYENA",
+          "WINGULL",
+          "ZIGZAGOON"
+        ]
+      }
+    ],
+    "marts": [
+      {
+        "map": "OldaleTown_Mart",
+        "label": "OldaleTown_Mart_Pokemart_Basic",
+        "inventory": [
+          {
+            "item": "ITEM_POTION",
+            "price": 300
+          },
+          {
+            "item": "ITEM_ANTIDOTE",
+            "price": 100
+          },
+          {
+            "item": "ITEM_PARALYZE_HEAL",
+            "price": 0
+          },
+          {
+            "item": "ITEM_AWAKENING",
+            "price": 250
+          }
+        ]
+      },
+      {
+        "map": "OldaleTown_Mart",
+        "label": "OldaleTown_Mart_Pokemart_Expanded",
+        "inventory": [
+          {
+            "item": "ITEM_POKE_BALL",
+            "price": 200
+          },
+          {
+            "item": "ITEM_POTION",
+            "price": 300
+          },
+          {
+            "item": "ITEM_ANTIDOTE",
+            "price": 100
+          },
+          {
+            "item": "ITEM_PARALYZE_HEAL",
+            "price": 0
+          },
+          {
+            "item": "ITEM_AWAKENING",
+            "price": 250
+          }
+        ]
+      }
+    ],
+    "ui_screens": [
+      "title_screen",
+      "birch_intro_dialog",
+      "naming_keyboard_grid",
+      "moving_van_intro",
+      "bedroom_wall_clock",
+      "dialog_wait_spinner",
+      "dialog_yes_no_prompt",
+      "battle_wild_root",
+      "battle_trainer_root"
+    ],
+    "failure_traps": [
+      "Nickname Naming Keyboard Grid (`birch_stall.png`): pressing B deletes letters forever, pressing A types 'A' forever -> Vision `modal_confirm_yes` dispatches `[Start, A, A]`!",
+      "Moving Van (`Map_11_01`): no Porymap grid -> must exit Right cleanly using visual_map fallback / neural `field_path_progress`.",
+      "Birch rescue Zigzagoon (`can_escape == false`): never press RUN!",
+      "Oldale Town West exit blocked by Old Man (`OldaleTown_EventScript_BlockedPath`) until Rival on Route 103 is defeated and Pok\u00e9dex is received!"
+    ]
+  },
+  {
+    "id": "stage_01",
+    "file": "stage_01_gym1_roxanne.md",
+    "title": "Stage 01 \u2014 Route 102, Petalburg Gym Tutorial, Petalburg Woods & Gym 1 Roxanne (STONE_BADGE)",
+    "segment": "Stage 1 (Track 2 Official Finish \u2014 Splits 05_petalburg \u2192 06_road \u2192 FIRST_GYM_COMPLETE)",
+    "clear_conditions": [
+      "Traverse Route 102 (`ROUTE_102`) into Petalburg City (`PETALBURG_CITY`)",
+      "Enter Petalburg Gym Lobby (`PetalburgCity_Gym`, 9\u00d7112 sliced to 9\u00d78 lobby `offset_y=105`!) \u2192 meet Norman (`DAD_FIRST_MEETING`) \u2192 complete Wally's Ralts catching tutorial (`GYM_EXPLANATION`)",
+      "Clear Petalburg City West exit (Gym Guide Boy stops escort-pushback once `GYM_EXPLANATION` is set!) \u2192 Route 104 South (`ROUTE_104_SOUTH`)",
+      "Traverse Petalburg Woods (`PETALBURG_WOODS`) \u2192 defeat Team Aqua Grunt ambush (`TEAM_AQUA_GRUNT_DEFEATED`, receive Great Ball / save Devon Researcher) \u2192 exit North to Route 104 North (`ROUTE_104_NORTH`)",
+      "Cross Route 104 bridge into Rustboro City (`RUSTBORO_CITY`), heal/restock at Center/Mart, optional Cutter's House (HM01 Cut)",
+      "Enter Rustboro Gym (`RUSTBORO_GYM_ENTERED`) \u2192 defeat Gym Trainers + Leader Roxanne (`ROXANNE_DEFEATED`, `FLAG_BADGE01_GET` -> `FIRST_GYM_COMPLETE`!)"
+    ],
+    "maps": [
+      {
+        "name": "Route102",
+        "w": 50,
+        "h": 20,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 4,
+        "warps": 0,
+        "conns": [
+          "left->PETALBURG_CITY",
+          "right->OLDALE_TOWN"
+        ]
+      },
+      {
+        "name": "PetalburgCity",
+        "w": 30,
+        "h": 30,
+        "kind": "outdoor_town",
+        "dark": false,
+        "tall_sliced": false,
+        "override": true,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 6,
+        "conns": [
+          "left->ROUTE104",
+          "right->ROUTE102"
+        ]
+      },
+      {
+        "name": "PetalburgCity_PokemonCenter_1F",
+        "w": 14,
+        "h": 9,
+        "kind": "heal_center_or_bed",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": true,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "PetalburgCity_Mart",
+        "w": 11,
+        "h": 8,
+        "kind": "poke_mart",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": true,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "PetalburgCity_Gym",
+        "w": 9,
+        "h": 112,
+        "kind": "gym_arena",
+        "dark": false,
+        "tall_sliced": true,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 7,
+        "warps": 38,
+        "conns": []
+      },
+      {
+        "name": "Route104",
+        "w": 40,
+        "h": 80,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 8,
+        "warps": 8,
+        "conns": [
+          "up->RUSTBORO_CITY",
+          "down->ROUTE105",
+          "right->PETALBURG_CITY"
+        ]
+      },
+      {
+        "name": "PetalburgWoods",
+        "w": 48,
+        "h": 44,
+        "kind": "indoor_trainer_arena",
+        "dark": false,
+        "tall_sliced": true,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 2,
+        "warps": 6,
+        "conns": []
+      },
+      {
+        "name": "Route104_PrettyPetalFlowerShop",
+        "w": 15,
+        "h": 9,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "RustboroCity",
+        "w": 40,
+        "h": 60,
+        "kind": "outdoor_town",
+        "dark": false,
+        "tall_sliced": false,
+        "override": true,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 12,
+        "conns": [
+          "up->ROUTE115",
+          "down->ROUTE104",
+          "right->ROUTE116"
+        ]
+      },
+      {
+        "name": "RustboroCity_PokemonCenter_1F",
+        "w": 14,
+        "h": 9,
+        "kind": "heal_center_or_bed",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": true,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "RustboroCity_Mart",
+        "w": 11,
+        "h": 8,
+        "kind": "poke_mart",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": true,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "RustboroCity_CuttersHouse",
+        "w": 11,
+        "h": 9,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "RustboroCity_Gym",
+        "w": 11,
+        "h": 20,
+        "kind": "gym_arena",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 3,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "Route116",
+        "w": 100,
+        "h": 20,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 10,
+        "warps": 5,
+        "conns": [
+          "down->VERDANTURF_TOWN",
+          "left->RUSTBORO_CITY"
+        ]
+      },
+      {
+        "name": "RusturfTunnel",
+        "w": 36,
+        "h": 24,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 1,
+        "warps": 3,
+        "conns": []
+      }
+    ],
+    "counts": {
+      "maps": 15,
+      "trainers": 35,
+      "hm_obstacles": 26,
+      "chokepoint_stationary_npcs": 27,
+      "chokepoint_wandering_npcs": 3,
+      "coord_roadblocks": 12,
+      "pickups": 19,
+      "hidden_items": 12,
+      "marts": 4
+    },
+    "terrain_hazards": {
+      "tall_grass": 732,
+      "water_surf": 1087,
+      "ledge_oneway": 122,
+      "pc_or_counter": 13,
+      "indoor_warp_pad": 2,
+      "deep_sand_ash": 185
+    },
+    "hms_key_items": [
+      "HM01 Cut (Rustboro Cutter's House)",
+      "Stone Badge (unlocks HM01 Cut)",
+      "TM39 Rock Tomb",
+      "Great Ball (Petalburg Woods)"
+    ],
+    "bosses": [
+      {
+        "id": 265,
+        "name": "ROXANNE",
+        "class": "LEADER",
+        "double_battle": false,
+        "items": [
+          "POTION",
+          "POTION"
+        ],
+        "ai_flags": 7,
+        "max_level": 15,
+        "party": [
+          {
+            "species": "GEODUDE",
+            "types": [
+              "Rock",
+              "Ground"
+            ],
+            "level": 12,
+            "held_item": "",
+            "moves": [
+              "TACKLE",
+              "DEFENSE CURL",
+              "ROCK THROW",
+              "ROCK TOMB"
+            ]
+          },
+          {
+            "species": "GEODUDE",
+            "types": [
+              "Rock",
+              "Ground"
+            ],
+            "level": 12,
+            "held_item": "",
+            "moves": [
+              "TACKLE",
+              "DEFENSE CURL",
+              "ROCK THROW",
+              "ROCK TOMB"
+            ]
+          },
+          {
+            "species": "NOSEPASS",
+            "types": [
+              "Rock"
+            ],
+            "level": 15,
+            "held_item": "ORAN BERRY",
+            "moves": [
+              "BLOCK",
+              "HARDEN",
+              "TACKLE",
+              "ROCK TOMB"
+            ]
+          }
+        ]
+      }
+    ],
+    "wild_encounters": [
+      {
+        "map": "Route102",
+        "level_range": [
+          3,
+          35
+        ],
+        "species": [
+          "LOTAD",
+          "POOCHYENA",
+          "RALTS",
+          "SEEDOT",
+          "WURMPLE",
+          "ZIGZAGOON"
+        ]
+      },
+      {
+        "map": "PetalburgCity",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "MARILL"
+        ]
+      },
+      {
+        "map": "Route104",
+        "level_range": [
+          3,
+          30
+        ],
+        "species": [
+          "MARILL",
+          "POOCHYENA",
+          "TAILLOW",
+          "WINGULL",
+          "WURMPLE"
+        ]
+      },
+      {
+        "map": "PetalburgWoods",
+        "level_range": [
+          5,
+          6
+        ],
+        "species": [
+          "CASCOON",
+          "POOCHYENA",
+          "SHROOMISH",
+          "SILCOON",
+          "SLAKOTH",
+          "TAILLOW",
+          "WURMPLE"
+        ]
+      },
+      {
+        "map": "Route116",
+        "level_range": [
+          6,
+          8
+        ],
+        "species": [
+          "ABRA",
+          "NINCADA",
+          "POOCHYENA",
+          "SKITTY",
+          "TAILLOW",
+          "WHISMUR"
+        ]
+      },
+      {
+        "map": "RusturfTunnel",
+        "level_range": [
+          5,
+          8
+        ],
+        "species": [
+          "WHISMUR"
+        ]
+      }
+    ],
+    "marts": [
+      {
+        "map": "PetalburgCity_Mart",
+        "label": "PetalburgCity_Mart_Pokemart_Basic",
+        "inventory": [
+          {
+            "item": "ITEM_POKE_BALL",
+            "price": 200
+          },
+          {
+            "item": "ITEM_POTION",
+            "price": 300
+          },
+          {
+            "item": "ITEM_ANTIDOTE",
+            "price": 100
+          },
+          {
+            "item": "ITEM_PARALYZE_HEAL",
+            "price": 0
+          },
+          {
+            "item": "ITEM_AWAKENING",
+            "price": 250
+          },
+          {
+            "item": "ITEM_ESCAPE_ROPE",
+            "price": 550
+          },
+          {
+            "item": "ITEM_REPEL",
+            "price": 350
+          },
+          {
+            "item": "ITEM_X_SPEED",
+            "price": 350
+          },
+          {
+            "item": "ITEM_X_ATTACK",
+            "price": 500
+          },
+          {
+            "item": "ITEM_X_DEFEND",
+            "price": 550
+          },
+          {
+            "item": "ITEM_ORANGE_MAIL",
+            "price": 50
+          }
+        ]
+      },
+      {
+        "map": "PetalburgCity_Mart",
+        "label": "PetalburgCity_Mart_Pokemart_Expanded",
+        "inventory": [
+          {
+            "item": "ITEM_POKE_BALL",
+            "price": 200
+          },
+          {
+            "item": "ITEM_GREAT_BALL",
+            "price": 600
+          },
+          {
+            "item": "ITEM_POTION",
+            "price": 300
+          },
+          {
+            "item": "ITEM_SUPER_POTION",
+            "price": 700
+          },
+          {
+            "item": "ITEM_ANTIDOTE",
+            "price": 100
+          },
+          {
+            "item": "ITEM_PARALYZE_HEAL",
+            "price": 0
+          },
+          {
+            "item": "ITEM_AWAKENING",
+            "price": 250
+          },
+          {
+            "item": "ITEM_ESCAPE_ROPE",
+            "price": 550
+          },
+          {
+            "item": "ITEM_REPEL",
+            "price": 350
+          },
+          {
+            "item": "ITEM_X_SPEED",
+            "price": 350
+          },
+          {
+            "item": "ITEM_X_ATTACK",
+            "price": 500
+          },
+          {
+            "item": "ITEM_X_DEFEND",
+            "price": 550
+          },
+          {
+            "item": "ITEM_ORANGE_MAIL",
+            "price": 50
+          }
+        ]
+      },
+      {
+        "map": "RustboroCity_Mart",
+        "label": "RustboroCity_Mart_Pokemart_Basic",
+        "inventory": [
+          {
+            "item": "ITEM_POKE_BALL",
+            "price": 200
+          },
+          {
+            "item": "ITEM_POTION",
+            "price": 300
+          },
+          {
+            "item": "ITEM_SUPER_POTION",
+            "price": 700
+          },
+          {
+            "item": "ITEM_ANTIDOTE",
+            "price": 100
+          },
+          {
+            "item": "ITEM_PARALYZE_HEAL",
+            "price": 0
+          },
+          {
+            "item": "ITEM_ESCAPE_ROPE",
+            "price": 550
+          },
+          {
+            "item": "ITEM_REPEL",
+            "price": 350
+          },
+          {
+            "item": "ITEM_X_SPEED",
+            "price": 350
+          },
+          {
+            "item": "ITEM_X_ATTACK",
+            "price": 500
+          },
+          {
+            "item": "ITEM_X_DEFEND",
+            "price": 550
+          }
+        ]
+      },
+      {
+        "map": "RustboroCity_Mart",
+        "label": "RustboroCity_Mart_Pokemart_Expanded",
+        "inventory": [
+          {
+            "item": "ITEM_POKE_BALL",
+            "price": 200
+          },
+          {
+            "item": "ITEM_TIMER_BALL",
+            "price": 1000
+          },
+          {
+            "item": "ITEM_REPEAT_BALL",
+            "price": 1000
+          },
+          {
+            "item": "ITEM_POTION",
+            "price": 300
+          },
+          {
+            "item": "ITEM_SUPER_POTION",
+            "price": 700
+          },
+          {
+            "item": "ITEM_ANTIDOTE",
+            "price": 100
+          },
+          {
+            "item": "ITEM_PARALYZE_HEAL",
+            "price": 0
+          },
+          {
+            "item": "ITEM_ESCAPE_ROPE",
+            "price": 550
+          },
+          {
+            "item": "ITEM_REPEL",
+            "price": 350
+          },
+          {
+            "item": "ITEM_X_SPEED",
+            "price": 350
+          },
+          {
+            "item": "ITEM_X_ATTACK",
+            "price": 500
+          },
+          {
+            "item": "ITEM_X_DEFEND",
+            "price": 550
+          }
+        ]
+      }
+    ],
+    "ui_screens": [
+      "field_overworld",
+      "dialog_wait_spinner",
+      "dialog_yes_no_prompt",
+      "shop_modal_4depth",
+      "bag_use_potion",
+      "battle_trainer_root",
+      "battle_move_select",
+      "battle_bag_heal",
+      "evolution_cutscene"
+    ],
+    "failure_traps": [
+      "Petalburg City Gym Guide Boy (`coord_event` escort pushback) pushes player back until Norman/Wally tutorial completes -> `escorted_back` detection blocks west edge until `progress_epoch` advances!",
+      "Petalburg Gym subgrid mismatch (raw y=111 vs 9\u00d78 lobby `offset_y=105`) -> generic `subgrid_origin` rebasing solves it cleanly!",
+      "Evolution B-Cancel at Lv 16 (`Torchic -> Combusken + Double Kick`): NEVER press B when `lvup == 1`!",
+      "Rusturf Tunnel Breakable Rocks (Route 116 detour before Roxanne): `HM06_ROCK_SMASH` objects MUST be in A* `solid_obstacles` and NOT in `interactable_objects` until Rock Smash + Dynamo Badge owned!",
+      "Roxanne carries 2\u00d7 Potion and Nosepass holds Oran Berry + `ROCK TOMB` (Rock is super-effective vs Fire Torchic, neutral vs Fighting Combusken! Lv 16 Combusken Double Kick or Lv 14+ Mudkip Water Gun / Treecko Absorb clears reliably)."
+    ]
+  },
+  {
+    "id": "stage_02",
+    "file": "stage_02_gym2_brawly.md",
+    "title": "Stage 02 \u2014 Devon Goods, Rusturf Tunnel, Mr. Briney Ferry, Granite Cave & Gym 2 Brawly (KNUCKLE_BADGE)",
+    "segment": "Mid-Game Expansion \u2014 Gym 2",
+    "clear_conditions": [
+      "Exit Rustboro Gym \u2192 chase Aqua Grunt east onto Route 116 \u2192 enter Rusturf Tunnel \u2192 defeat Aqua Grunt \u2192 rescue Peeko & recover Devon Goods",
+      "Return Devon Goods to Researcher in Rustboro \u2192 visit Devon Corp 3F President \u2192 receive **Letter** (for Steven) & **Pok\u00e9Nav**",
+      "Return South through Petalburg Woods to Route 104 South \u2192 enter Mr. Briney's Cottage (`Route104_MrBrineysHouse`) \u2192 sail to **Dewford Town**",
+      "In Dewford Town: visit Fisherman for Old Rod, visit Dewford Hall (optional), enter **Granite Cave 1F** \u2192 receive **HM05 Flash** from Hiker",
+      "Enter **Dewford Gym** (darkness expands as you defeat trainers!) \u2192 defeat Gym 2 Leader **Brawly** (`FLAG_BADGE02_GET`, unlocks HM05 Flash)",
+      "Navigate Granite Cave 1F \u2192 B1F (dark cave, `requires_flash=true`) \u2192 B2F \u2192 Steven's Room \u2192 deliver **Letter** to Steven (receive TM47 Steel Wing)",
+      "Talk to Mr. Briney on Dewford beach \u2192 sail to **Slateport City (Route 109)**"
+    ],
+    "maps": [
+      {
+        "name": "RustboroCity_DevonCorp_1F",
+        "w": 19,
+        "h": 9,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "RustboroCity_DevonCorp_2F",
+        "w": 19,
+        "h": 9,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "RustboroCity_DevonCorp_3F",
+        "w": 19,
+        "h": 9,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 1,
+        "conns": []
+      },
+      {
+        "name": "Route116",
+        "w": 100,
+        "h": 20,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 10,
+        "warps": 5,
+        "conns": [
+          "down->VERDANTURF_TOWN",
+          "left->RUSTBORO_CITY"
+        ]
+      },
+      {
+        "name": "RusturfTunnel",
+        "w": 36,
+        "h": 24,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 1,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "Route104_MrBrineysHouse",
+        "w": 12,
+        "h": 9,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "DewfordTown",
+        "w": 20,
+        "h": 20,
+        "kind": "outdoor_town",
+        "dark": false,
+        "tall_sliced": false,
+        "override": true,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 5,
+        "conns": [
+          "up->ROUTE106",
+          "right->ROUTE107"
+        ]
+      },
+      {
+        "name": "DewfordTown_PokemonCenter_1F",
+        "w": 14,
+        "h": 9,
+        "kind": "heal_center_or_bed",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": true,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "DewfordTown_Gym",
+        "w": 18,
+        "h": 28,
+        "kind": "gym_arena",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 6,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "Route106",
+        "w": 80,
+        "h": 20,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 4,
+        "warps": 1,
+        "conns": [
+          "up->ROUTE105",
+          "down->DEWFORD_TOWN"
+        ]
+      },
+      {
+        "name": "GraniteCave_1F",
+        "w": 42,
+        "h": 15,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 4,
+        "conns": []
+      },
+      {
+        "name": "GraniteCave_B1F",
+        "w": 32,
+        "h": 26,
+        "kind": "dark_cave",
+        "dark": true,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 7,
+        "conns": []
+      },
+      {
+        "name": "GraniteCave_B2F",
+        "w": 32,
+        "h": 26,
+        "kind": "dark_cave",
+        "dark": true,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 5,
+        "conns": []
+      },
+      {
+        "name": "GraniteCave_StevensRoom",
+        "w": 15,
+        "h": 14,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 1,
+        "conns": []
+      }
+    ],
+    "counts": {
+      "maps": 14,
+      "trainers": 21,
+      "hm_obstacles": 18,
+      "chokepoint_stationary_npcs": 18,
+      "chokepoint_wandering_npcs": 0,
+      "coord_roadblocks": 1,
+      "pickups": 12,
+      "hidden_items": 7,
+      "marts": 0
+    },
+    "terrain_hazards": {
+      "pc_or_counter": 7,
+      "deep_sand_ash": 362,
+      "ledge_oneway": 76,
+      "tall_grass": 138,
+      "water_surf": 1081,
+      "indoor_warp_pad": 15,
+      "cracked_floor_mach": 62,
+      "muddy_slope_mach": 2
+    },
+    "hms_key_items": [
+      "Devon Goods",
+      "Letter",
+      "Pok\u00e9Nav",
+      "HM05 Flash (Granite Cave 1F)",
+      "Knuckle Badge (unlocks HM05 Flash)",
+      "TM08 Bulk Up"
+    ],
+    "bosses": [
+      {
+        "id": 266,
+        "name": "BRAWLY",
+        "class": "LEADER",
+        "double_battle": false,
+        "items": [
+          "SUPER POTION",
+          "SUPER POTION"
+        ],
+        "ai_flags": 7,
+        "max_level": 19,
+        "party": [
+          {
+            "species": "MACHOP",
+            "types": [
+              "Fighting"
+            ],
+            "level": 16,
+            "held_item": "",
+            "moves": [
+              "KARATE CHOP",
+              "LOW KICK",
+              "SEISMIC TOSS",
+              "BULK UP"
+            ]
+          },
+          {
+            "species": "MEDITITE",
+            "types": [
+              "Fighting",
+              "Psychic"
+            ],
+            "level": 16,
+            "held_item": "",
+            "moves": [
+              "FOCUS PUNCH",
+              "LIGHT SCREEN",
+              "REFLECT",
+              "BULK UP"
+            ]
+          },
+          {
+            "species": "MAKUHITA",
+            "types": [
+              "Fighting"
+            ],
+            "level": 19,
+            "held_item": "SITRUS BERRY",
+            "moves": [
+              "ARM THRUST",
+              "VITAL THROW",
+              "REVERSAL",
+              "BULK UP"
+            ]
+          }
+        ]
+      }
+    ],
+    "wild_encounters": [
+      {
+        "map": "Route116",
+        "level_range": [
+          6,
+          8
+        ],
+        "species": [
+          "ABRA",
+          "NINCADA",
+          "POOCHYENA",
+          "SKITTY",
+          "TAILLOW",
+          "WHISMUR"
+        ]
+      },
+      {
+        "map": "RusturfTunnel",
+        "level_range": [
+          5,
+          8
+        ],
+        "species": [
+          "WHISMUR"
+        ]
+      },
+      {
+        "map": "DewfordTown",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "PELIPPER",
+          "TENTACOOL",
+          "WINGULL"
+        ]
+      },
+      {
+        "map": "Route106",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "PELIPPER",
+          "TENTACOOL",
+          "WINGULL"
+        ]
+      },
+      {
+        "map": "GraniteCave_1F",
+        "level_range": [
+          6,
+          10
+        ],
+        "species": [
+          "ABRA",
+          "GEODUDE",
+          "MAKUHITA",
+          "ZUBAT"
+        ]
+      },
+      {
+        "map": "GraniteCave_B1F",
+        "level_range": [
+          9,
+          11
+        ],
+        "species": [
+          "ABRA",
+          "ARON",
+          "MAKUHITA",
+          "SABLEYE",
+          "ZUBAT"
+        ]
+      },
+      {
+        "map": "GraniteCave_B2F",
+        "level_range": [
+          10,
+          12
+        ],
+        "species": [
+          "ABRA",
+          "ARON",
+          "SABLEYE",
+          "ZUBAT"
+        ]
+      },
+      {
+        "map": "GraniteCave_StevensRoom",
+        "level_range": [
+          6,
+          10
+        ],
+        "species": [
+          "ABRA",
+          "ARON",
+          "MAKUHITA",
+          "ZUBAT"
+        ]
+      }
+    ],
+    "marts": [],
+    "ui_screens": [
+      "dialog_yes_no_prompt",
+      "hm_field_prompt",
+      "battle_trainer_root",
+      "battle_bag_heal",
+      "party_menu"
+    ],
+    "failure_traps": [
+      "Mr. Briney boat dialogue (`DewfordTown` / `Route104_MrBrineysHouse`): requires YES/destination menu selection (`Slateport` unlocks ONLY after delivering Letter to Steven!).",
+      "Granite Cave B1F/B2F darkness (`requires_flash=true`): dark vision frames MUST NOT trick vision into thinking it's a black fade or title screen; navigate by map graph or use HM05 Flash.",
+      "Brawly's Makuhita (Lv 19, `BULK UP` + `VITAL THROW` + Sitrus Berry + 2\u00d7 Super Potion): hits very hard physically \u2014 bring Lv 20+ or Flying/Psychic/Special attacker (e.g. Taillow/Wingull/Kadabra/Combusken Peck/Ember)."
+    ]
+  },
+  {
+    "id": "stage_03",
+    "file": "stage_03_gym3_wattson.md",
+    "title": "Stage 03 \u2014 Slateport Museum, Route 110 Rival, Mauville Bike & Gym 3 Wattson (DYNAMO_BADGE)",
+    "segment": "Mid-Game Expansion \u2014 Gym 3",
+    "clear_conditions": [
+      "Arrive at Route 109 beach \u2192 walk North into **Slateport City**",
+      "Visit **Stern's Shipyard 1F** (talk to Dock) \u2192 clears Aqua Grunt line blocking **Oceanic Museum**!",
+      "Pay 50 Pok\u00e9dollars to enter Oceanic Museum 1F \u2192 go to 2F \u2192 deliver Devon Goods to Capt. Stern \u2192 defeat 2 Team Aqua Grunts + Archie cutscene",
+      "Head North onto **Route 110** \u2192 defeat **Rival ambush** (notorious Marshtomp/Combusken/Grovyle Lv 20 spike!) \u2192 arrive in **Mauville City**",
+      "In Mauville City: get **HM06 Rock Smash** (House1), get **Mach Bike / Acro Bike** from Rydel's Cycles (free!), defeat **Wally** outside Mauville Gym",
+      "Enter **Mauville Gym** \u2192 step on electric floor switches to deactivate barriers \u2192 defeat Gym 3 Leader **Wattson** (`FLAG_BADGE03_GET`, unlocks HM06 Rock Smash)"
+    ],
+    "maps": [
+      {
+        "name": "Route109",
+        "w": 40,
+        "h": 63,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 14,
+        "warps": 1,
+        "conns": [
+          "up->SLATEPORT_CITY",
+          "left->ROUTE108"
+        ]
+      },
+      {
+        "name": "SlateportCity",
+        "w": 40,
+        "h": 60,
+        "kind": "outdoor_town",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": true,
+        "trainers": 0,
+        "warps": 11,
+        "conns": [
+          "up->ROUTE110",
+          "down->ROUTE109",
+          "right->ROUTE134"
+        ]
+      },
+      {
+        "name": "SlateportCity_PokemonCenter_1F",
+        "w": 14,
+        "h": 9,
+        "kind": "heal_center_or_bed",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": true,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "SlateportCity_Mart",
+        "w": 11,
+        "h": 8,
+        "kind": "poke_mart",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": true,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "SlateportCity_SternsShipyard_1F",
+        "w": 21,
+        "h": 15,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "SlateportCity_OceanicMuseum_1F",
+        "w": 20,
+        "h": 9,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "SlateportCity_OceanicMuseum_2F",
+        "w": 20,
+        "h": 9,
+        "kind": "heal_center_or_bed",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": true,
+        "mart": false,
+        "trainers": 0,
+        "warps": 1,
+        "conns": []
+      },
+      {
+        "name": "Route110",
+        "w": 40,
+        "h": 100,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 14,
+        "warps": 6,
+        "conns": [
+          "up->MAUVILLE_CITY",
+          "down->SLATEPORT_CITY",
+          "left->ROUTE103"
+        ]
+      },
+      {
+        "name": "MauvilleCity",
+        "w": 40,
+        "h": 20,
+        "kind": "outdoor_town",
+        "dark": false,
+        "tall_sliced": false,
+        "override": true,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 7,
+        "conns": [
+          "up->ROUTE111",
+          "down->ROUTE110",
+          "left->ROUTE117",
+          "right->ROUTE118"
+        ]
+      },
+      {
+        "name": "MauvilleCity_PokemonCenter_1F",
+        "w": 14,
+        "h": 9,
+        "kind": "heal_center_or_bed",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": true,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "MauvilleCity_Mart",
+        "w": 11,
+        "h": 8,
+        "kind": "poke_mart",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": true,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "MauvilleCity_BikeShop",
+        "w": 12,
+        "h": 9,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "MauvilleCity_House1",
+        "w": 11,
+        "h": 8,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "MauvilleCity_Gym",
+        "w": 10,
+        "h": 21,
+        "kind": "gym_arena",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 5,
+        "warps": 2,
+        "conns": []
+      }
+    ],
+    "counts": {
+      "maps": 14,
+      "trainers": 33,
+      "hm_obstacles": 3,
+      "chokepoint_stationary_npcs": 59,
+      "chokepoint_wandering_npcs": 4,
+      "coord_roadblocks": 3,
+      "pickups": 6,
+      "hidden_items": 10,
+      "marts": 4
+    },
+    "terrain_hazards": {
+      "water_surf": 3172,
+      "deep_sand_ash": 641,
+      "pc_or_counter": 100,
+      "indoor_warp_pad": 2,
+      "tall_grass": 214
+    },
+    "hms_key_items": [
+      "HM06 Rock Smash (Mauville House1)",
+      "Mach Bike / Acro Bike (Rydel's Cycles)",
+      "Dynamo Badge (unlocks HM06 Rock Smash)",
+      "TM34 Shock Wave"
+    ],
+    "bosses": [
+      {
+        "id": 267,
+        "name": "WATTSON",
+        "class": "LEADER",
+        "double_battle": false,
+        "items": [
+          "SUPER POTION",
+          "SUPER POTION"
+        ],
+        "ai_flags": 7,
+        "max_level": 24,
+        "party": [
+          {
+            "species": "VOLTORB",
+            "types": [
+              "Electric"
+            ],
+            "level": 20,
+            "held_item": "",
+            "moves": [
+              "ROLLOUT",
+              "SPARK",
+              "SELFDESTRUCT",
+              "SHOCK WAVE"
+            ]
+          },
+          {
+            "species": "ELECTRIKE",
+            "types": [
+              "Electric"
+            ],
+            "level": 20,
+            "held_item": "",
+            "moves": [
+              "SHOCK WAVE",
+              "LEER",
+              "QUICK ATTACK",
+              "HOWL"
+            ]
+          },
+          {
+            "species": "MAGNETON",
+            "types": [
+              "Electric",
+              "Steel"
+            ],
+            "level": 22,
+            "held_item": "",
+            "moves": [
+              "SUPERSONIC",
+              "SHOCK WAVE",
+              "THUNDER WAVE",
+              "SONICBOOM"
+            ]
+          },
+          {
+            "species": "MANECTRIC",
+            "types": [
+              "Electric"
+            ],
+            "level": 24,
+            "held_item": "SITRUS BERRY",
+            "moves": [
+              "QUICK ATTACK",
+              "THUNDER WAVE",
+              "SHOCK WAVE",
+              "HOWL"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 521,
+        "name": "BRENDAN",
+        "class": "PKMN TRAINER",
+        "double_battle": false,
+        "items": [],
+        "ai_flags": 7,
+        "max_level": 20,
+        "party": [
+          {
+            "species": "SLUGMA",
+            "types": [
+              "Fire"
+            ],
+            "level": 18,
+            "held_item": "",
+            "moves": [
+              "YAWN",
+              "SMOG",
+              "EMBER",
+              "ROCK THROW"
+            ]
+          },
+          {
+            "species": "WINGULL",
+            "types": [
+              "Water",
+              "Flying"
+            ],
+            "level": 18,
+            "held_item": "",
+            "moves": [
+              "GROWL",
+              "WATER GUN",
+              "SUPERSONIC",
+              "WING ATTACK"
+            ]
+          },
+          {
+            "species": "GROVYLE",
+            "types": [
+              "Grass"
+            ],
+            "level": 20,
+            "held_item": "",
+            "moves": [
+              "ABSORB",
+              "QUICK ATTACK",
+              "FURY CUTTER",
+              "PURSUIT"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 524,
+        "name": "BRENDAN",
+        "class": "PKMN TRAINER",
+        "double_battle": false,
+        "items": [],
+        "ai_flags": 7,
+        "max_level": 20,
+        "party": [
+          {
+            "species": "WINGULL",
+            "types": [
+              "Water",
+              "Flying"
+            ],
+            "level": 18,
+            "held_item": "",
+            "moves": [
+              "GROWL",
+              "WATER GUN",
+              "SUPERSONIC",
+              "WING ATTACK"
+            ]
+          },
+          {
+            "species": "LOMBRE",
+            "types": [
+              "Water",
+              "Grass"
+            ],
+            "level": 18,
+            "held_item": "",
+            "moves": [
+              "ASTONISH",
+              "GROWL",
+              "ABSORB",
+              "NATURE POWER"
+            ]
+          },
+          {
+            "species": "COMBUSKEN",
+            "types": [
+              "Fire",
+              "Fighting"
+            ],
+            "level": 20,
+            "held_item": "",
+            "moves": [
+              "FOCUS ENERGY",
+              "EMBER",
+              "DOUBLE KICK",
+              "PECK"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 527,
+        "name": "BRENDAN",
+        "class": "PKMN TRAINER",
+        "double_battle": false,
+        "items": [],
+        "ai_flags": 7,
+        "max_level": 20,
+        "party": [
+          {
+            "species": "LOMBRE",
+            "types": [
+              "Water",
+              "Grass"
+            ],
+            "level": 18,
+            "held_item": "",
+            "moves": [
+              "ASTONISH",
+              "GROWL",
+              "ABSORB",
+              "NATURE POWER"
+            ]
+          },
+          {
+            "species": "SLUGMA",
+            "types": [
+              "Fire"
+            ],
+            "level": 18,
+            "held_item": "",
+            "moves": [
+              "YAWN",
+              "SMOG",
+              "EMBER",
+              "ROCK THROW"
+            ]
+          },
+          {
+            "species": "MARSHTOMP",
+            "types": [
+              "Water",
+              "Ground"
+            ],
+            "level": 20,
+            "held_item": "",
+            "moves": [
+              "WATER GUN",
+              "BIDE",
+              "MUD SHOT",
+              "FORESIGHT"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 530,
+        "name": "MAY",
+        "class": "PKMN TRAINER",
+        "double_battle": false,
+        "items": [],
+        "ai_flags": 7,
+        "max_level": 20,
+        "party": [
+          {
+            "species": "WINGULL",
+            "types": [
+              "Water",
+              "Flying"
+            ],
+            "level": 18,
+            "held_item": "",
+            "moves": [
+              "GROWL",
+              "WATER GUN",
+              "SUPERSONIC",
+              "WING ATTACK"
+            ]
+          },
+          {
+            "species": "SLUGMA",
+            "types": [
+              "Fire"
+            ],
+            "level": 18,
+            "held_item": "",
+            "moves": [
+              "YAWN",
+              "SMOG",
+              "EMBER",
+              "ROCK THROW"
+            ]
+          },
+          {
+            "species": "GROVYLE",
+            "types": [
+              "Grass"
+            ],
+            "level": 20,
+            "held_item": "",
+            "moves": [
+              "ABSORB",
+              "QUICK ATTACK",
+              "FURY CUTTER",
+              "PURSUIT"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 533,
+        "name": "MAY",
+        "class": "PKMN TRAINER",
+        "double_battle": false,
+        "items": [],
+        "ai_flags": 7,
+        "max_level": 20,
+        "party": [
+          {
+            "species": "WINGULL",
+            "types": [
+              "Water",
+              "Flying"
+            ],
+            "level": 18,
+            "held_item": "",
+            "moves": [
+              "GROWL",
+              "WATER GUN",
+              "SUPERSONIC",
+              "WING ATTACK"
+            ]
+          },
+          {
+            "species": "LOMBRE",
+            "types": [
+              "Water",
+              "Grass"
+            ],
+            "level": 18,
+            "held_item": "",
+            "moves": [
+              "ASTONISH",
+              "GROWL",
+              "ABSORB",
+              "NATURE POWER"
+            ]
+          },
+          {
+            "species": "COMBUSKEN",
+            "types": [
+              "Fire",
+              "Fighting"
+            ],
+            "level": 20,
+            "held_item": "",
+            "moves": [
+              "FOCUS ENERGY",
+              "EMBER",
+              "DOUBLE KICK",
+              "PECK"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 536,
+        "name": "MAY",
+        "class": "PKMN TRAINER",
+        "double_battle": false,
+        "items": [],
+        "ai_flags": 7,
+        "max_level": 20,
+        "party": [
+          {
+            "species": "LOMBRE",
+            "types": [
+              "Water",
+              "Grass"
+            ],
+            "level": 18,
+            "held_item": "",
+            "moves": [
+              "ASTONISH",
+              "GROWL",
+              "ABSORB",
+              "NATURE POWER"
+            ]
+          },
+          {
+            "species": "SLUGMA",
+            "types": [
+              "Fire"
+            ],
+            "level": 18,
+            "held_item": "",
+            "moves": [
+              "YAWN",
+              "SMOG",
+              "EMBER",
+              "ROCK THROW"
+            ]
+          },
+          {
+            "species": "MARSHTOMP",
+            "types": [
+              "Water",
+              "Ground"
+            ],
+            "level": 20,
+            "held_item": "",
+            "moves": [
+              "WATER GUN",
+              "BIDE",
+              "MUD SHOT",
+              "FORESIGHT"
+            ]
+          }
+        ]
+      }
+    ],
+    "wild_encounters": [
+      {
+        "map": "Route109",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "PELIPPER",
+          "TENTACOOL",
+          "WINGULL"
+        ]
+      },
+      {
+        "map": "SlateportCity",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "PELIPPER",
+          "TENTACOOL",
+          "WINGULL"
+        ]
+      },
+      {
+        "map": "Route110",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "ELECTRIKE",
+          "GULPIN",
+          "MINUN",
+          "ODDISH",
+          "PLUSLE",
+          "POOCHYENA",
+          "WINGULL"
+        ]
+      }
+    ],
+    "marts": [
+      {
+        "map": "SlateportCity",
+        "label": "SlateportCity_Pokemart_EnergyGuru",
+        "inventory": [
+          {
+            "item": "ITEM_PROTEIN",
+            "price": 9800
+          },
+          {
+            "item": "ITEM_IRON",
+            "price": 9800
+          },
+          {
+            "item": "ITEM_CARBOS",
+            "price": 9800
+          },
+          {
+            "item": "ITEM_ZINC",
+            "price": 9800
+          },
+          {
+            "item": "ITEM_CALCIUM",
+            "price": 9800
+          },
+          {
+            "item": "ITEM_HP_UP",
+            "price": 9800
+          }
+        ]
+      },
+      {
+        "map": "SlateportCity",
+        "label": "SlateportCity_Pokemart_PowerTMs",
+        "inventory": [
+          {
+            "item": "ITEM_TM_HIDDEN_POWER",
+            "price": 0
+          },
+          {
+            "item": "ITEM_TM_SECRET_POWER",
+            "price": 0
+          }
+        ]
+      },
+      {
+        "map": "SlateportCity_Mart",
+        "label": "SlateportCity_Mart_Pokemart",
+        "inventory": [
+          {
+            "item": "ITEM_POKE_BALL",
+            "price": 200
+          },
+          {
+            "item": "ITEM_GREAT_BALL",
+            "price": 600
+          },
+          {
+            "item": "ITEM_POTION",
+            "price": 300
+          },
+          {
+            "item": "ITEM_SUPER_POTION",
+            "price": 700
+          },
+          {
+            "item": "ITEM_ANTIDOTE",
+            "price": 100
+          },
+          {
+            "item": "ITEM_PARALYZE_HEAL",
+            "price": 0
+          },
+          {
+            "item": "ITEM_ESCAPE_ROPE",
+            "price": 550
+          },
+          {
+            "item": "ITEM_REPEL",
+            "price": 350
+          },
+          {
+            "item": "ITEM_HARBOR_MAIL",
+            "price": 50
+          }
+        ]
+      },
+      {
+        "map": "MauvilleCity_Mart",
+        "label": "MauvilleCity_Mart_Pokemart",
+        "inventory": [
+          {
+            "item": "ITEM_POKE_BALL",
+            "price": 200
+          },
+          {
+            "item": "ITEM_GREAT_BALL",
+            "price": 600
+          },
+          {
+            "item": "ITEM_SUPER_POTION",
+            "price": 700
+          },
+          {
+            "item": "ITEM_ANTIDOTE",
+            "price": 100
+          },
+          {
+            "item": "ITEM_PARALYZE_HEAL",
+            "price": 0
+          },
+          {
+            "item": "ITEM_AWAKENING",
+            "price": 250
+          },
+          {
+            "item": "ITEM_X_SPEED",
+            "price": 350
+          },
+          {
+            "item": "ITEM_X_ATTACK",
+            "price": 500
+          },
+          {
+            "item": "ITEM_X_DEFEND",
+            "price": 550
+          },
+          {
+            "item": "ITEM_GUARD_SPEC",
+            "price": 700
+          },
+          {
+            "item": "ITEM_DIRE_HIT",
+            "price": 650
+          },
+          {
+            "item": "ITEM_X_ACCURACY",
+            "price": 950
+          }
+        ]
+      }
+    ],
+    "ui_screens": [
+      "dialog_yes_no_prompt",
+      "shop_modal_4depth",
+      "bag_menu",
+      "party_menu",
+      "battle_trainer_root",
+      "gym_puzzle_bike_terrain"
+    ],
+    "failure_traps": [
+      "Slateport Oceanic Museum entrance blocked by Aqua Grunts until you talk to Dock in Stern's Shipyard 1F, and requires 50\u20bd fee (`SlateportCity_OceanicMuseum_1F_EventScript_PayEntranceFeeLeft`).",
+      "Route 110 Rival (Lv 18\u201320, starter evolved + Wailmer/Numel/Shroomish): biggest early difficulty spike in Emerald \u2014 heal before crossing under Cycling Road!",
+      "Wattson's Magneton (Lv 22, Steel/Electric \u2014 resists Normal/Flying/Grass/Ice/Rock, immune to Poison; 4\u00d7 weak to Ground, 2\u00d7 weak to Fire/Fighting!) + Manectric (Lv 24) + 2\u00d7 Super Potion."
+    ]
+  },
+  {
+    "id": "stage_04",
+    "file": "stage_04_gym4_flannery.md",
+    "title": "Stage 04 \u2014 Fiery Path, Fallarbor, Meteor Falls, Mt. Chimney Maxie & Gym 4 Flannery (HEAT_BADGE)",
+    "segment": "Mid-Game Expansion \u2014 Gym 4",
+    "clear_conditions": [
+      "Teach **HM06 Rock Smash** to a party Pok\u00e9mon \u2192 smash rocks blocking Route 111 South (and optional Rusturf Tunnel shortcut for **HM04 Strength**!)",
+      "Head North on Route 111 \u2192 Route 112 (avoid desert sandstorm without Go-Goggles; cable car blocked by Magma Grunts) \u2192 pass through **Fiery Path** \u2192 Route 111 North \u2192 Route 113 (ash grass) \u2192 **Fallarbor Town**",
+      "Head West through Route 114 \u2192 enter **Meteor Falls 1F 1R** \u2192 witness Team Magma stealing Meteorite cutscene (`MeteorFalls_1F_1R_EventScript_MagmaStealsMeteoriteScene`)",
+      "Backtrack to Route 112 Cable Car (now unblocked!) \u2192 ride to **Mt. Chimney** \u2192 defeat Magma Grunts, Admin Tabitha, and **Magma Leader Maxie** \u2192 recover **Meteorite**",
+      "Descend **Jagged Pass** (96 one-way ledges!) \u2192 arrive in **Lavaridge Town**",
+      "Enter **Lavaridge Gym** (1F \u2194 B1F hot-spring sand warp pit puzzle!) \u2192 defeat Gym 4 Leader **Flannery** (`FLAG_BADGE04_GET`, unlocks HM04 Strength) \u2192 exit Gym \u2192 Rival gives **Go-Goggles**"
+    ],
+    "maps": [
+      {
+        "name": "Route111",
+        "w": 40,
+        "h": 140,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 17,
+        "warps": 5,
+        "conns": [
+          "down->MAUVILLE_CITY",
+          "left->ROUTE113",
+          "left->ROUTE112"
+        ]
+      },
+      {
+        "name": "Route112",
+        "w": 40,
+        "h": 60,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 6,
+        "warps": 6,
+        "conns": [
+          "up->ROUTE113",
+          "left->LAVARIDGE_TOWN",
+          "right->ROUTE111"
+        ]
+      },
+      {
+        "name": "Route112_CableCarStation",
+        "w": 13,
+        "h": 12,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "FieryPath",
+        "w": 35,
+        "h": 38,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "Route113",
+        "w": 100,
+        "h": 20,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 11,
+        "warps": 3,
+        "conns": [
+          "down->ROUTE112",
+          "left->FALLARBOR_TOWN",
+          "right->ROUTE111"
+        ]
+      },
+      {
+        "name": "FallarborTown",
+        "w": 20,
+        "h": 20,
+        "kind": "outdoor_town",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 5,
+        "conns": [
+          "left->ROUTE114",
+          "right->ROUTE113"
+        ]
+      },
+      {
+        "name": "FallarborTown_PokemonCenter_1F",
+        "w": 14,
+        "h": 9,
+        "kind": "heal_center_or_bed",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": true,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "FallarborTown_Mart",
+        "w": 11,
+        "h": 8,
+        "kind": "poke_mart",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": true,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "Route114",
+        "w": 40,
+        "h": 80,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 13,
+        "warps": 5,
+        "conns": [
+          "left->ROUTE115",
+          "right->FALLARBOR_TOWN"
+        ]
+      },
+      {
+        "name": "MeteorFalls_1F_1R",
+        "w": 30,
+        "h": 42,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": true,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 6,
+        "conns": []
+      },
+      {
+        "name": "MtChimney",
+        "w": 40,
+        "h": 47,
+        "kind": "indoor_trainer_arena",
+        "dark": false,
+        "tall_sliced": true,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 8,
+        "warps": 4,
+        "conns": []
+      },
+      {
+        "name": "MtChimney_CableCarStation",
+        "w": 13,
+        "h": 12,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "JaggedPass",
+        "w": 30,
+        "h": 46,
+        "kind": "indoor_trainer_arena",
+        "dark": false,
+        "tall_sliced": true,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 5,
+        "warps": 5,
+        "conns": []
+      },
+      {
+        "name": "LavaridgeTown",
+        "w": 20,
+        "h": 20,
+        "kind": "outdoor_town",
+        "dark": false,
+        "tall_sliced": false,
+        "override": true,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 6,
+        "conns": [
+          "right->ROUTE112"
+        ]
+      },
+      {
+        "name": "LavaridgeTown_PokemonCenter_1F",
+        "w": 14,
+        "h": 9,
+        "kind": "heal_center_or_bed",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": true,
+        "mart": false,
+        "trainers": 0,
+        "warps": 4,
+        "conns": []
+      },
+      {
+        "name": "LavaridgeTown_Mart",
+        "w": 11,
+        "h": 8,
+        "kind": "poke_mart",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": true,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "LavaridgeTown_Gym_1F",
+        "w": 17,
+        "h": 19,
+        "kind": "gym_arena",
+        "dark": false,
+        "tall_sliced": false,
+        "override": true,
+        "heal": false,
+        "mart": false,
+        "trainers": 4,
+        "warps": 22,
+        "conns": []
+      },
+      {
+        "name": "LavaridgeTown_Gym_B1F",
+        "w": 17,
+        "h": 19,
+        "kind": "indoor_trainer_arena",
+        "dark": false,
+        "tall_sliced": false,
+        "override": true,
+        "heal": false,
+        "mart": false,
+        "trainers": 4,
+        "warps": 14,
+        "conns": []
+      }
+    ],
+    "counts": {
+      "maps": 18,
+      "trainers": 68,
+      "hm_obstacles": 25,
+      "chokepoint_stationary_npcs": 43,
+      "chokepoint_wandering_npcs": 2,
+      "coord_roadblocks": 1,
+      "pickups": 19,
+      "hidden_items": 12,
+      "marts": 2
+    },
+    "terrain_hazards": {
+      "muddy_slope_mach": 4,
+      "ledge_oneway": 347,
+      "deep_sand_ash": 988,
+      "water_surf": 643,
+      "tall_grass": 452,
+      "pc_or_counter": 22,
+      "indoor_warp_pad": 3,
+      "waterfall": 70,
+      "acro_bike_rail": 14,
+      "hot_springs": 13
+    },
+    "hms_key_items": [
+      "HM04 Strength (Rusturf Tunnel via Rock Smash)",
+      "Meteorite",
+      "Heat Badge (unlocks HM04 Strength)",
+      "TM50 Overheat",
+      "Go-Goggles (Rival post-Flannery)"
+    ],
+    "bosses": [
+      {
+        "id": 268,
+        "name": "FLANNERY",
+        "class": "LEADER",
+        "double_battle": false,
+        "items": [
+          "HYPER POTION",
+          "HYPER POTION"
+        ],
+        "ai_flags": 7,
+        "max_level": 29,
+        "party": [
+          {
+            "species": "NUMEL",
+            "types": [
+              "Fire",
+              "Ground"
+            ],
+            "level": 24,
+            "held_item": "",
+            "moves": [
+              "OVERHEAT",
+              "TAKE DOWN",
+              "MAGNITUDE",
+              "SUNNY DAY"
+            ]
+          },
+          {
+            "species": "SLUGMA",
+            "types": [
+              "Fire"
+            ],
+            "level": 24,
+            "held_item": "",
+            "moves": [
+              "OVERHEAT",
+              "SMOG",
+              "LIGHT SCREEN",
+              "SUNNY DAY"
+            ]
+          },
+          {
+            "species": "CAMERUPT",
+            "types": [
+              "Fire",
+              "Ground"
+            ],
+            "level": 26,
+            "held_item": "",
+            "moves": [
+              "OVERHEAT",
+              "TACKLE",
+              "SUNNY DAY",
+              "ATTRACT"
+            ]
+          },
+          {
+            "species": "TORKOAL",
+            "types": [
+              "Fire"
+            ],
+            "level": 29,
+            "held_item": "WHITE HERB",
+            "moves": [
+              "OVERHEAT",
+              "SUNNY DAY",
+              "BODY SLAM",
+              "ATTRACT"
+            ]
+          }
+        ]
+      }
+    ],
+    "wild_encounters": [
+      {
+        "map": "Route111",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "BALTOY",
+          "CACNEA",
+          "SANDSHREW",
+          "TRAPINCH"
+        ]
+      },
+      {
+        "map": "Route112",
+        "level_range": [
+          14,
+          16
+        ],
+        "species": [
+          "MARILL",
+          "NUMEL"
+        ]
+      },
+      {
+        "map": "FieryPath",
+        "level_range": [
+          14,
+          16
+        ],
+        "species": [
+          "GRIMER",
+          "KOFFING",
+          "MACHOP",
+          "NUMEL",
+          "SLUGMA",
+          "TORKOAL"
+        ]
+      },
+      {
+        "map": "Route113",
+        "level_range": [
+          14,
+          16
+        ],
+        "species": [
+          "SKARMORY",
+          "SLUGMA",
+          "SPINDA"
+        ]
+      },
+      {
+        "map": "Route114",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "LOMBRE",
+          "LOTAD",
+          "NUZLEAF",
+          "SEVIPER",
+          "SWABLU"
+        ]
+      },
+      {
+        "map": "MeteorFalls_1F_1R",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "SOLROCK",
+          "ZUBAT"
+        ]
+      },
+      {
+        "map": "JaggedPass",
+        "level_range": [
+          20,
+          22
+        ],
+        "species": [
+          "MACHOP",
+          "NUMEL",
+          "SPOINK"
+        ]
+      }
+    ],
+    "marts": [
+      {
+        "map": "FallarborTown_Mart",
+        "label": "FallarborTown_Mart_Pokemart",
+        "inventory": [
+          {
+            "item": "ITEM_GREAT_BALL",
+            "price": 600
+          },
+          {
+            "item": "ITEM_SUPER_POTION",
+            "price": 700
+          },
+          {
+            "item": "ITEM_ANTIDOTE",
+            "price": 100
+          },
+          {
+            "item": "ITEM_PARALYZE_HEAL",
+            "price": 0
+          },
+          {
+            "item": "ITEM_ESCAPE_ROPE",
+            "price": 550
+          },
+          {
+            "item": "ITEM_SUPER_REPEL",
+            "price": 500
+          },
+          {
+            "item": "ITEM_X_SPECIAL",
+            "price": 350
+          },
+          {
+            "item": "ITEM_X_SPEED",
+            "price": 350
+          },
+          {
+            "item": "ITEM_X_ATTACK",
+            "price": 500
+          },
+          {
+            "item": "ITEM_X_DEFEND",
+            "price": 550
+          },
+          {
+            "item": "ITEM_DIRE_HIT",
+            "price": 650
+          },
+          {
+            "item": "ITEM_GUARD_SPEC",
+            "price": 700
+          }
+        ]
+      },
+      {
+        "map": "LavaridgeTown_Mart",
+        "label": "LavaridgeTown_Mart_Pokemart",
+        "inventory": [
+          {
+            "item": "ITEM_GREAT_BALL",
+            "price": 600
+          },
+          {
+            "item": "ITEM_SUPER_POTION",
+            "price": 700
+          },
+          {
+            "item": "ITEM_ANTIDOTE",
+            "price": 100
+          },
+          {
+            "item": "ITEM_PARALYZE_HEAL",
+            "price": 0
+          },
+          {
+            "item": "ITEM_AWAKENING",
+            "price": 250
+          },
+          {
+            "item": "ITEM_BURN_HEAL",
+            "price": 250
+          },
+          {
+            "item": "ITEM_REVIVE",
+            "price": 1500
+          },
+          {
+            "item": "ITEM_SUPER_REPEL",
+            "price": 500
+          },
+          {
+            "item": "ITEM_X_SPEED",
+            "price": 350
+          }
+        ]
+      }
+    ],
+    "ui_screens": [
+      "hm_field_prompt",
+      "gym_puzzle_bike_terrain",
+      "battle_trainer_root",
+      "battle_bag_heal",
+      "shop_modal_4depth"
+    ],
+    "failure_traps": [
+      "Route 111 Desert pushes player back (`Go-Goggles` required) until AFTER Flannery \u2014 must route west via Route 112 -> Fiery Path!",
+      "Cable Car blocked by Magma Grunts until Meteor Falls cutscene triggers (`VAR_METEOR_FALLS_STATE`).",
+      "Jagged Pass has 96 one-way ledges (`JUMP_SOUTH`) + buried/narrow trainers -> one-way descent to Lavaridge.",
+      "Flannery's Torkoal (Lv 29, White Herb + `OVERHEAT` + `ATTRACT` + `BODY SLAM` + 2\u00d7 Hyper Potion) hits like a truck; heal/switch around Overheat drops."
+    ]
+  },
+  {
+    "id": "stage_05",
+    "file": "stage_05_gym5_norman.md",
+    "title": "Stage 05 \u2014 Return to Petalburg Gym Multi-Room Gauntlet & Gym 5 Norman (BALANCE_BADGE + HM03 Surf)",
+    "segment": "Mid-Game Expansion \u2014 Gym 5",
+    "clear_conditions": [
+      "Return to **Petalburg City** (south from Route 111/Mauville \u2192 Verdanturf/Rusturf Tunnel \u2192 Rustboro \u2192 Route 104 \u2192 Petalburg)",
+      "Enter **Petalburg City Gym** (now with 4 badges -> full 9\u00d7112 multi-room gym unlocked instead of 9\u00d78 lobby!)",
+      "Choose left/right stat-themed doors (Speed/Accuracy/Confusion/Defense/Recovery/Strength/OHKO) defeating 3 trainers along the chosen path to reach Norman's room",
+      "Defeat Gym 5 Leader **Norman** (`FLAG_BADGE05_GET`, unlocks HM03 Surf)",
+      "Automatically escorted to **Wally's House** (`PetalburgCity_WallysHouse`) \u2192 receive **HM03 Surf**!",
+      "Teach **HM03 Surf** to a Water/compatible party Pok\u00e9mon (unlocks East Hoenn across Route 118!)"
+    ],
+    "maps": [
+      {
+        "name": "VerdanturfTown",
+        "w": 20,
+        "h": 20,
+        "kind": "outdoor_town",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 7,
+        "conns": [
+          "up->ROUTE116",
+          "right->ROUTE117"
+        ]
+      },
+      {
+        "name": "VerdanturfTown_PokemonCenter_1F",
+        "w": 14,
+        "h": 9,
+        "kind": "heal_center_or_bed",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": true,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "VerdanturfTown_Mart",
+        "w": 11,
+        "h": 8,
+        "kind": "poke_mart",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": true,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "Route117",
+        "w": 60,
+        "h": 20,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 10,
+        "warps": 1,
+        "conns": [
+          "left->VERDANTURF_TOWN",
+          "right->MAUVILLE_CITY"
+        ]
+      },
+      {
+        "name": "PetalburgCity",
+        "w": 30,
+        "h": 30,
+        "kind": "outdoor_town",
+        "dark": false,
+        "tall_sliced": false,
+        "override": true,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 6,
+        "conns": [
+          "left->ROUTE104",
+          "right->ROUTE102"
+        ]
+      },
+      {
+        "name": "PetalburgCity_Gym",
+        "w": 9,
+        "h": 112,
+        "kind": "gym_arena",
+        "dark": false,
+        "tall_sliced": true,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 7,
+        "warps": 38,
+        "conns": []
+      },
+      {
+        "name": "PetalburgCity_WallysHouse",
+        "w": 11,
+        "h": 8,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      }
+    ],
+    "counts": {
+      "maps": 7,
+      "trainers": 17,
+      "hm_obstacles": 5,
+      "chokepoint_stationary_npcs": 10,
+      "chokepoint_wandering_npcs": 2,
+      "coord_roadblocks": 0,
+      "pickups": 4,
+      "hidden_items": 2,
+      "marts": 1
+    },
+    "terrain_hazards": {
+      "tall_grass": 215,
+      "pc_or_counter": 5,
+      "indoor_warp_pad": 1,
+      "water_surf": 238
+    },
+    "hms_key_items": [
+      "Balance Badge (unlocks HM03 Surf)",
+      "HM03 Surf (Wally's Dad)",
+      "TM42 Facade"
+    ],
+    "bosses": [
+      {
+        "id": 269,
+        "name": "NORMAN",
+        "class": "LEADER",
+        "double_battle": false,
+        "items": [
+          "HYPER POTION",
+          "HYPER POTION"
+        ],
+        "ai_flags": 7,
+        "max_level": 31,
+        "party": [
+          {
+            "species": "SPINDA",
+            "types": [
+              "Normal"
+            ],
+            "level": 27,
+            "held_item": "",
+            "moves": [
+              "TEETER DANCE",
+              "PSYBEAM",
+              "FACADE",
+              "ENCORE"
+            ]
+          },
+          {
+            "species": "VIGOROTH",
+            "types": [
+              "Normal"
+            ],
+            "level": 27,
+            "held_item": "",
+            "moves": [
+              "SLASH",
+              "FACADE",
+              "ENCORE",
+              "FAINT ATTACK"
+            ]
+          },
+          {
+            "species": "LINOONE",
+            "types": [
+              "Normal"
+            ],
+            "level": 29,
+            "held_item": "",
+            "moves": [
+              "SLASH",
+              "BELLY DRUM",
+              "FACADE",
+              "HEADBUTT"
+            ]
+          },
+          {
+            "species": "SLAKING",
+            "types": [
+              "Normal"
+            ],
+            "level": 31,
+            "held_item": "SITRUS BERRY",
+            "moves": [
+              "COUNTER",
+              "YAWN",
+              "FACADE",
+              "FAINT ATTACK"
+            ]
+          }
+        ]
+      }
+    ],
+    "wild_encounters": [
+      {
+        "map": "Route117",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "ILLUMISE",
+          "MARILL",
+          "ODDISH",
+          "POOCHYENA",
+          "SEEDOT",
+          "VOLBEAT"
+        ]
+      },
+      {
+        "map": "PetalburgCity",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "MARILL"
+        ]
+      }
+    ],
+    "marts": [
+      {
+        "map": "VerdanturfTown_Mart",
+        "label": "VerdanturfTown_Mart_Pokemart",
+        "inventory": [
+          {
+            "item": "ITEM_GREAT_BALL",
+            "price": 600
+          },
+          {
+            "item": "ITEM_NEST_BALL",
+            "price": 1000
+          },
+          {
+            "item": "ITEM_SUPER_POTION",
+            "price": 700
+          },
+          {
+            "item": "ITEM_ANTIDOTE",
+            "price": 100
+          },
+          {
+            "item": "ITEM_PARALYZE_HEAL",
+            "price": 0
+          },
+          {
+            "item": "ITEM_AWAKENING",
+            "price": 250
+          },
+          {
+            "item": "ITEM_BURN_HEAL",
+            "price": 250
+          },
+          {
+            "item": "ITEM_ICE_HEAL",
+            "price": 250
+          },
+          {
+            "item": "ITEM_REPEL",
+            "price": 350
+          },
+          {
+            "item": "ITEM_X_SPECIAL",
+            "price": 350
+          },
+          {
+            "item": "ITEM_FLUFFY_TAIL",
+            "price": 1000
+          }
+        ]
+      }
+    ],
+    "ui_screens": [
+      "field_overworld",
+      "battle_trainer_root",
+      "battle_bag_heal",
+      "battle_party_switch",
+      "party_menu",
+      "bag_menu"
+    ],
+    "failure_traps": [
+      "Norman's Slaking (Lv 31, `FACADE` + `YAWN` + `FEINT ATTACK` + `COUNTER`, ability Truant attacks every other turn! + 2\u00d7 Hyper Potion): massive physical damage \u2014 abuse Truant turns to heal/attack, watch out for Counter against physical Fighting moves!",
+      "Room doors stay locked until current room's trainer is defeated -> gym clearing logic MUST fight room trainer before exiting door.",
+      "Must have a Pok\u00e9mon capable of learning **HM03 Surf** (e.g. Mudkip/Marshtomp, Zigzagoon/Linoone, Pelipper, Tentacool, Marill) before crossing Route 118!"
+    ]
+  },
+  {
+    "id": "stage_06",
+    "file": "stage_06_gym6_winona.md",
+    "title": "Stage 06 \u2014 Route 118 Surf, Weather Institute, Route 119 Rival, Devon Scope Kecleon & Gym 6 Winona (FEATHER_BADGE)",
+    "segment": "Mid-Game Expansion \u2014 Gym 6",
+    "clear_conditions": [
+      "From Mauville City head East to **Route 118** \u2192 Surf across water (`water_surf`) \u2192 Steven cutscene (`Route118_EventScript_StevenTrigger0`)",
+      "Head North through **Route 119** (898 tall grass tiles + Acro Bike optional paths) \u2192 enter **Weather Institute 1F & 2F** \u2192 defeat Aqua Grunts & **Aqua Admin Shelly** \u2192 receive **Castform** (Lv 25)",
+      "Cross Route 119 bridge \u2192 defeat **Rival** \u2192 receive **HM02 Fly** \u2192 arrive in **Fortree City**",
+      "Fortree Gym entrance is blocked by an **invisible `OBJ_EVENT_GFX_KECLEON`**! Head East to **Route 120** bridge \u2192 meet **Steven** \u2192 battle Kecleon \u2192 receive **Devon Scope**",
+      "Return to Fortree City \u2192 face invisible Kecleon in front of Gym + press `A` (use Devon Scope) \u2192 enter **Fortree Gym**",
+      "Solve **Fortree Gym** rotating turnstile gate puzzle \u2192 defeat Gym 6 Leader **Winona** (`FLAG_BADGE06_GET`, unlocks HM02 Fly)"
+    ],
+    "maps": [
+      {
+        "name": "Route118",
+        "w": 80,
+        "h": 20,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 7,
+        "warps": 2,
+        "conns": [
+          "up->ROUTE119",
+          "left->MAUVILLE_CITY",
+          "right->ROUTE123"
+        ]
+      },
+      {
+        "name": "Route119",
+        "w": 40,
+        "h": 140,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 17,
+        "warps": 2,
+        "conns": [
+          "down->ROUTE118",
+          "right->FORTREE_CITY"
+        ]
+      },
+      {
+        "name": "Route119_WeatherInstitute_1F",
+        "w": 20,
+        "h": 13,
+        "kind": "indoor_trainer_arena",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 2,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "Route119_WeatherInstitute_2F",
+        "w": 20,
+        "h": 11,
+        "kind": "indoor_trainer_arena",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 4,
+        "warps": 1,
+        "conns": []
+      },
+      {
+        "name": "FortreeCity",
+        "w": 40,
+        "h": 20,
+        "kind": "outdoor_town",
+        "dark": false,
+        "tall_sliced": false,
+        "override": true,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 9,
+        "conns": [
+          "left->ROUTE119",
+          "right->ROUTE120"
+        ]
+      },
+      {
+        "name": "FortreeCity_PokemonCenter_1F",
+        "w": 14,
+        "h": 9,
+        "kind": "heal_center_or_bed",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": true,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "FortreeCity_Mart",
+        "w": 11,
+        "h": 8,
+        "kind": "poke_mart",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": true,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "FortreeCity_Gym",
+        "w": 20,
+        "h": 25,
+        "kind": "gym_arena",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 6,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "Route120",
+        "w": 40,
+        "h": 100,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 13,
+        "warps": 2,
+        "conns": [
+          "left->FORTREE_CITY",
+          "right->ROUTE121"
+        ]
+      }
+    ],
+    "counts": {
+      "maps": 9,
+      "trainers": 49,
+      "hm_obstacles": 34,
+      "chokepoint_stationary_npcs": 24,
+      "chokepoint_wandering_npcs": 2,
+      "coord_roadblocks": 3,
+      "pickups": 15,
+      "hidden_items": 10,
+      "marts": 1
+    },
+    "terrain_hazards": {
+      "ledge_oneway": 130,
+      "deep_sand_ash": 122,
+      "water_surf": 1118,
+      "tall_grass": 1598,
+      "acro_bike_rail": 55,
+      "waterfall": 24,
+      "muddy_slope_mach": 2,
+      "pc_or_counter": 6,
+      "fortree_gate": 27,
+      "indoor_warp_pad": 1
+    },
+    "hms_key_items": [
+      "Castform (Weather Institute)",
+      "HM02 Fly (Route 119 Rival)",
+      "Devon Scope (Route 120 Steven)",
+      "Feather Badge (unlocks HM02 Fly)",
+      "TM40 Aerial Ace"
+    ],
+    "bosses": [
+      {
+        "id": 32,
+        "name": "SHELLY",
+        "class": "AQUA ADMIN",
+        "double_battle": false,
+        "items": [],
+        "ai_flags": 7,
+        "max_level": 28,
+        "party": [
+          {
+            "species": "CARVANHA",
+            "types": [
+              "Water",
+              "Dark"
+            ],
+            "level": 28,
+            "held_item": "",
+            "moves": [
+              "FOCUS ENERGY",
+              "SCARY FACE",
+              "CRUNCH",
+              "SCREECH"
+            ]
+          },
+          {
+            "species": "MIGHTYENA",
+            "types": [
+              "Dark"
+            ],
+            "level": 28,
+            "held_item": "",
+            "moves": [
+              "BITE",
+              "ODOR SLEUTH",
+              "ROAR",
+              "SWAGGER"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 270,
+        "name": "WINONA",
+        "class": "LEADER",
+        "double_battle": false,
+        "items": [
+          "HYPER POTION",
+          "HYPER POTION"
+        ],
+        "ai_flags": 23,
+        "max_level": 33,
+        "party": [
+          {
+            "species": "SWABLU",
+            "types": [
+              "Normal",
+              "Flying"
+            ],
+            "level": 29,
+            "held_item": "",
+            "moves": [
+              "PERISH SONG",
+              "MIRROR MOVE",
+              "SAFEGUARD",
+              "AERIAL ACE"
+            ]
+          },
+          {
+            "species": "TROPIUS",
+            "types": [
+              "Grass",
+              "Flying"
+            ],
+            "level": 29,
+            "held_item": "",
+            "moves": [
+              "SUNNY DAY",
+              "AERIAL ACE",
+              "SOLARBEAM",
+              "SYNTHESIS"
+            ]
+          },
+          {
+            "species": "PELIPPER",
+            "types": [
+              "Water",
+              "Flying"
+            ],
+            "level": 30,
+            "held_item": "",
+            "moves": [
+              "WATER GUN",
+              "SUPERSONIC",
+              "PROTECT",
+              "AERIAL ACE"
+            ]
+          },
+          {
+            "species": "SKARMORY",
+            "types": [
+              "Steel",
+              "Flying"
+            ],
+            "level": 31,
+            "held_item": "",
+            "moves": [
+              "SAND-ATTACK",
+              "FURY ATTACK",
+              "STEEL WING",
+              "AERIAL ACE"
+            ]
+          },
+          {
+            "species": "ALTARIA",
+            "types": [
+              "Dragon",
+              "Flying"
+            ],
+            "level": 33,
+            "held_item": "ORAN BERRY",
+            "moves": [
+              "EARTHQUAKE",
+              "DRAGONBREATH",
+              "DRAGON DANCE",
+              "AERIAL ACE"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 522,
+        "name": "BRENDAN",
+        "class": "PKMN TRAINER",
+        "double_battle": false,
+        "items": [],
+        "ai_flags": 7,
+        "max_level": 31,
+        "party": [
+          {
+            "species": "SLUGMA",
+            "types": [
+              "Fire"
+            ],
+            "level": 29,
+            "held_item": "",
+            "moves": [
+              "EMBER",
+              "ROCK THROW",
+              "HARDEN",
+              "AMNESIA"
+            ]
+          },
+          {
+            "species": "PELIPPER",
+            "types": [
+              "Water",
+              "Flying"
+            ],
+            "level": 29,
+            "held_item": "",
+            "moves": [
+              "SUPERSONIC",
+              "WING ATTACK",
+              "MIST",
+              "PROTECT"
+            ]
+          },
+          {
+            "species": "GROVYLE",
+            "types": [
+              "Grass"
+            ],
+            "level": 31,
+            "held_item": "",
+            "moves": [
+              "FURY CUTTER",
+              "PURSUIT",
+              "SCREECH",
+              "LEAF BLADE"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 525,
+        "name": "BRENDAN",
+        "class": "PKMN TRAINER",
+        "double_battle": false,
+        "items": [],
+        "ai_flags": 7,
+        "max_level": 31,
+        "party": [
+          {
+            "species": "PELIPPER",
+            "types": [
+              "Water",
+              "Flying"
+            ],
+            "level": 29,
+            "held_item": "",
+            "moves": [
+              "SUPERSONIC",
+              "WING ATTACK",
+              "MIST",
+              "PROTECT"
+            ]
+          },
+          {
+            "species": "LOMBRE",
+            "types": [
+              "Water",
+              "Grass"
+            ],
+            "level": 29,
+            "held_item": "",
+            "moves": [
+              "ABSORB",
+              "NATURE POWER",
+              "FAKE OUT",
+              "FURY SWIPES"
+            ]
+          },
+          {
+            "species": "COMBUSKEN",
+            "types": [
+              "Fire",
+              "Fighting"
+            ],
+            "level": 31,
+            "held_item": "",
+            "moves": [
+              "DOUBLE KICK",
+              "PECK",
+              "SAND-ATTACK",
+              "BULK UP"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 528,
+        "name": "BRENDAN",
+        "class": "PKMN TRAINER",
+        "double_battle": false,
+        "items": [],
+        "ai_flags": 7,
+        "max_level": 31,
+        "party": [
+          {
+            "species": "LOMBRE",
+            "types": [
+              "Water",
+              "Grass"
+            ],
+            "level": 29,
+            "held_item": "",
+            "moves": [
+              "ABSORB",
+              "NATURE POWER",
+              "FAKE OUT",
+              "FURY SWIPES"
+            ]
+          },
+          {
+            "species": "SLUGMA",
+            "types": [
+              "Fire"
+            ],
+            "level": 29,
+            "held_item": "",
+            "moves": [
+              "EMBER",
+              "ROCK THROW",
+              "HARDEN",
+              "AMNESIA"
+            ]
+          },
+          {
+            "species": "MARSHTOMP",
+            "types": [
+              "Water",
+              "Ground"
+            ],
+            "level": 31,
+            "held_item": "",
+            "moves": [
+              "MUD SHOT",
+              "FORESIGHT",
+              "MUD SPORT",
+              "TAKE DOWN"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 531,
+        "name": "MAY",
+        "class": "PKMN TRAINER",
+        "double_battle": false,
+        "items": [],
+        "ai_flags": 7,
+        "max_level": 31,
+        "party": [
+          {
+            "species": "SLUGMA",
+            "types": [
+              "Fire"
+            ],
+            "level": 29,
+            "held_item": "",
+            "moves": [
+              "EMBER",
+              "ROCK THROW",
+              "HARDEN",
+              "AMNESIA"
+            ]
+          },
+          {
+            "species": "LOMBRE",
+            "types": [
+              "Water",
+              "Grass"
+            ],
+            "level": 29,
+            "held_item": "",
+            "moves": [
+              "ABSORB",
+              "NATURE POWER",
+              "FAKE OUT",
+              "FURY SWIPES"
+            ]
+          },
+          {
+            "species": "GROVYLE",
+            "types": [
+              "Grass"
+            ],
+            "level": 31,
+            "held_item": "",
+            "moves": [
+              "FURY CUTTER",
+              "PURSUIT",
+              "SCREECH",
+              "LEAF BLADE"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 534,
+        "name": "MAY",
+        "class": "PKMN TRAINER",
+        "double_battle": false,
+        "items": [],
+        "ai_flags": 7,
+        "max_level": 31,
+        "party": [
+          {
+            "species": "PELIPPER",
+            "types": [
+              "Water",
+              "Flying"
+            ],
+            "level": 29,
+            "held_item": "",
+            "moves": [
+              "SUPERSONIC",
+              "WING ATTACK",
+              "MIST",
+              "PROTECT"
+            ]
+          },
+          {
+            "species": "LOMBRE",
+            "types": [
+              "Water",
+              "Grass"
+            ],
+            "level": 29,
+            "held_item": "",
+            "moves": [
+              "ABSORB",
+              "NATURE POWER",
+              "FAKE OUT",
+              "FURY SWIPES"
+            ]
+          },
+          {
+            "species": "COMBUSKEN",
+            "types": [
+              "Fire",
+              "Fighting"
+            ],
+            "level": 31,
+            "held_item": "",
+            "moves": [
+              "DOUBLE KICK",
+              "PECK",
+              "SAND-ATTACK",
+              "BULK UP"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 537,
+        "name": "MAY",
+        "class": "PKMN TRAINER",
+        "double_battle": false,
+        "items": [],
+        "ai_flags": 7,
+        "max_level": 31,
+        "party": [
+          {
+            "species": "LOMBRE",
+            "types": [
+              "Water",
+              "Grass"
+            ],
+            "level": 29,
+            "held_item": "",
+            "moves": [
+              "ABSORB",
+              "NATURE POWER",
+              "FAKE OUT",
+              "FURY SWIPES"
+            ]
+          },
+          {
+            "species": "SLUGMA",
+            "types": [
+              "Fire"
+            ],
+            "level": 29,
+            "held_item": "",
+            "moves": [
+              "EMBER",
+              "ROCK THROW",
+              "HARDEN",
+              "AMNESIA"
+            ]
+          },
+          {
+            "species": "MARSHTOMP",
+            "types": [
+              "Water",
+              "Ground"
+            ],
+            "level": 31,
+            "held_item": "",
+            "moves": [
+              "MUD SHOT",
+              "FORESIGHT",
+              "MUD SPORT",
+              "TAKE DOWN"
+            ]
+          }
+        ]
+      }
+    ],
+    "wild_encounters": [
+      {
+        "map": "Route118",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "ELECTRIKE",
+          "KECLEON",
+          "LINOONE",
+          "MANECTRIC",
+          "WINGULL",
+          "ZIGZAGOON"
+        ]
+      },
+      {
+        "map": "Route119",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "KECLEON",
+          "LINOONE",
+          "ODDISH",
+          "TROPIUS",
+          "ZIGZAGOON"
+        ]
+      },
+      {
+        "map": "Route120",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "ABSOL",
+          "KECLEON",
+          "MARILL",
+          "MIGHTYENA",
+          "ODDISH",
+          "POOCHYENA",
+          "SEEDOT"
+        ]
+      }
+    ],
+    "marts": [
+      {
+        "map": "FortreeCity_Mart",
+        "label": "FortreeCity_Mart_Pokemart",
+        "inventory": [
+          {
+            "item": "ITEM_GREAT_BALL",
+            "price": 600
+          },
+          {
+            "item": "ITEM_ULTRA_BALL",
+            "price": 1200
+          },
+          {
+            "item": "ITEM_SUPER_POTION",
+            "price": 700
+          },
+          {
+            "item": "ITEM_HYPER_POTION",
+            "price": 1200
+          },
+          {
+            "item": "ITEM_ANTIDOTE",
+            "price": 100
+          },
+          {
+            "item": "ITEM_PARALYZE_HEAL",
+            "price": 0
+          },
+          {
+            "item": "ITEM_AWAKENING",
+            "price": 250
+          },
+          {
+            "item": "ITEM_REVIVE",
+            "price": 1500
+          },
+          {
+            "item": "ITEM_SUPER_REPEL",
+            "price": 500
+          },
+          {
+            "item": "ITEM_WOOD_MAIL",
+            "price": 50
+          }
+        ]
+      }
+    ],
+    "ui_screens": [
+      "hm_field_prompt",
+      "dialog_yes_no_prompt",
+      "gym_puzzle_bike_terrain",
+      "battle_trainer_root",
+      "battle_bag_heal"
+    ],
+    "failure_traps": [
+      "Invisible Kecleon blocking Fortree Gym (`DEVON_SCOPE_INVISIBLE`): MUST NOT infinitely bump into it before owning Devon Scope \u2014 treat as static obstacle until Devon Scope is obtained (`progress_epoch` advances!), then interact (`A`) to clear!",
+      "Route 119 has 898 tall grass tiles + rain weather -> keep Super Repels or high level + potions.",
+      "Winona's Altaria (Lv 33, `DRAGON DANCE` + `EARTHQUAKE` + `AERIAL ACE` + `DRAGON BREATH` + 2\u00d7 Hyper Potion): 4\u00d7 weak to Ice (`ICE BEAM` / Castform Hail+Powder Snow), watch out if it sets up Dragon Dance!"
+    ]
+  },
+  {
+    "id": "stage_07",
+    "file": "stage_07_gym7_tate_liza.md",
+    "title": "Stage 07 \u2014 Mt. Pyre, Magma & Aqua Hideouts, Lilycove, Mossdeep & Gym 7 Tate & Liza 2v2 (MIND_BADGE + HM08 Dive)",
+    "segment": "Late-Game Expansion \u2014 Gym 7",
+    "clear_conditions": [
+      "Traverse Route 120 \u2192 Route 121 \u2192 Surf South to **Route 122 / Mt. Pyre** \u2192 climb to **Mt. Pyre Summit** \u2192 Aqua steals Blue Orb \u2192 receive **Magma Emblem** from Old Lady",
+      "Travel to **Jagged Pass** (via Fly/return) \u2192 Magma Emblem opens **Magma Hideout** \u2192 traverse Strength/Rock Smash boulders \u2192 defeat Grunts, Tabitha & **Maxie** (awakens Groudon)",
+      "Go to **Slateport Harbor** \u2192 witness Aqua stealing Capt. Stern's Submarine!",
+      "Head East through Route 121 \u2192 **Lilycove City** (defeat Rival outside Dept. Store optional/story; huge **Lilycove Dept. Store** sells Hyper Potions, Full Heals, Revives, Ultra Balls, TMs!)",
+      "Surf NE from Lilycove beach into **Aqua Hideout** (warp-pad puzzle! Optional **Master Ball** on B1F!) \u2192 defeat **Aqua Admin Matt** \u2192 Aqua Grunts & Wailmer blocking Lilycove East sea disappear (`FLAG_HIDE_LILYCOVE_CITY_AQUA_GRUNTS`)!",
+      "Surf East across **Route 124** (4,398 water tiles!) \u2192 **Mossdeep City**",
+      "Enter **Mossdeep Gym** (emerald rotating statue / warp-pad puzzle!) \u2192 defeat Gym 7 Leaders **Tate & Liza** (**2v2 DOUBLE BATTLE!** `FLAG_BADGE07_GET`, unlocks HM08 Dive)",
+      "Enter **Mossdeep Space Center 1F & 2F** \u2192 defeat Magma Grunts \u2192 partner with **Steven** in a **2v2 Double Battle** vs Maxie & Tabitha \u2192 visit **Steven's House** \u2192 receive **HM08 Dive**!"
+    ],
+    "maps": [
+      {
+        "name": "Route121",
+        "w": 80,
+        "h": 20,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 11,
+        "warps": 1,
+        "conns": [
+          "down->ROUTE122",
+          "left->ROUTE120",
+          "right->LILYCOVE_CITY"
+        ]
+      },
+      {
+        "name": "Route122",
+        "w": 40,
+        "h": 40,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 1,
+        "conns": [
+          "up->ROUTE121",
+          "down->ROUTE123"
+        ]
+      },
+      {
+        "name": "MtPyre_1F",
+        "w": 22,
+        "h": 19,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 6,
+        "conns": []
+      },
+      {
+        "name": "MtPyre_Exterior",
+        "w": 38,
+        "h": 51,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": true,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "MtPyre_Summit",
+        "w": 50,
+        "h": 37,
+        "kind": "indoor_trainer_arena",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 4,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "MagmaHideout_1F",
+        "w": 37,
+        "h": 38,
+        "kind": "indoor_trainer_arena",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 2,
+        "warps": 4,
+        "conns": []
+      },
+      {
+        "name": "MagmaHideout_2F_1R",
+        "w": 33,
+        "h": 39,
+        "kind": "indoor_trainer_arena",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 4,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "MagmaHideout_3F_1R",
+        "w": 28,
+        "h": 24,
+        "kind": "indoor_trainer_arena",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 2,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "MagmaHideout_4F",
+        "w": 59,
+        "h": 28,
+        "kind": "indoor_trainer_arena",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 4,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "SlateportCity_Harbor",
+        "w": 24,
+        "h": 15,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 4,
+        "conns": []
+      },
+      {
+        "name": "LilycoveCity",
+        "w": 80,
+        "h": 40,
+        "kind": "outdoor_town",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 14,
+        "conns": [
+          "left->ROUTE121",
+          "right->ROUTE124"
+        ]
+      },
+      {
+        "name": "LilycoveCity_PokemonCenter_1F",
+        "w": 14,
+        "h": 9,
+        "kind": "heal_center_or_bed",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": true,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "LilycoveCity_DepartmentStore_1F",
+        "w": 18,
+        "h": 8,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 4,
+        "conns": []
+      },
+      {
+        "name": "LilycoveCity_DepartmentStore_2F",
+        "w": 18,
+        "h": 8,
+        "kind": "poke_mart",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": true,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "AquaHideout_1F",
+        "w": 28,
+        "h": 30,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 1,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "AquaHideout_B1F",
+        "w": 51,
+        "h": 24,
+        "kind": "indoor_trainer_arena",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 4,
+        "warps": 25,
+        "conns": []
+      },
+      {
+        "name": "AquaHideout_B2F",
+        "w": 34,
+        "h": 24,
+        "kind": "indoor_trainer_arena",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 3,
+        "warps": 10,
+        "conns": []
+      },
+      {
+        "name": "Route124",
+        "w": 80,
+        "h": 80,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 9,
+        "warps": 1,
+        "conns": [
+          "down->ROUTE126",
+          "left->LILYCOVE_CITY",
+          "right->ROUTE125",
+          "right->MOSSDEEP_CITY",
+          "dive->UNDERWATER_ROUTE124"
+        ]
+      },
+      {
+        "name": "MossdeepCity",
+        "w": 80,
+        "h": 40,
+        "kind": "outdoor_town",
+        "dark": false,
+        "tall_sliced": false,
+        "override": true,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 10,
+        "conns": [
+          "up->ROUTE125",
+          "down->ROUTE127",
+          "left->ROUTE124"
+        ]
+      },
+      {
+        "name": "MossdeepCity_PokemonCenter_1F",
+        "w": 14,
+        "h": 9,
+        "kind": "heal_center_or_bed",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": true,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "MossdeepCity_Mart",
+        "w": 11,
+        "h": 8,
+        "kind": "poke_mart",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": true,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "MossdeepCity_Gym",
+        "w": 26,
+        "h": 36,
+        "kind": "gym_arena",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 12,
+        "warps": 14,
+        "conns": []
+      },
+      {
+        "name": "MossdeepCity_SpaceCenter_1F",
+        "w": 16,
+        "h": 10,
+        "kind": "indoor_trainer_arena",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 4,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "MossdeepCity_SpaceCenter_2F",
+        "w": 16,
+        "h": 10,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 1,
+        "conns": []
+      },
+      {
+        "name": "MossdeepCity_StevensHouse",
+        "w": 11,
+        "h": 8,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      }
+    ],
+    "counts": {
+      "maps": 25,
+      "trainers": 60,
+      "hm_obstacles": 14,
+      "chokepoint_stationary_npcs": 53,
+      "chokepoint_wandering_npcs": 7,
+      "coord_roadblocks": 1,
+      "pickups": 20,
+      "hidden_items": 11,
+      "marts": 3
+    },
+    "terrain_hazards": {
+      "tall_grass": 228,
+      "water_surf": 7495,
+      "ledge_oneway": 37,
+      "pc_or_counter": 73,
+      "deep_sand_ash": 193,
+      "indoor_warp_pad": 2,
+      "deep_dive": 334
+    },
+    "hms_key_items": [
+      "Magma Emblem",
+      "Master Ball (Aqua Hideout B1F, missable!)",
+      "Mind Badge (unlocks HM08 Dive)",
+      "TM04 Calm Mind",
+      "HM08 Dive (Steven's House)"
+    ],
+    "bosses": [
+      {
+        "id": 271,
+        "name": "TATELIZA",
+        "class": "LEADER",
+        "double_battle": true,
+        "items": [
+          "HYPER POTION",
+          "HYPER POTION",
+          "HYPER POTION",
+          "HYPER POTION"
+        ],
+        "ai_flags": 7,
+        "max_level": 42,
+        "party": [
+          {
+            "species": "CLAYDOL",
+            "types": [
+              "Ground",
+              "Psychic"
+            ],
+            "level": 41,
+            "held_item": "",
+            "moves": [
+              "EARTHQUAKE",
+              "ANCIENTPOWER",
+              "PSYCHIC",
+              "LIGHT SCREEN"
+            ]
+          },
+          {
+            "species": "XATU",
+            "types": [
+              "Psychic",
+              "Flying"
+            ],
+            "level": 41,
+            "held_item": "",
+            "moves": [
+              "PSYCHIC",
+              "SUNNY DAY",
+              "CONFUSE RAY",
+              "CALM MIND"
+            ]
+          },
+          {
+            "species": "LUNATONE",
+            "types": [
+              "Rock",
+              "Psychic"
+            ],
+            "level": 42,
+            "held_item": "SITRUS BERRY",
+            "moves": [
+              "LIGHT SCREEN",
+              "PSYCHIC",
+              "HYPNOSIS",
+              "CALM MIND"
+            ]
+          },
+          {
+            "species": "SOLROCK",
+            "types": [
+              "Rock",
+              "Psychic"
+            ],
+            "level": 42,
+            "held_item": "SITRUS BERRY",
+            "moves": [
+              "SUNNY DAY",
+              "SOLARBEAM",
+              "PSYCHIC",
+              "FLAMETHROWER"
+            ]
+          }
+        ]
+      }
+    ],
+    "wild_encounters": [
+      {
+        "map": "Route121",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "GLOOM",
+          "KECLEON",
+          "MIGHTYENA",
+          "ODDISH",
+          "POOCHYENA",
+          "SHUPPET",
+          "WINGULL"
+        ]
+      },
+      {
+        "map": "Route122",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "PELIPPER",
+          "TENTACOOL",
+          "WINGULL"
+        ]
+      },
+      {
+        "map": "MtPyre_1F",
+        "level_range": [
+          22,
+          29
+        ],
+        "species": [
+          "SHUPPET"
+        ]
+      },
+      {
+        "map": "MtPyre_Exterior",
+        "level_range": [
+          25,
+          29
+        ],
+        "species": [
+          "SHUPPET",
+          "VULPIX",
+          "WINGULL"
+        ]
+      },
+      {
+        "map": "MtPyre_Summit",
+        "level_range": [
+          24,
+          30
+        ],
+        "species": [
+          "CHIMECHO",
+          "DUSKULL",
+          "SHUPPET"
+        ]
+      },
+      {
+        "map": "MagmaHideout_1F",
+        "level_range": [
+          27,
+          33
+        ],
+        "species": [
+          "GEODUDE",
+          "GRAVELER",
+          "TORKOAL"
+        ]
+      },
+      {
+        "map": "MagmaHideout_2F_1R",
+        "level_range": [
+          27,
+          33
+        ],
+        "species": [
+          "GEODUDE",
+          "GRAVELER",
+          "TORKOAL"
+        ]
+      },
+      {
+        "map": "MagmaHideout_3F_1R",
+        "level_range": [
+          27,
+          33
+        ],
+        "species": [
+          "GEODUDE",
+          "GRAVELER",
+          "TORKOAL"
+        ]
+      },
+      {
+        "map": "MagmaHideout_4F",
+        "level_range": [
+          27,
+          33
+        ],
+        "species": [
+          "GEODUDE",
+          "GRAVELER",
+          "TORKOAL"
+        ]
+      },
+      {
+        "map": "LilycoveCity",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "PELIPPER",
+          "TENTACOOL",
+          "WINGULL"
+        ]
+      },
+      {
+        "map": "Route124",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "PELIPPER",
+          "TENTACOOL",
+          "WINGULL"
+        ]
+      },
+      {
+        "map": "MossdeepCity",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "PELIPPER",
+          "TENTACOOL",
+          "WINGULL"
+        ]
+      }
+    ],
+    "marts": [
+      {
+        "map": "LilycoveCity_DepartmentStore_2F",
+        "label": "LilycoveCity_DepartmentStore_2F_Pokemart1",
+        "inventory": [
+          {
+            "item": "ITEM_POKE_BALL",
+            "price": 200
+          },
+          {
+            "item": "ITEM_GREAT_BALL",
+            "price": 600
+          },
+          {
+            "item": "ITEM_ULTRA_BALL",
+            "price": 1200
+          },
+          {
+            "item": "ITEM_ESCAPE_ROPE",
+            "price": 550
+          },
+          {
+            "item": "ITEM_FULL_HEAL",
+            "price": 600
+          },
+          {
+            "item": "ITEM_ANTIDOTE",
+            "price": 100
+          },
+          {
+            "item": "ITEM_PARALYZE_HEAL",
+            "price": 0
+          },
+          {
+            "item": "ITEM_BURN_HEAL",
+            "price": 250
+          },
+          {
+            "item": "ITEM_ICE_HEAL",
+            "price": 250
+          },
+          {
+            "item": "ITEM_AWAKENING",
+            "price": 250
+          },
+          {
+            "item": "ITEM_FLUFFY_TAIL",
+            "price": 1000
+          }
+        ]
+      },
+      {
+        "map": "LilycoveCity_DepartmentStore_2F",
+        "label": "LilycoveCity_DepartmentStore_2F_Pokemart2",
+        "inventory": [
+          {
+            "item": "ITEM_POTION",
+            "price": 300
+          },
+          {
+            "item": "ITEM_SUPER_POTION",
+            "price": 700
+          },
+          {
+            "item": "ITEM_HYPER_POTION",
+            "price": 1200
+          },
+          {
+            "item": "ITEM_MAX_POTION",
+            "price": 2500
+          },
+          {
+            "item": "ITEM_REVIVE",
+            "price": 1500
+          },
+          {
+            "item": "ITEM_REPEL",
+            "price": 350
+          },
+          {
+            "item": "ITEM_SUPER_REPEL",
+            "price": 500
+          },
+          {
+            "item": "ITEM_MAX_REPEL",
+            "price": 700
+          },
+          {
+            "item": "ITEM_WAVE_MAIL",
+            "price": 50
+          },
+          {
+            "item": "ITEM_MECH_MAIL",
+            "price": 50
+          }
+        ]
+      },
+      {
+        "map": "MossdeepCity_Mart",
+        "label": "MossdeepCity_Mart_Pokemart",
+        "inventory": [
+          {
+            "item": "ITEM_ULTRA_BALL",
+            "price": 1200
+          },
+          {
+            "item": "ITEM_NET_BALL",
+            "price": 1000
+          },
+          {
+            "item": "ITEM_DIVE_BALL",
+            "price": 1000
+          },
+          {
+            "item": "ITEM_HYPER_POTION",
+            "price": 1200
+          },
+          {
+            "item": "ITEM_FULL_HEAL",
+            "price": 600
+          },
+          {
+            "item": "ITEM_REVIVE",
+            "price": 1500
+          },
+          {
+            "item": "ITEM_MAX_REPEL",
+            "price": 700
+          },
+          {
+            "item": "ITEM_X_ATTACK",
+            "price": 500
+          },
+          {
+            "item": "ITEM_X_DEFEND",
+            "price": 550
+          }
+        ]
+      }
+    ],
+    "ui_screens": [
+      "battle_2v2_double",
+      "battle_bag_heal",
+      "battle_party_switch",
+      "shop_modal_4depth",
+      "gym_puzzle_bike_terrain",
+      "hm_field_prompt"
+    ],
+    "failure_traps": [
+      "Lilycove East sea blocked by Wailmer/Aqua Grunt (`FLAG_HIDE_LILYCOVE_CITY_AQUA_GRUNTS`) until BOTH Slateport Submarine cutscene AND Aqua Hideout Matt are cleared!",
+      "**Tate & Liza 2v2 Double Battle** (Lv 41 Claydol, Lv 41 Xatu, Lv 42 Lunatone, Lv 42 Solrock + 4\u00d7 Hyper Potion, `EARTHQUAKE`, `CALM MIND`, `SOLARBEAM`, `SUNNY DAY`): hardest gym in Emerald! Requires 2v2 target selection (`battle_2v2_foe_focus`), Water/Dark/Ghost/Ice/Grass attackers, and avoiding Earthquake ally damage.",
+      "Mossdeep Space Center 2v2 tag battle with Steven: MUST heal party before entering 2F!"
+    ]
+  },
+  {
+    "id": "stage_08",
+    "file": "stage_08_gym8_wallace_juan.md",
+    "title": "Stage 08 \u2014 Seafloor Cavern Dive, Sootopolis, Sky Pillar Rayquaza & Gym 8 Juan Ice Puzzle (RAIN_BADGE + HM07 Waterfall)",
+    "segment": "Late-Game Expansion \u2014 Gym 8",
+    "clear_conditions": [
+      "Teach **HM08 Dive** (+ have **HM03 Surf**, **HM04 Strength**, **HM06 Rock Smash** in party!)",
+      "Surf South from Mossdeep through **Route 127 \u2192 Route 128** \u2192 Dive (`deep_dive`) to **Underwater_Route128** \u2192 enter submarine cavern \u2192 resurface in **Seafloor Cavern**",
+      "Solve **Seafloor Cavern** Strength boulder + Ocean Current (`Room 6/7`) puzzles \u2192 Room 9 (`27\u00d746` tall sliced!) \u2192 defeat **Aqua Leader Archie** \u2192 Kyogre awakens!",
+      "Surf West to **Route 126** \u2192 Dive into crater (`Underwater_Route126` \u2192 `Underwater_SootopolisCity`) \u2192 resurface inside **Sootopolis City**",
+      "Talk to Steven & Wallace \u2192 enter **Cave of Origin** \u2192 tell Wallace Rayquaza is at **Sky Pillar**",
+      "Surf/Fly to **Route 131** \u2192 enter **Sky Pillar** (1st visit has NO cracked-floor Mach Bike requirement \u2014 floors are intact during story!) \u2192 reach **Sky Pillar Top** \u2192 awaken **Rayquaza**",
+      "Return to **Sootopolis City** \u2192 witness Rayquaza calming Kyogre & Groudon \u2192 receive **HM07 Waterfall** from Wallace!",
+      "Enter **Sootopolis Gym** \u2192 solve 3-stage **thin-ice Hamiltonian puzzle** (`SootopolisCity_Gym_1F`, 64 ice tiles \u2014 step on every ice tile ONCE without stepping twice!) \u2192 defeat Gym 8 Leader **Juan** (`FLAG_BADGE08_GET`, unlocks HM07 Waterfall)"
+    ],
+    "maps": [
+      {
+        "name": "Route127",
+        "w": 80,
+        "h": 80,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 8,
+        "warps": 0,
+        "conns": [
+          "up->MOSSDEEP_CITY",
+          "down->ROUTE128",
+          "left->ROUTE126",
+          "dive->UNDERWATER_ROUTE127"
+        ]
+      },
+      {
+        "name": "Route128",
+        "w": 120,
+        "h": 40,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 7,
+        "warps": 0,
+        "conns": [
+          "up->ROUTE127",
+          "down->ROUTE129",
+          "right->EVER_GRANDE_CITY",
+          "dive->UNDERWATER_ROUTE128"
+        ]
+      },
+      {
+        "name": "Underwater_Route128",
+        "w": 120,
+        "h": 40,
+        "kind": "underwater",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 1,
+        "conns": [
+          "up->UNDERWATER_ROUTE127",
+          "emerge->ROUTE128"
+        ]
+      },
+      {
+        "name": "Underwater_SeafloorCavern",
+        "w": 14,
+        "h": 9,
+        "kind": "underwater",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 1,
+        "conns": []
+      },
+      {
+        "name": "SeafloorCavern_Entrance",
+        "w": 20,
+        "h": 20,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "SeafloorCavern_Room1",
+        "w": 20,
+        "h": 21,
+        "kind": "indoor_trainer_arena",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 2,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "SeafloorCavern_Room6",
+        "w": 24,
+        "h": 23,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "SeafloorCavern_Room7",
+        "w": 23,
+        "h": 25,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "SeafloorCavern_Room9",
+        "w": 27,
+        "h": 46,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": true,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 1,
+        "conns": []
+      },
+      {
+        "name": "Route126",
+        "w": 80,
+        "h": 80,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 8,
+        "warps": 0,
+        "conns": [
+          "up->ROUTE124",
+          "right->ROUTE127",
+          "dive->UNDERWATER_ROUTE126"
+        ]
+      },
+      {
+        "name": "Underwater_Route126",
+        "w": 80,
+        "h": 80,
+        "kind": "underwater",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 1,
+        "conns": [
+          "up->UNDERWATER_ROUTE124",
+          "right->UNDERWATER_ROUTE127",
+          "emerge->ROUTE126"
+        ]
+      },
+      {
+        "name": "Underwater_SootopolisCity",
+        "w": 20,
+        "h": 10,
+        "kind": "underwater",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "SootopolisCity",
+        "w": 60,
+        "h": 60,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": true,
+        "override": true,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 13,
+        "conns": []
+      },
+      {
+        "name": "SootopolisCity_PokemonCenter_1F",
+        "w": 14,
+        "h": 9,
+        "kind": "heal_center_or_bed",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": true,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "SootopolisCity_Mart",
+        "w": 11,
+        "h": 8,
+        "kind": "poke_mart",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": true,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "CaveOfOrigin_Entrance",
+        "w": 19,
+        "h": 26,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "CaveOfOrigin_1F",
+        "w": 23,
+        "h": 23,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "CaveOfOrigin_B1F",
+        "w": 19,
+        "h": 19,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 1,
+        "conns": []
+      },
+      {
+        "name": "Route131",
+        "w": 60,
+        "h": 40,
+        "kind": "outdoor_route",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 8,
+        "warps": 1,
+        "conns": [
+          "left->PACIFIDLOG_TOWN",
+          "right->ROUTE130"
+        ]
+      },
+      {
+        "name": "SkyPillar_Entrance",
+        "w": 18,
+        "h": 18,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "SkyPillar_1F",
+        "w": 14,
+        "h": 14,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "SkyPillar_2F",
+        "w": 14,
+        "h": 14,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "SkyPillar_3F",
+        "w": 14,
+        "h": 14,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "SkyPillar_4F",
+        "w": 14,
+        "h": 14,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "SkyPillar_5F",
+        "w": 14,
+        "h": 14,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "SkyPillar_Top",
+        "w": 27,
+        "h": 24,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 1,
+        "conns": []
+      },
+      {
+        "name": "SootopolisCity_Gym_1F",
+        "w": 17,
+        "h": 26,
+        "kind": "gym_arena",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "SootopolisCity_Gym_B1F",
+        "w": 17,
+        "h": 26,
+        "kind": "indoor_trainer_arena",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 10,
+        "warps": 1,
+        "conns": []
+      }
+    ],
+    "counts": {
+      "maps": 28,
+      "trainers": 43,
+      "hm_obstacles": 3,
+      "chokepoint_stationary_npcs": 30,
+      "chokepoint_wandering_npcs": 2,
+      "coord_roadblocks": 2,
+      "pickups": 5,
+      "hidden_items": 13,
+      "marts": 1
+    },
+    "terrain_hazards": {
+      "water_surf": 12075,
+      "deep_dive": 3825,
+      "deep_sand_ash": 116,
+      "ocean_current": 225,
+      "pc_or_counter": 5,
+      "indoor_warp_pad": 5,
+      "cracked_floor_mach": 194,
+      "ice_slide": 64
+    },
+    "hms_key_items": [
+      "HM07 Waterfall (Wallace in Sootopolis)",
+      "Rain Badge (unlocks HM07 Waterfall)",
+      "TM03 Water Pulse"
+    ],
+    "bosses": [
+      {
+        "id": 34,
+        "name": "ARCHIE",
+        "class": "AQUA LEADER",
+        "double_battle": false,
+        "items": [
+          "SUPER POTION",
+          "SUPER POTION"
+        ],
+        "ai_flags": 7,
+        "max_level": 43,
+        "party": [
+          {
+            "species": "MIGHTYENA",
+            "types": [
+              "Dark"
+            ],
+            "level": 41,
+            "held_item": "",
+            "moves": [
+              "ROAR",
+              "SWAGGER",
+              "SCARY FACE",
+              "TAKE DOWN"
+            ]
+          },
+          {
+            "species": "CROBAT",
+            "types": [
+              "Poison",
+              "Flying"
+            ],
+            "level": 41,
+            "held_item": "",
+            "moves": [
+              "BITE",
+              "WING ATTACK",
+              "CONFUSE RAY",
+              "AIR CUTTER"
+            ]
+          },
+          {
+            "species": "SHARPEDO",
+            "types": [
+              "Water",
+              "Dark"
+            ],
+            "level": 43,
+            "held_item": "",
+            "moves": [
+              "SCREECH",
+              "SLASH",
+              "TAUNT",
+              "SWAGGER"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 272,
+        "name": "JUAN",
+        "class": "LEADER",
+        "double_battle": false,
+        "items": [
+          "HYPER POTION",
+          "HYPER POTION"
+        ],
+        "ai_flags": 7,
+        "max_level": 46,
+        "party": [
+          {
+            "species": "LUVDISC",
+            "types": [
+              "Water"
+            ],
+            "level": 41,
+            "held_item": "",
+            "moves": [
+              "WATER PULSE",
+              "ATTRACT",
+              "SWEET KISS",
+              "FLAIL"
+            ]
+          },
+          {
+            "species": "WHISCASH",
+            "types": [
+              "Water",
+              "Ground"
+            ],
+            "level": 41,
+            "held_item": "",
+            "moves": [
+              "RAIN DANCE",
+              "WATER PULSE",
+              "AMNESIA",
+              "EARTHQUAKE"
+            ]
+          },
+          {
+            "species": "SEALEO",
+            "types": [
+              "Ice",
+              "Water"
+            ],
+            "level": 43,
+            "held_item": "",
+            "moves": [
+              "ENCORE",
+              "BODY SLAM",
+              "AURORA BEAM",
+              "WATER PULSE"
+            ]
+          },
+          {
+            "species": "CRAWDAUNT",
+            "types": [
+              "Water",
+              "Dark"
+            ],
+            "level": 43,
+            "held_item": "",
+            "moves": [
+              "WATER PULSE",
+              "CRABHAMMER",
+              "TAUNT",
+              "LEER"
+            ]
+          },
+          {
+            "species": "KINGDRA",
+            "types": [
+              "Water",
+              "Dragon"
+            ],
+            "level": 46,
+            "held_item": "CHESTO BERRY",
+            "moves": [
+              "WATER PULSE",
+              "DOUBLE TEAM",
+              "ICE BEAM",
+              "REST"
+            ]
+          }
+        ]
+      }
+    ],
+    "wild_encounters": [
+      {
+        "map": "Route127",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "PELIPPER",
+          "TENTACOOL",
+          "WINGULL"
+        ]
+      },
+      {
+        "map": "Route128",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "PELIPPER",
+          "TENTACOOL",
+          "WINGULL"
+        ]
+      },
+      {
+        "map": "SeafloorCavern_Entrance",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "GOLBAT",
+          "TENTACOOL",
+          "ZUBAT"
+        ]
+      },
+      {
+        "map": "SeafloorCavern_Room1",
+        "level_range": [
+          28,
+          36
+        ],
+        "species": [
+          "GOLBAT",
+          "ZUBAT"
+        ]
+      },
+      {
+        "map": "SeafloorCavern_Room6",
+        "level_range": [
+          5,
+          36
+        ],
+        "species": [
+          "GOLBAT",
+          "ZUBAT"
+        ]
+      },
+      {
+        "map": "SeafloorCavern_Room7",
+        "level_range": [
+          5,
+          36
+        ],
+        "species": [
+          "GOLBAT",
+          "ZUBAT"
+        ]
+      },
+      {
+        "map": "Route126",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "PELIPPER",
+          "TENTACOOL",
+          "WINGULL"
+        ]
+      },
+      {
+        "map": "Underwater_Route126",
+        "level_range": [
+          20,
+          35
+        ],
+        "species": [
+          "CHINCHOU",
+          "CLAMPERL",
+          "RELICANTH"
+        ]
+      },
+      {
+        "map": "SootopolisCity",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "MAGIKARP"
+        ]
+      },
+      {
+        "map": "CaveOfOrigin_Entrance",
+        "level_range": [
+          28,
+          36
+        ],
+        "species": [
+          "GOLBAT",
+          "ZUBAT"
+        ]
+      },
+      {
+        "map": "CaveOfOrigin_1F",
+        "level_range": [
+          30,
+          36
+        ],
+        "species": [
+          "GOLBAT",
+          "SABLEYE",
+          "ZUBAT"
+        ]
+      },
+      {
+        "map": "Route131",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "PELIPPER",
+          "TENTACOOL",
+          "WINGULL"
+        ]
+      },
+      {
+        "map": "SkyPillar_1F",
+        "level_range": [
+          33,
+          38
+        ],
+        "species": [
+          "BANETTE",
+          "CLAYDOL",
+          "GOLBAT",
+          "SABLEYE"
+        ]
+      },
+      {
+        "map": "SkyPillar_3F",
+        "level_range": [
+          33,
+          38
+        ],
+        "species": [
+          "BANETTE",
+          "CLAYDOL",
+          "GOLBAT",
+          "SABLEYE"
+        ]
+      },
+      {
+        "map": "SkyPillar_5F",
+        "level_range": [
+          33,
+          39
+        ],
+        "species": [
+          "ALTARIA",
+          "BANETTE",
+          "CLAYDOL",
+          "GOLBAT",
+          "SABLEYE"
+        ]
+      }
+    ],
+    "marts": [
+      {
+        "map": "SootopolisCity_Mart",
+        "label": "SootopolisCity_Mart_Pokemart",
+        "inventory": [
+          {
+            "item": "ITEM_ULTRA_BALL",
+            "price": 1200
+          },
+          {
+            "item": "ITEM_HYPER_POTION",
+            "price": 1200
+          },
+          {
+            "item": "ITEM_MAX_POTION",
+            "price": 2500
+          },
+          {
+            "item": "ITEM_FULL_HEAL",
+            "price": 600
+          },
+          {
+            "item": "ITEM_REVIVE",
+            "price": 1500
+          },
+          {
+            "item": "ITEM_MAX_REPEL",
+            "price": 700
+          },
+          {
+            "item": "ITEM_X_ATTACK",
+            "price": 500
+          },
+          {
+            "item": "ITEM_X_DEFEND",
+            "price": 550
+          },
+          {
+            "item": "ITEM_SHADOW_MAIL",
+            "price": 50
+          }
+        ]
+      }
+    ],
+    "ui_screens": [
+      "hm_field_prompt",
+      "gym_puzzle_bike_terrain",
+      "battle_trainer_root",
+      "battle_bag_heal",
+      "battle_party_switch"
+    ],
+    "failure_traps": [
+      "Seafloor Cavern requires **4 HMs simultaneously** (Surf, Dive, Strength, Rock Smash) + ocean currents in Rooms 6\u20137!",
+      "Sootopolis Gym thin ice (`64` tiles): stepping on any cracked ice tile a 2nd time drops you into B1F full of trainers -> MUST solve without revisiting tiles (`puzzle_ice_slide`)!",
+      "Juan's Kingdra (Lv 46, `DOUBLE TEAM` + `REST` + Chesto Berry + `ICE BEAM` + `WATER PULSE` + 2\u00d7 Hyper Potion): stall nightmare if allowed to stack Double Team \u2014 burst down fast or use guaranteed-hit moves (`AERIAL ACE`, `SHOCK WAVE`, `FAINT ATTACK`)!"
+    ]
+  },
+  {
+    "id": "stage_09",
+    "file": "stage_09_victory_road_e4.md",
+    "title": "Stage 09 \u2014 Ever Grande Waterfall, Victory Road Gauntlet & Pok\u00e9mon League (Elite Four + Champion Wallace -> Hall of Fame)",
+    "segment": "Full-Game Finale \u2014 Hall of Fame",
+    "clear_conditions": [
+      "Teach **HM07 Waterfall** (+ carry **Surf, Strength, Rock Smash, Flash**) \u2192 Surf East from Route 128 to **Ever Grande City** \u2192 climb **96-tile Waterfall** \u2192 heal at Ever Grande South Center",
+      "Traverse **Victory Road** (`1F` 46\u00d745 tall sliced, `B1F` dark cave `requires_flash=true`, `B2F` dark cave + 18 waterfall tiles) \u2192 defeat **Wally ambush** (`VictoryRoad_1F_EventScript_WallyBattleTrigger1`)",
+      "Arrive at **Ever Grande Pok\u00e9mon League 1F**: heal party, stock heavily at League Mart (**Full Restore** \u00d715+, **Hyper Potion** \u00d715+, **Revive** \u00d710+, **Full Heal** \u00d75+)!",
+      "Defeat **5 consecutive bosses WITHOUT Pok\u00e9mon Center heals** (use Field Bag Potions/Revives/Elixirs BETWEEN every room!):",
+      "  1. **Elite Four Sidney** (Dark, Lv 46\u201349, 2\u00d7 Full Restore)",
+      "  2. **Elite Four Phoebe** (Ghost, Lv 48\u201351, 2\u00d7 Full Restore \u2014 Normal/Fighting IMMUNE!)",
+      "  3. **Elite Four Glacia** (Ice, Lv 50\u201353, 2\u00d7 Full Restore)",
+      "  4. **Elite Four Drake** (Dragon, Lv 52\u201355, 2\u00d7 Full Restore)",
+      "  5. **Champion Wallace** (Water, Lv 55\u201358, 4\u00d7 Full Restore \u2014 Milotic Lv 58 `RECOVER` + `TOXIC` + `ICE BEAM` + `SURF`!)",
+      "Enter **Hall of Fame** (`EverGrandeCity_HallOfFame`) \u2192 `FLAG_SYS_GAME_CLEAR` (`is_champion == true`)!"
+    ],
+    "maps": [
+      {
+        "name": "EverGrandeCity",
+        "w": 40,
+        "h": 80,
+        "kind": "outdoor_town",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 4,
+        "conns": [
+          "left->ROUTE128"
+        ]
+      },
+      {
+        "name": "EverGrandeCity_PokemonCenter_1F",
+        "w": 14,
+        "h": 9,
+        "kind": "heal_center_or_bed",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": true,
+        "mart": false,
+        "trainers": 0,
+        "warps": 3,
+        "conns": []
+      },
+      {
+        "name": "VictoryRoad_1F",
+        "w": 46,
+        "h": 45,
+        "kind": "indoor_trainer_arena",
+        "dark": false,
+        "tall_sliced": true,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 5,
+        "warps": 5,
+        "conns": []
+      },
+      {
+        "name": "VictoryRoad_B1F",
+        "w": 46,
+        "h": 31,
+        "kind": "dark_cave",
+        "dark": true,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 5,
+        "warps": 7,
+        "conns": []
+      },
+      {
+        "name": "VictoryRoad_B2F",
+        "w": 46,
+        "h": 31,
+        "kind": "dark_cave",
+        "dark": true,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 6,
+        "warps": 4,
+        "conns": []
+      },
+      {
+        "name": "EverGrandeCity_PokemonLeague_1F",
+        "w": 19,
+        "h": 12,
+        "kind": "heal_center_or_bed",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": true,
+        "mart": true,
+        "trainers": 0,
+        "warps": 5,
+        "conns": []
+      },
+      {
+        "name": "EverGrandeCity_SidneysRoom",
+        "w": 13,
+        "h": 14,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "EverGrandeCity_PhoebesRoom",
+        "w": 13,
+        "h": 14,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "EverGrandeCity_GlaciasRoom",
+        "w": 13,
+        "h": 14,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "EverGrandeCity_DrakesRoom",
+        "w": 13,
+        "h": 14,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "EverGrandeCity_ChampionsRoom",
+        "w": 13,
+        "h": 13,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 2,
+        "conns": []
+      },
+      {
+        "name": "EverGrandeCity_HallOfFame",
+        "w": 15,
+        "h": 17,
+        "kind": "indoor_room_or_dungeon",
+        "dark": false,
+        "tall_sliced": false,
+        "override": false,
+        "heal": false,
+        "mart": false,
+        "trainers": 0,
+        "warps": 1,
+        "conns": []
+      }
+    ],
+    "counts": {
+      "maps": 12,
+      "trainers": 16,
+      "hm_obstacles": 14,
+      "chokepoint_stationary_npcs": 5,
+      "chokepoint_wandering_npcs": 0,
+      "coord_roadblocks": 2,
+      "pickups": 5,
+      "hidden_items": 3,
+      "marts": 1
+    },
+    "terrain_hazards": {
+      "tall_grass": 46,
+      "water_surf": 623,
+      "waterfall": 114,
+      "pc_or_counter": 5,
+      "indoor_warp_pad": 16,
+      "ledge_oneway": 30,
+      "ice_slide": 190
+    },
+    "hms_key_items": [
+      "All 8 Badges",
+      "HM03 Surf",
+      "HM04 Strength",
+      "HM05 Flash",
+      "HM06 Rock Smash",
+      "HM07 Waterfall",
+      "Full Restores / Hyper Potions / Revives / Elixirs"
+    ],
+    "bosses": [
+      {
+        "id": 261,
+        "name": "SIDNEY",
+        "class": "ELITE FOUR",
+        "double_battle": false,
+        "items": [
+          "FULL RESTORE",
+          "FULL RESTORE"
+        ],
+        "ai_flags": 15,
+        "max_level": 49,
+        "party": [
+          {
+            "species": "MIGHTYENA",
+            "types": [
+              "Dark"
+            ],
+            "level": 46,
+            "held_item": "",
+            "moves": [
+              "ROAR",
+              "DOUBLE-EDGE",
+              "SAND-ATTACK",
+              "CRUNCH"
+            ]
+          },
+          {
+            "species": "SHIFTRY",
+            "types": [
+              "Grass",
+              "Dark"
+            ],
+            "level": 48,
+            "held_item": "",
+            "moves": [
+              "TORMENT",
+              "DOUBLE TEAM",
+              "SWAGGER",
+              "EXTRASENSORY"
+            ]
+          },
+          {
+            "species": "CACTURNE",
+            "types": [
+              "Grass",
+              "Dark"
+            ],
+            "level": 46,
+            "held_item": "",
+            "moves": [
+              "LEECH SEED",
+              "FAINT ATTACK",
+              "NEEDLE ARM",
+              "COTTON SPORE"
+            ]
+          },
+          {
+            "species": "CRAWDAUNT",
+            "types": [
+              "Water",
+              "Dark"
+            ],
+            "level": 48,
+            "held_item": "",
+            "moves": [
+              "SURF",
+              "SWORDS DANCE",
+              "STRENGTH",
+              "FACADE"
+            ]
+          },
+          {
+            "species": "ABSOL",
+            "types": [
+              "Dark"
+            ],
+            "level": 49,
+            "held_item": "SITRUS BERRY",
+            "moves": [
+              "AERIAL ACE",
+              "ROCK SLIDE",
+              "SWORDS DANCE",
+              "SLASH"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 262,
+        "name": "PHOEBE",
+        "class": "ELITE FOUR",
+        "double_battle": false,
+        "items": [
+          "FULL RESTORE",
+          "FULL RESTORE"
+        ],
+        "ai_flags": 7,
+        "max_level": 51,
+        "party": [
+          {
+            "species": "DUSCLOPS",
+            "types": [
+              "Ghost"
+            ],
+            "level": 48,
+            "held_item": "",
+            "moves": [
+              "SHADOW PUNCH",
+              "CONFUSE RAY",
+              "CURSE",
+              "PROTECT"
+            ]
+          },
+          {
+            "species": "BANETTE",
+            "types": [
+              "Ghost"
+            ],
+            "level": 49,
+            "held_item": "",
+            "moves": [
+              "SHADOW BALL",
+              "GRUDGE",
+              "WILL-O-WISP",
+              "FAINT ATTACK"
+            ]
+          },
+          {
+            "species": "SABLEYE",
+            "types": [
+              "Dark",
+              "Ghost"
+            ],
+            "level": 50,
+            "held_item": "",
+            "moves": [
+              "SHADOW BALL",
+              "DOUBLE TEAM",
+              "NIGHT SHADE",
+              "FAINT ATTACK"
+            ]
+          },
+          {
+            "species": "BANETTE",
+            "types": [
+              "Ghost"
+            ],
+            "level": 49,
+            "held_item": "",
+            "moves": [
+              "SHADOW BALL",
+              "PSYCHIC",
+              "THUNDERBOLT",
+              "FACADE"
+            ]
+          },
+          {
+            "species": "DUSCLOPS",
+            "types": [
+              "Ghost"
+            ],
+            "level": 51,
+            "held_item": "SITRUS BERRY",
+            "moves": [
+              "SHADOW BALL",
+              "ICE BEAM",
+              "ROCK SLIDE",
+              "EARTHQUAKE"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 263,
+        "name": "GLACIA",
+        "class": "ELITE FOUR",
+        "double_battle": false,
+        "items": [
+          "FULL RESTORE",
+          "FULL RESTORE"
+        ],
+        "ai_flags": 7,
+        "max_level": 53,
+        "party": [
+          {
+            "species": "SEALEO",
+            "types": [
+              "Ice",
+              "Water"
+            ],
+            "level": 50,
+            "held_item": "",
+            "moves": [
+              "ENCORE",
+              "BODY SLAM",
+              "HAIL",
+              "ICE BALL"
+            ]
+          },
+          {
+            "species": "GLALIE",
+            "types": [
+              "Ice"
+            ],
+            "level": 50,
+            "held_item": "",
+            "moves": [
+              "LIGHT SCREEN",
+              "CRUNCH",
+              "ICY WIND",
+              "ICE BEAM"
+            ]
+          },
+          {
+            "species": "SEALEO",
+            "types": [
+              "Ice",
+              "Water"
+            ],
+            "level": 52,
+            "held_item": "",
+            "moves": [
+              "ATTRACT",
+              "DOUBLE-EDGE",
+              "HAIL",
+              "BLIZZARD"
+            ]
+          },
+          {
+            "species": "GLALIE",
+            "types": [
+              "Ice"
+            ],
+            "level": 52,
+            "held_item": "",
+            "moves": [
+              "SHADOW BALL",
+              "EXPLOSION",
+              "HAIL",
+              "ICE BEAM"
+            ]
+          },
+          {
+            "species": "WALREIN",
+            "types": [
+              "Ice",
+              "Water"
+            ],
+            "level": 53,
+            "held_item": "SITRUS BERRY",
+            "moves": [
+              "SURF",
+              "BODY SLAM",
+              "ICE BEAM",
+              "SHEER COLD"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 264,
+        "name": "DRAKE",
+        "class": "ELITE FOUR",
+        "double_battle": false,
+        "items": [
+          "FULL RESTORE",
+          "FULL RESTORE"
+        ],
+        "ai_flags": 7,
+        "max_level": 55,
+        "party": [
+          {
+            "species": "SHELGON",
+            "types": [
+              "Dragon"
+            ],
+            "level": 52,
+            "held_item": "",
+            "moves": [
+              "ROCK TOMB",
+              "DRAGON CLAW",
+              "PROTECT",
+              "DOUBLE-EDGE"
+            ]
+          },
+          {
+            "species": "ALTARIA",
+            "types": [
+              "Dragon",
+              "Flying"
+            ],
+            "level": 54,
+            "held_item": "",
+            "moves": [
+              "DOUBLE-EDGE",
+              "DRAGONBREATH",
+              "DRAGON DANCE",
+              "AERIAL ACE"
+            ]
+          },
+          {
+            "species": "KINGDRA",
+            "types": [
+              "Water",
+              "Dragon"
+            ],
+            "level": 53,
+            "held_item": "",
+            "moves": [
+              "SMOKESCREEN",
+              "DRAGON DANCE",
+              "SURF",
+              "BODY SLAM"
+            ]
+          },
+          {
+            "species": "FLYGON",
+            "types": [
+              "Ground",
+              "Dragon"
+            ],
+            "level": 53,
+            "held_item": "",
+            "moves": [
+              "FLAMETHROWER",
+              "CRUNCH",
+              "DRAGONBREATH",
+              "EARTHQUAKE"
+            ]
+          },
+          {
+            "species": "SALAMENCE",
+            "types": [
+              "Dragon",
+              "Flying"
+            ],
+            "level": 55,
+            "held_item": "SITRUS BERRY",
+            "moves": [
+              "FLAMETHROWER",
+              "DRAGON CLAW",
+              "ROCK SLIDE",
+              "CRUNCH"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 335,
+        "name": "WALLACE",
+        "class": "CHAMPION",
+        "double_battle": false,
+        "items": [
+          "FULL RESTORE",
+          "FULL RESTORE",
+          "FULL RESTORE",
+          "FULL RESTORE"
+        ],
+        "ai_flags": 7,
+        "max_level": 58,
+        "party": [
+          {
+            "species": "WAILORD",
+            "types": [
+              "Water"
+            ],
+            "level": 57,
+            "held_item": "",
+            "moves": [
+              "RAIN DANCE",
+              "WATER SPOUT",
+              "DOUBLE-EDGE",
+              "BLIZZARD"
+            ]
+          },
+          {
+            "species": "TENTACRUEL",
+            "types": [
+              "Water",
+              "Poison"
+            ],
+            "level": 55,
+            "held_item": "",
+            "moves": [
+              "TOXIC",
+              "HYDRO PUMP",
+              "SLUDGE BOMB",
+              "ICE BEAM"
+            ]
+          },
+          {
+            "species": "LUDICOLO",
+            "types": [
+              "Water",
+              "Grass"
+            ],
+            "level": 56,
+            "held_item": "",
+            "moves": [
+              "GIGA DRAIN",
+              "SURF",
+              "LEECH SEED",
+              "DOUBLE TEAM"
+            ]
+          },
+          {
+            "species": "WHISCASH",
+            "types": [
+              "Water",
+              "Ground"
+            ],
+            "level": 56,
+            "held_item": "",
+            "moves": [
+              "EARTHQUAKE",
+              "SURF",
+              "AMNESIA",
+              "HYPER BEAM"
+            ]
+          },
+          {
+            "species": "GYARADOS",
+            "types": [
+              "Water",
+              "Flying"
+            ],
+            "level": 56,
+            "held_item": "",
+            "moves": [
+              "DRAGON DANCE",
+              "EARTHQUAKE",
+              "HYPER BEAM",
+              "SURF"
+            ]
+          },
+          {
+            "species": "MILOTIC",
+            "types": [
+              "Water"
+            ],
+            "level": 58,
+            "held_item": "SITRUS BERRY",
+            "moves": [
+              "RECOVER",
+              "SURF",
+              "ICE BEAM",
+              "TOXIC"
+            ]
+          }
+        ]
+      },
+      {
+        "id": 519,
+        "name": "WALLY",
+        "class": "PKMN TRAINER",
+        "double_battle": false,
+        "items": [
+          "FULL RESTORE",
+          "FULL RESTORE"
+        ],
+        "ai_flags": 7,
+        "max_level": 45,
+        "party": [
+          {
+            "species": "ALTARIA",
+            "types": [
+              "Dragon",
+              "Flying"
+            ],
+            "level": 44,
+            "held_item": "",
+            "moves": [
+              "AERIAL ACE",
+              "SAFEGUARD",
+              "DRAGONBREATH",
+              "DRAGON DANCE"
+            ]
+          },
+          {
+            "species": "DELCATTY",
+            "types": [
+              "Normal"
+            ],
+            "level": 43,
+            "held_item": "",
+            "moves": [
+              "SING",
+              "ASSIST",
+              "CHARM",
+              "FAINT ATTACK"
+            ]
+          },
+          {
+            "species": "ROSELIA",
+            "types": [
+              "Grass",
+              "Poison"
+            ],
+            "level": 44,
+            "held_item": "",
+            "moves": [
+              "MAGICAL LEAF",
+              "LEECH SEED",
+              "GIGA DRAIN",
+              "TOXIC"
+            ]
+          },
+          {
+            "species": "MAGNETON",
+            "types": [
+              "Electric",
+              "Steel"
+            ],
+            "level": 41,
+            "held_item": "",
+            "moves": [
+              "SUPERSONIC",
+              "THUNDERBOLT",
+              "TRI ATTACK",
+              "SCREECH"
+            ]
+          },
+          {
+            "species": "GARDEVOIR",
+            "types": [
+              "Psychic"
+            ],
+            "level": 45,
+            "held_item": "",
+            "moves": [
+              "DOUBLE TEAM",
+              "CALM MIND",
+              "PSYCHIC",
+              "FUTURE SIGHT"
+            ]
+          }
+        ]
+      }
+    ],
+    "wild_encounters": [
+      {
+        "map": "EverGrandeCity",
+        "level_range": [
+          5,
+          35
+        ],
+        "species": [
+          "PELIPPER",
+          "TENTACOOL",
+          "WINGULL"
+        ]
+      },
+      {
+        "map": "VictoryRoad_1F",
+        "level_range": [
+          36,
+          40
+        ],
+        "species": [
+          "ARON",
+          "GOLBAT",
+          "HARIYAMA",
+          "LAIRON",
+          "LOUDRED",
+          "MAKUHITA",
+          "WHISMUR",
+          "ZUBAT"
+        ]
+      },
+      {
+        "map": "VictoryRoad_B1F",
+        "level_range": [
+          38,
+          42
+        ],
+        "species": [
+          "GOLBAT",
+          "HARIYAMA",
+          "LAIRON",
+          "MAWILE"
+        ]
+      },
+      {
+        "map": "VictoryRoad_B2F",
+        "level_range": [
+          25,
+          44
+        ],
+        "species": [
+          "GOLBAT",
+          "LAIRON",
+          "MAWILE",
+          "SABLEYE"
+        ]
+      }
+    ],
+    "marts": [
+      {
+        "map": "EverGrandeCity_PokemonLeague_1F",
+        "label": "EverGrandeCity_PokemonLeague_1F_Pokemart",
+        "inventory": [
+          {
+            "item": "ITEM_ULTRA_BALL",
+            "price": 1200
+          },
+          {
+            "item": "ITEM_HYPER_POTION",
+            "price": 1200
+          },
+          {
+            "item": "ITEM_MAX_POTION",
+            "price": 2500
+          },
+          {
+            "item": "ITEM_FULL_RESTORE",
+            "price": 3000
+          },
+          {
+            "item": "ITEM_FULL_HEAL",
+            "price": 600
+          },
+          {
+            "item": "ITEM_REVIVE",
+            "price": 1500
+          },
+          {
+            "item": "ITEM_MAX_REPEL",
+            "price": 700
+          }
+        ]
+      }
+    ],
+    "ui_screens": [
+      "shop_modal_4depth",
+      "bag_use_potion",
+      "battle_trainer_root",
+      "battle_bag_heal",
+      "battle_party_switch",
+      "dialog_wait_spinner"
+    ],
+    "failure_traps": [
+      "Victory Road requires **5 HMs** (Surf, Waterfall, Strength, Rock Smash, Flash) + Wally ambush right near the entrance (`2,23` / `3,23`).",
+      "Elite Four doors lock behind you \u2014 ZERO Pok\u00e9mon Center access for 5 straight battles! Must buy **Full Restores + Revives** at `EverGrandeCity_PokemonLeague_1F` BEFORE stepping past guards, and heal via **Field Bag (`bag_use_potion`)** after EVERY single E4 room!",
+      "Phoebe's Ghost team is **100% IMMUNE to Normal & Fighting moves** \u2014 a Blaziken spamming Double Kick/Sky Uppercut deals 0 damage; MUST use Fire/Dark/Shadow/Special moves!",
+      "Champion Wallace's **Milotic (Lv 58)** has `RECOVER`, `SURF`, `ICE BEAM`, `TOXIC` + 4\u00d7 Full Restore -> requires strong Electric/Grass STAB or boosted sweep to break Recover loop!"
+    ]
+  }
+]

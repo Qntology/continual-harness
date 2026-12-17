@@ -1,0 +1,937 @@
+{
+  "l1_fly_vision": {
+    "total_captures": 16,
+    "captured_status_ok": 16,
+    "overworld_pred_ok_count": 16,
+    "capture_guard_blocked": [
+      {
+        "tag": "04_dewford_gym",
+        "target": "DEWFORD_TOWN_GYM",
+        "mean_luma": 0.0172,
+        "dark_frac": 0.9648
+      }
+    ],
+    "vision_misclassified": [],
+    "per_map": [
+      {
+        "tag": "01_brendans_house_2f",
+        "stage": "01",
+        "target": "LITTLEROOT_TOWN_BRENDANS_HOUSE_2F",
+        "target_hex": "0x0101",
+        "location_reported": "LITTLEROOT TOWN BRENDANS HOUSE 2F",
+        "mean_luma": 0.2888,
+        "dark_frac": 0.5493,
+        "capture_guard_blocked": false,
+        "v4_pred": "field_path_progress",
+        "v4_score": 0.9958,
+        "v4_runner_up": "bike_acro_hop",
+        "v4_margin": 0.7181,
+        "overworld_pred_ok": true
+      },
+      {
+        "tag": "02_petalburg_woods",
+        "stage": "01",
+        "target": "PETALBURG_WOODS",
+        "target_hex": "0x180B",
+        "location_reported": "PETALBURG WOODS",
+        "mean_luma": 0.4738,
+        "dark_frac": 0.0003,
+        "capture_guard_blocked": false,
+        "v4_pred": "field_path_progress",
+        "v4_score": 0.8846,
+        "v4_runner_up": "battle_fight",
+        "v4_margin": 0.4419,
+        "overworld_pred_ok": true
+      },
+      {
+        "tag": "03_rustboro_gym",
+        "stage": "01",
+        "target": "RUSTBORO_CITY_GYM",
+        "target_hex": "0x0B03",
+        "location_reported": "RUSTBORO CITY GYM",
+        "mean_luma": 0.3104,
+        "dark_frac": 0.5918,
+        "capture_guard_blocked": false,
+        "v4_pred": "field_path_progress",
+        "v4_score": 0.9945,
+        "v4_runner_up": "bike_acro_hop",
+        "v4_margin": 0.7307,
+        "overworld_pred_ok": true
+      },
+      {
+        "tag": "04_dewford_gym",
+        "stage": "02",
+        "target": "DEWFORD_TOWN_GYM",
+        "target_hex": "0x0303",
+        "location_reported": "DEWFORD TOWN GYM",
+        "mean_luma": 0.0172,
+        "dark_frac": 0.9648,
+        "capture_guard_blocked": true,
+        "v4_pred": "field_path_progress",
+        "v4_score": 0.9985,
+        "v4_runner_up": "bike_acro_hop",
+        "v4_margin": 0.7214,
+        "overworld_pred_ok": true
+      },
+      {
+        "tag": "05_granite_cave_b1f",
+        "stage": "02",
+        "target": "GRANITE_CAVE_B1F",
+        "target_hex": "0x1808",
+        "location_reported": "GRANITE CAVE B1F ALT",
+        "mean_luma": 0.0843,
+        "dark_frac": 0.8616,
+        "capture_guard_blocked": false,
+        "v4_pred": "field_path_progress",
+        "v4_score": 0.9981,
+        "v4_runner_up": "bike_acro_hop",
+        "v4_margin": 0.7247,
+        "overworld_pred_ok": true
+      },
+      {
+        "tag": "06_slateport_harbor",
+        "stage": "03",
+        "target": "SLATEPORT_CITY_HARBOR",
+        "target_hex": "0x0909",
+        "location_reported": "SLATEPORT CITY HARBOR",
+        "mean_luma": 0.3361,
+        "dark_frac": 0.4471,
+        "capture_guard_blocked": false,
+        "v4_pred": "field_path_progress",
+        "v4_score": 0.9652,
+        "v4_runner_up": "field_detour_obstacle",
+        "v4_margin": 0.7227,
+        "overworld_pred_ok": true
+      },
+      {
+        "tag": "07_mauville_gym",
+        "stage": "03",
+        "target": "MAUVILLE_CITY_GYM",
+        "target_hex": "0x0A00",
+        "location_reported": "MAUVILLE CITY GYM",
+        "mean_luma": 0.2308,
+        "dark_frac": 0.6993,
+        "capture_guard_blocked": false,
+        "v4_pred": "field_path_progress",
+        "v4_score": 0.9981,
+        "v4_runner_up": "bike_acro_hop",
+        "v4_margin": 0.7179,
+        "overworld_pred_ok": true
+      },
+      {
+        "tag": "08_lavaridge_gym_1f",
+        "stage": "04",
+        "target": "LAVARIDGE_TOWN_GYM_1F",
+        "target_hex": "0x0401",
+        "location_reported": "LAVARIDGE TOWN GYM 1F",
+        "mean_luma": 0.7199,
+        "dark_frac": 0.0005,
+        "capture_guard_blocked": false,
+        "v4_pred": "field_path_progress",
+        "v4_score": 0.894,
+        "v4_runner_up": "battle_move_super_eff",
+        "v4_margin": 0.6093,
+        "overworld_pred_ok": true
+      },
+      {
+        "tag": "09_petalburg_gym",
+        "stage": "05",
+        "target": "PETALBURG_CITY_GYM",
+        "target_hex": "0x0801",
+        "location_reported": "PETALBURG CITY GYM",
+        "mean_luma": 0.2637,
+        "dark_frac": 0.6649,
+        "capture_guard_blocked": false,
+        "v4_pred": "field_path_progress",
+        "v4_score": 0.9972,
+        "v4_runner_up": "bike_acro_hop",
+        "v4_margin": 0.727,
+        "overworld_pred_ok": true
+      },
+      {
+        "tag": "10_fortree_gym",
+        "stage": "06",
+        "target": "FORTREE_CITY_GYM",
+        "target_hex": "0x0C01",
+        "location_reported": "FORTREE CITY GYM",
+        "mean_luma": 0.3058,
+        "dark_frac": 0.5561,
+        "capture_guard_blocked": false,
+        "v4_pred": "field_path_progress",
+        "v4_score": 0.9975,
+        "v4_runner_up": "bike_acro_hop",
+        "v4_margin": 0.7206,
+        "overworld_pred_ok": true
+      },
+      {
+        "tag": "11_mossdeep_gym",
+        "stage": "07",
+        "target": "MOSSDEEP_CITY_GYM",
+        "target_hex": "0x0E00",
+        "location_reported": "MOSSDEEP CITY GYM",
+        "mean_luma": 0.2646,
+        "dark_frac": 0.6026,
+        "capture_guard_blocked": false,
+        "v4_pred": "field_path_progress",
+        "v4_score": 0.9957,
+        "v4_runner_up": "bike_acro_hop",
+        "v4_margin": 0.7156,
+        "overworld_pred_ok": true
+      },
+      {
+        "tag": "12_route_124",
+        "stage": "08",
+        "target": "ROUTE_124",
+        "target_hex": "0x0027",
+        "location_reported": "ROUTE 124",
+        "mean_luma": 0.497,
+        "dark_frac": 0.003,
+        "capture_guard_blocked": false,
+        "v4_pred": "field_path_progress",
+        "v4_score": 0.9251,
+        "v4_runner_up": "dialog_advance_a",
+        "v4_margin": 0.6605,
+        "overworld_pred_ok": true
+      },
+      {
+        "tag": "13_sootopolis_gym_1f",
+        "stage": "08",
+        "target": "SOOTOPOLIS_CITY_GYM_1F",
+        "target_hex": "0x0F00",
+        "location_reported": "SOOTOPOLIS CITY GYM 1F",
+        "mean_luma": 0.3671,
+        "dark_frac": 0.4469,
+        "capture_guard_blocked": false,
+        "v4_pred": "field_path_progress",
+        "v4_score": 0.9905,
+        "v4_runner_up": "bike_acro_hop",
+        "v4_margin": 0.7068,
+        "overworld_pred_ok": true
+      },
+      {
+        "tag": "14_sky_pillar_3f",
+        "stage": "08",
+        "target": "SKY_PILLAR_3F",
+        "target_hex": "0x1851",
+        "location_reported": "Map_18_51",
+        "mean_luma": 0.3088,
+        "dark_frac": 0.3606,
+        "capture_guard_blocked": false,
+        "v4_pred": "field_path_progress",
+        "v4_score": 0.963,
+        "v4_runner_up": "field_interact_npc_item",
+        "v4_margin": 0.7228,
+        "overworld_pred_ok": true
+      },
+      {
+        "tag": "15_victory_road_b1f",
+        "stage": "09",
+        "target": "VICTORY_ROAD_B1F",
+        "target_hex": "0x182C",
+        "location_reported": "Map_18_2C",
+        "mean_luma": 0.079,
+        "dark_frac": 0.8622,
+        "capture_guard_blocked": false,
+        "v4_pred": "field_path_progress",
+        "v4_score": 0.9978,
+        "v4_runner_up": "bike_acro_hop",
+        "v4_margin": 0.7265,
+        "overworld_pred_ok": true
+      },
+      {
+        "tag": "16_sidneys_room",
+        "stage": "09",
+        "target": "EVER_GRANDE_CITY_SIDNEYS_ROOM",
+        "target_hex": "0x1000",
+        "location_reported": "EVER GRANDE CITY SIDNEYS ROOM",
+        "mean_luma": 0.4758,
+        "dark_frac": 0.1396,
+        "capture_guard_blocked": false,
+        "v4_pred": "field_path_progress",
+        "v4_score": 0.9736,
+        "v4_runner_up": "field_detour_obstacle",
+        "v4_margin": 0.7144,
+        "overworld_pred_ok": true
+      }
+    ]
+  },
+  "l0_l2_topology": {
+    "total_atlas_maps": 518,
+    "upstream_map_id_gaps": {
+      "total_missing_from_MapLocation_enum": 239,
+      "group_0x18_total": 108,
+      "group_0x18_missing_enum": 99,
+      "group_0x18_missing_from_porymap_state": 99,
+      "sample_unmapped_story_dungeons": [
+        {
+          "map": "MeteorFalls_1F_2R",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x1801",
+          "fallback": "Map_18_01",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "MeteorFalls_B1F_1R",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x1802",
+          "fallback": "Map_18_02",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "MeteorFalls_B1F_2R",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x1803",
+          "fallback": "Map_18_03",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "MtPyre_1F",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x180F",
+          "fallback": "Map_18_0F",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "MtPyre_2F",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x1810",
+          "fallback": "Map_18_10",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "MtPyre_3F",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x1811",
+          "fallback": "Map_18_11",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "MtPyre_4F",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x1812",
+          "fallback": "Map_18_12",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "MtPyre_5F",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x1813",
+          "fallback": "Map_18_13",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "MtPyre_6F",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x1814",
+          "fallback": "Map_18_14",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "MtPyre_Exterior",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x1815",
+          "fallback": "Map_18_15",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "MtPyre_Summit",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x1816",
+          "fallback": "Map_18_16",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "AquaHideout_1F",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x1817",
+          "fallback": "Map_18_17",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "AquaHideout_B1F",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x1818",
+          "fallback": "Map_18_18",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "AquaHideout_B2F",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x1819",
+          "fallback": "Map_18_19",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "Underwater_SeafloorCavern",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x181A",
+          "fallback": "Map_18_1A",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "SeafloorCavern_Entrance",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x181B",
+          "fallback": "Map_18_1B",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "SeafloorCavern_Room1",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x181C",
+          "fallback": "Map_18_1C",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "SeafloorCavern_Room2",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x181D",
+          "fallback": "Map_18_1D",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "SeafloorCavern_Room3",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x181E",
+          "fallback": "Map_18_1E",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "SeafloorCavern_Room4",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x181F",
+          "fallback": "Map_18_1F",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "SeafloorCavern_Room5",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x1820",
+          "fallback": "Map_18_20",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "SeafloorCavern_Room6",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x1821",
+          "fallback": "Map_18_21",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "SeafloorCavern_Room7",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x1822",
+          "fallback": "Map_18_22",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "SeafloorCavern_Room8",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x1823",
+          "fallback": "Map_18_23",
+          "fallback_mapped_in_porymap_state": false
+        },
+        {
+          "map": "SeafloorCavern_Room9",
+          "group": "gMapGroup_Dungeons",
+          "id_hex": "0x1824",
+          "fallback": "Map_18_24",
+          "fallback_mapped_in_porymap_state": false
+        }
+      ]
+    },
+    "dark_caves": [
+      "CaveOfOrigin_UnusedRubySapphireMap1",
+      "CaveOfOrigin_UnusedRubySapphireMap2",
+      "CaveOfOrigin_UnusedRubySapphireMap3",
+      "GraniteCave_B1F",
+      "GraniteCave_B2F",
+      "VictoryRoad_B1F",
+      "VictoryRoad_B2F"
+    ],
+    "hm_obstacle_counts": {
+      "WAILMER_PAIL_STATIC": 1,
+      "HM04_STRENGTH": 59,
+      "DEVON_SCOPE_INVISIBLE": 13,
+      "HM06_ROCK_SMASH": 44,
+      "HM01_CUT": 33,
+      "STATIC_BERRY_TREE": 88
+    },
+    "hm_wild_learners_summary": {
+      "HM04": 16,
+      "HM05": 16,
+      "HM06": 16,
+      "HM01": 16,
+      "HM03": 16,
+      "HM07": 16,
+      "HM08": 16,
+      "HM02": 16
+    },
+    "puzzle_and_dark_count": 46,
+    "puzzle_mechanic_counts": {
+      "deep_dive": 28,
+      "waterfall": 7,
+      "ice_slide": 3,
+      "cracked_floor_mach": 6,
+      "ocean_current": 5
+    },
+    "indoor_multi_trainer_separation": {
+      "total": 61,
+      "gyms_count": 9,
+      "gyms": [
+        {
+          "map": "DewfordTown_Gym",
+          "canonical_key": "DEWFORDTOWNGYM",
+          "is_gym": true,
+          "script_badges": [
+            "FLAG_BADGE02_GET"
+          ],
+          "trainers": 6,
+          "tall_grass": 0,
+          "distinct_warp_dests": 1,
+          "hm_obstacles": 0,
+          "area": 504
+        },
+        {
+          "map": "FortreeCity_Gym",
+          "canonical_key": "FORTREECITYGYM",
+          "is_gym": true,
+          "script_badges": [
+            "FLAG_BADGE06_GET"
+          ],
+          "trainers": 6,
+          "tall_grass": 0,
+          "distinct_warp_dests": 1,
+          "hm_obstacles": 0,
+          "area": 500
+        },
+        {
+          "map": "LavaridgeTown_Gym_1F",
+          "canonical_key": "LAVARIDGETOWNGYM1F",
+          "is_gym": true,
+          "script_badges": [
+            "FLAG_BADGE04_GET"
+          ],
+          "trainers": 4,
+          "tall_grass": 0,
+          "distinct_warp_dests": 2,
+          "hm_obstacles": 0,
+          "area": 323
+        },
+        {
+          "map": "LavaridgeTown_Gym_B1F",
+          "canonical_key": "LAVARIDGETOWNGYMB1F",
+          "is_gym": true,
+          "script_badges": [],
+          "trainers": 4,
+          "tall_grass": 0,
+          "distinct_warp_dests": 1,
+          "hm_obstacles": 0,
+          "area": 323
+        },
+        {
+          "map": "MauvilleCity_Gym",
+          "canonical_key": "MAUVILLECITYGYM",
+          "is_gym": true,
+          "script_badges": [
+            "FLAG_BADGE03_GET"
+          ],
+          "trainers": 5,
+          "tall_grass": 0,
+          "distinct_warp_dests": 1,
+          "hm_obstacles": 0,
+          "area": 210
+        },
+        {
+          "map": "MossdeepCity_Gym",
+          "canonical_key": "MOSSDEEPCITYGYM",
+          "is_gym": true,
+          "script_badges": [
+            "FLAG_BADGE07_GET"
+          ],
+          "trainers": 12,
+          "tall_grass": 0,
+          "distinct_warp_dests": 2,
+          "hm_obstacles": 0,
+          "area": 936
+        },
+        {
+          "map": "PetalburgCity_Gym",
+          "canonical_key": "PETALBURGCITYGYM",
+          "is_gym": true,
+          "script_badges": [
+            "FLAG_BADGE05_GET"
+          ],
+          "trainers": 7,
+          "tall_grass": 0,
+          "distinct_warp_dests": 2,
+          "hm_obstacles": 0,
+          "area": 1008
+        },
+        {
+          "map": "RustboroCity_Gym",
+          "canonical_key": "RUSTBOROCITYGYM",
+          "is_gym": true,
+          "script_badges": [
+            "FLAG_BADGE01_GET"
+          ],
+          "trainers": 3,
+          "tall_grass": 0,
+          "distinct_warp_dests": 1,
+          "hm_obstacles": 0,
+          "area": 220
+        },
+        {
+          "map": "SootopolisCity_Gym_B1F",
+          "canonical_key": "SOOTOPOLISCITYGYMB1F",
+          "is_gym": true,
+          "script_badges": [],
+          "trainers": 10,
+          "tall_grass": 0,
+          "distinct_warp_dests": 1,
+          "hm_obstacles": 0,
+          "area": 442
+        }
+      ],
+      "non_gyms_with_tall_grass": [
+        {
+          "map": "JaggedPass",
+          "canonical_key": "JAGGEDPASS",
+          "is_gym": false,
+          "script_badges": [],
+          "trainers": 5,
+          "tall_grass": 35,
+          "distinct_warp_dests": 3,
+          "hm_obstacles": 0,
+          "area": 1380
+        },
+        {
+          "map": "MtPyre_Summit",
+          "canonical_key": "MTPYRESUMMIT",
+          "is_gym": false,
+          "script_badges": [],
+          "trainers": 4,
+          "tall_grass": 38,
+          "distinct_warp_dests": 1,
+          "hm_obstacles": 0,
+          "area": 1850
+        },
+        {
+          "map": "PetalburgWoods",
+          "canonical_key": "PETALBURGWOODS",
+          "is_gym": false,
+          "script_badges": [],
+          "trainers": 2,
+          "tall_grass": 325,
+          "distinct_warp_dests": 1,
+          "hm_obstacles": 2,
+          "area": 2112
+        }
+      ],
+      "non_gyms_no_grass_count": 49,
+      "non_gyms_no_grass_sample": [
+        "AbandonedShip_Rooms2_1F",
+        "AbandonedShip_Rooms_1F",
+        "AquaHideout_B1F",
+        "AquaHideout_B2F",
+        "BattlePyramidSquare01",
+        "BattlePyramidSquare02",
+        "BattlePyramidSquare03",
+        "BattlePyramidSquare04",
+        "BattlePyramidSquare05",
+        "BattlePyramidSquare06",
+        "BattlePyramidSquare07",
+        "BattlePyramidSquare08",
+        "BattlePyramidSquare09",
+        "BattlePyramidSquare10",
+        "BattlePyramidSquare11",
+        "BattlePyramidSquare12",
+        "BattlePyramidSquare13",
+        "BattlePyramidSquare14",
+        "BattlePyramidSquare15",
+        "BattlePyramidSquare16"
+      ]
+    },
+    "split_component_maps": {
+      "land_only_count": 68,
+      "even_with_surf_count": 55,
+      "key_outdoor_examples": [
+        {
+          "map": "GraniteCave_B1F",
+          "type": "MAP_TYPE_UNDERGROUND",
+          "land_portal_comps": 2,
+          "surf_portal_comps": 2,
+          "warps": 7,
+          "conns": 0
+        },
+        {
+          "map": "GraniteCave_B2F",
+          "type": "MAP_TYPE_UNDERGROUND",
+          "land_portal_comps": 3,
+          "surf_portal_comps": 3,
+          "warps": 5,
+          "conns": 0
+        },
+        {
+          "map": "LavaridgeTown_Gym_1F",
+          "type": "MAP_TYPE_INDOOR",
+          "land_portal_comps": 5,
+          "surf_portal_comps": 5,
+          "warps": 22,
+          "conns": 0
+        },
+        {
+          "map": "LavaridgeTown_Gym_B1F",
+          "type": "MAP_TYPE_INDOOR",
+          "land_portal_comps": 3,
+          "surf_portal_comps": 3,
+          "warps": 14,
+          "conns": 0
+        },
+        {
+          "map": "MeteorFalls_1F_1R",
+          "type": "MAP_TYPE_UNDERGROUND",
+          "land_portal_comps": 2,
+          "surf_portal_comps": 1,
+          "warps": 6,
+          "conns": 0
+        },
+        {
+          "map": "MeteorFalls_B1F_1R",
+          "type": "MAP_TYPE_UNDERGROUND",
+          "land_portal_comps": 3,
+          "surf_portal_comps": 1,
+          "warps": 6,
+          "conns": 0
+        },
+        {
+          "map": "MossdeepCity_Gym",
+          "type": "MAP_TYPE_INDOOR",
+          "land_portal_comps": 6,
+          "surf_portal_comps": 6,
+          "warps": 14,
+          "conns": 0
+        },
+        {
+          "map": "PetalburgCity_Gym",
+          "type": "MAP_TYPE_INDOOR",
+          "land_portal_comps": 9,
+          "surf_portal_comps": 9,
+          "warps": 38,
+          "conns": 0
+        },
+        {
+          "map": "Route104",
+          "type": "MAP_TYPE_ROUTE",
+          "land_portal_comps": 2,
+          "surf_portal_comps": 2,
+          "warps": 8,
+          "conns": 3
+        },
+        {
+          "map": "Route114",
+          "type": "MAP_TYPE_ROUTE",
+          "land_portal_comps": 2,
+          "surf_portal_comps": 1,
+          "warps": 5,
+          "conns": 2
+        },
+        {
+          "map": "VictoryRoad_B1F",
+          "type": "MAP_TYPE_UNDERGROUND",
+          "land_portal_comps": 3,
+          "surf_portal_comps": 3,
+          "warps": 7,
+          "conns": 0
+        },
+        {
+          "map": "VictoryRoad_B2F",
+          "type": "MAP_TYPE_UNDERGROUND",
+          "land_portal_comps": 2,
+          "surf_portal_comps": 1,
+          "warps": 4,
+          "conns": 0
+        }
+      ]
+    },
+    "small_deadend_rooms_with_objects_count": 90,
+    "small_deadend_rooms_with_objects_sample": [
+      {
+        "map": "LittlerootTown_BrendansHouse_2F",
+        "area": 72,
+        "objs": 4,
+        "bg_specials": [
+          {
+            "x": 0,
+            "y": 1,
+            "script": "LittlerootTown_BrendansHouse_2F_EventScript_PC"
+          },
+          {
+            "x": 5,
+            "y": 1,
+            "script": "LittlerootTown_BrendansHouse_2F_EventScript_WallClock"
+          }
+        ]
+      },
+      {
+        "map": "LittlerootTown_MaysHouse_2F",
+        "area": 72,
+        "objs": 4,
+        "bg_specials": [
+          {
+            "x": 3,
+            "y": 1,
+            "script": "LittlerootTown_MaysHouse_2F_EventScript_WallClock"
+          },
+          {
+            "x": 8,
+            "y": 1,
+            "script": "LittlerootTown_MaysHouse_2F_EventScript_PC"
+          }
+        ]
+      },
+      {
+        "map": "Route114_LanettesHouse",
+        "area": 88,
+        "objs": 1,
+        "bg_specials": [
+          {
+            "x": 8,
+            "y": 1,
+            "script": "Route114_LanettesHouse_EventScript_PC"
+          },
+          {
+            "x": 7,
+            "y": 1,
+            "script": "Route114_LanettesHouse_EventScript_PC"
+          }
+        ]
+      }
+    ]
+  },
+  "l3_jev": {
+    "jev_total_rows": 320,
+    "jev_categories": {
+      "stages": 100,
+      "yes_no": 70,
+      "multichoice": 40,
+      "hm": 40,
+      "puzzles": 40,
+      "recovery": 30
+    },
+    "jev_events": {
+      "cap_change": 50,
+      "stall": 42,
+      "map_loop": 26,
+      "yes_no": 70,
+      "multichoice": 40,
+      "hm_gate": 32,
+      "puzzle": 45,
+      "e4_prep": 3,
+      "arena_whiteout": 12
+    },
+    "script_db_yesno": {
+      "total": 217,
+      "story": 138,
+      "postgame": 79,
+      "engine_global": 14,
+      "story_map_or_dlg_covered_in_jev": 112
+    },
+    "script_db_multichoice": {
+      "total": 156,
+      "story": 55,
+      "story_gt2_choices_needing_cursor_scroll": 21,
+      "story_choice_count_hist": {
+        "0": 7,
+        "1": 18,
+        "2": 9,
+        "3": 12,
+        "4": 7,
+        "5": 1,
+        "6": 1
+      },
+      "story_map_covered_in_jev": 12,
+      "sample_story_gt2": [
+        {
+          "map": "CaveOfOrigin_B1F",
+          "multichoice_id": "MULTI_WHERES_RAYQUAZA",
+          "n_cases": 4,
+          "choice_idx": 2
+        },
+        {
+          "map": "DewfordTown",
+          "multichoice_id": "MULTI_BRINEY_ON_DEWFORD",
+          "n_cases": 3,
+          "choice_idx": 1
+        },
+        {
+          "map": "FortreeCity_House2",
+          "multichoice_id": "MULTI_RIGHTLEFT",
+          "n_cases": 3,
+          "choice_idx": 0
+        },
+        {
+          "map": "LilycoveCity_DepartmentStoreRooftop",
+          "multichoice_id": "MULTI_VENDING_MACHINE",
+          "n_cases": 3,
+          "choice_idx": 0
+        },
+        {
+          "map": "MauvilleCity_BikeShop",
+          "multichoice_id": "MULTI_MACH_BIKE_INFO",
+          "n_cases": 4,
+          "choice_idx": 0
+        },
+        {
+          "map": "MauvilleCity_BikeShop",
+          "multichoice_id": "MULTI_ACRO_BIKE_INFO",
+          "n_cases": 4,
+          "choice_idx": 0
+        },
+        {
+          "map": "Route124_DivingTreasureHuntersHouse",
+          "multichoice_id": "MULTI_SHARDS_RY",
+          "n_cases": 3,
+          "choice_idx": 0
+        },
+        {
+          "map": "Route124_DivingTreasureHuntersHouse",
+          "multichoice_id": "MULTI_SHARDS_RB",
+          "n_cases": 3,
+          "choice_idx": 0
+        },
+        {
+          "map": "Route124_DivingTreasureHuntersHouse",
+          "multichoice_id": "MULTI_SHARDS_YB",
+          "n_cases": 3,
+          "choice_idx": 0
+        },
+        {
+          "map": "Route124_DivingTreasureHuntersHouse",
+          "multichoice_id": "MULTI_SHARDS_RYB",
+          "n_cases": 4,
+          "choice_idx": 0
+        },
+        {
+          "map": "Route124_DivingTreasureHuntersHouse",
+          "multichoice_id": "MULTI_SHARDS_RG",
+          "n_cases": 3,
+          "choice_idx": 0
+        },
+        {
+          "map": "Route124_DivingTreasureHuntersHouse",
+          "multichoice_id": "MULTI_SHARDS_YG",
+          "n_cases": 3,
+          "choice_idx": 0
+        }
+      ]
+    },
+    "rust_runtime_wiring": {
+      "pilot_handles_modal_confirm_yesno": true,
+      "pilot_has_multichoice_cursor_scroll": false,
+      "pilot_has_dark_cave_luma_exemption": false,
+      "pilot_has_field_hm_use": true,
+      "cognitive_has_ev_multichoice_trigger": false
+    }
+  }
+}

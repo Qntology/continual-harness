@@ -1,7 +1,12 @@
 //! `raon-pokepilot`: clean-room sidecar CLI (doctor / audit / synth-shards / bench / serve-bridge / replay).
 //! Talks to the original Python server over loopback only; never links an emulator or reads ROM graphics.
 
+mod cognitive;
+mod dex_db;
+mod jev_vulkan;
+mod macro_planner;
 mod pilot;
+mod sds_nav;
 mod world_nav;
 
 use anyhow::{bail, Context, Result};
@@ -48,6 +53,11 @@ enum Cmd {
         #[arg(long, default_value = "emerald")] game: String,
         #[arg(long, default_value_t = 20)] max_steps: usize,
         #[arg(long)] trace: Option<PathBuf>,
+        #[arg(long)] cognitive_url: Option<String>,
+        #[arg(long, default_value = "jev-only")] vram_mode: String,
+        #[arg(long, default_value = "zena")] jev_preset: String,
+        #[arg(long)] raon_model_dir: Option<PathBuf>,
+        #[arg(long, default_value = "off")] rag: String,
     },
     EmeraldSplits {
         #[arg(long, default_value = "http://127.0.0.1:8000")] url: String,
@@ -58,6 +68,28 @@ enum Cmd {
         #[arg(long, default_value = "http://127.0.0.1:8000")] url: String,
         #[arg(long, default_value = ".")] repo: PathBuf,
         #[arg(long, default_value = "0,7,19")] offsets: String,
+        #[arg(long)] cognitive_url: Option<String>,
+        #[arg(long, default_value = "jev-only")] vram_mode: String,
+        #[arg(long, default_value = "zena")] jev_preset: String,
+        #[arg(long)] raon_model_dir: Option<PathBuf>,
+        #[arg(long, default_value = "off")] rag: String,
+    },
+    FullGame {
+        #[arg(long, default_value = "http://127.0.0.1:8000")] url: String,
+        #[arg(long, default_value = ".")] repo: PathBuf,
+        #[arg(long)] cognitive_url: Option<String>,
+        #[arg(long, default_value_t = 50000)] max_iters: usize,
+        #[arg(long, default_value = "jev-only")] vram_mode: String,
+        #[arg(long, default_value = "zena")] jev_preset: String,
+        #[arg(long)] raon_model_dir: Option<PathBuf>,
+        #[arg(long, default_value = "on")] rag: String,
+    },
+    JevVerify {
+        #[arg(long, default_value = ".")] repo: PathBuf,
+        #[arg(long, default_value = "jev-only")] vram_mode: String,
+        #[arg(long, default_value = "zena")] jev_preset: String,
+        #[arg(long)] raon_model_dir: Option<PathBuf>,
+        #[arg(long, default_value_t = 12)] limit: usize,
     },
     Replay { #[arg(long)] trace: PathBuf },
 }
@@ -323,6 +355,14 @@ fn synth_shards(out: &Path, split: &str, seed: Option<u64>, seal: bool) -> Resul
     Ok(0)
 }
 
+fn parse_vram_mode(s: &str) -> Result<pilot::VramMode> {
+    match s.to_ascii_lowercase().as_str() {
+        "jev-only" | "jev_only" | "jev" => Ok(pilot::VramMode::JevOnly),
+        "co-resident" | "co_resident" | "coresident" => Ok(pilot::VramMode::CoResident),
+        o => bail!("unknown --vram-mode '{o}' (expected jev-only or co-resident)"),
+    }
+}
+
 fn run() -> Result<i32> {
     match Cli::parse().cmd {
         Cmd::Doctor { repo } => doctor(&repo),
@@ -345,20 +385,26 @@ fn run() -> Result<i32> {
             }
             Ok(if reports.iter().all(|r| r.passed) { 0 } else { 1 })
         }
-        Cmd::ServeBridge { mock, url, repo, game, max_steps, trace } => {
+        Cmd::ServeBridge { mock, url, repo, game, max_steps, trace, cognitive_url, vram_mode, jev_preset, raon_model_dir, rag } => {
             if mock {
                 serve_bridge(mock, &game, max_steps, trace)
             } else {
-                pilot::run_live_bridge(&url, &repo, max_steps, trace.as_deref())
+                pilot::run_live_bridge(&url, &repo, max_steps, trace.as_deref(), cognitive_url, parse_vram_mode(&vram_mode)?, &jev_preset, rag == "on", raon_model_dir.as_deref())
             }
         }
         Cmd::EmeraldSplits { url, repo, stage } => pilot::run_emerald_splits(&url, &repo, stage.as_deref()),
-        Cmd::Track2Speedrun { url, repo, offsets } => {
+        Cmd::Track2Speedrun { url, repo, offsets, cognitive_url, vram_mode, jev_preset, raon_model_dir, rag } => {
             let offs: Vec<u32> = offsets
                 .split(',')
                 .filter_map(|s| s.trim().parse().ok())
                 .collect();
-            pilot::run_track2_speedrun(&url, &repo, &offs)
+            pilot::run_track2_speedrun(&url, &repo, &offs, cognitive_url, parse_vram_mode(&vram_mode)?, &jev_preset, rag == "on", raon_model_dir.as_deref())
+        }
+        Cmd::FullGame { url, repo, cognitive_url, max_iters, vram_mode, jev_preset, raon_model_dir, rag } => {
+            pilot::run_live_bridge(&url, &repo, max_iters, None, cognitive_url, parse_vram_mode(&vram_mode)?, &jev_preset, rag == "on", raon_model_dir.as_deref())
+        }
+        Cmd::JevVerify { repo, vram_mode, jev_preset, raon_model_dir, limit } => {
+            pilot::run_jev_verify(&repo, parse_vram_mode(&vram_mode)?, &jev_preset, raon_model_dir.as_deref(), limit)
         }
         Cmd::Replay { trace } => replay(&trace),
     }

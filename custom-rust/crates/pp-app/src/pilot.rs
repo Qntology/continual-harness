@@ -7,12 +7,16 @@
 //!   3. `DualButtonFsm` + `ReflexCompiler` + `pp-nms::tactical` (`double_center` + `exclusive_assign_by_score`)
 //!   4. `DynamicWorldGraph` + Ego-Corridor Local A* + `DeadEndMark` + `DELTA_MOVE_TOL` (0.002) post-verification
 
+use crate::cognitive::CognitiveManager;
+use crate::dex_db::{parse_ptype as dex_parse_ptype, Gen3DexDb, ItemKind};
+use crate::jev_vulkan::RaonVulkanJevEngine;
+use crate::macro_planner::{MacroPlanner, PlayerCapabilities};
 use crate::world_nav::{astar_path_field, DynamicWorldGraph, ExploreGoal, LiveMapData, ObjInfo};
 use anyhow::{Context, Result};
 use pp_bridge::ContinualHarnessClient;
 use pp_model::{
-    hash_obs_prompt_2048, select_best_device, GpuDensePatchHead, GpuMetricHead, GpuPokeVisionStudent,
-    GpuRaonVisionBridge, GpuTextTapStudent, DIM,
+    hash_obs_prompt_2048, select_best_device, GpuDensePatchHead, GpuJevStudent, GpuMetricHead,
+    GpuPokeVisionStudent, GpuRaonVisionBridge, GpuTextTapStudent, DIM,
 };
 use pp_nms::{
     adaptive_tau_from_gram, double_center, effectiveness, exclusive_assign_by_score,
@@ -58,8 +62,15 @@ pub const CANONICAL_GYM1_MILESTONES: [&str; 27] = [
     "STONE_BADGE",
 ];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VramMode {
+    JevOnly,
+    CoResident,
+}
+
 pub struct PilotModels {
     pub device_label: String,
+    pub vram_mode: VramMode,
     pub dense: GpuDensePatchHead,
     pub metric: GpuMetricHead,
     pub student: GpuTextTapStudent,
@@ -67,6 +78,9 @@ pub struct PilotModels {
     pub proto_names: Vec<String>,
     pub vision_student: GpuPokeVisionStudent,
     pub vision_bridge: GpuRaonVisionBridge,
+    pub dex: Gen3DexDb,
+    pub jev_student: Option<GpuJevStudent>,
+    pub native_jev: Option<RaonVulkanJevEngine>,
 }
 
 #[allow(dead_code)]
@@ -85,6 +99,7 @@ pub struct VisionEval {
     pub is_trap: bool,
     pub surface_sig: u64,
     pub mean_luma: f32,
+    pub center_luma: f32,
     pub bottom_left_luma: f32,
     pub bottom_right_luma: f32,
     pub bottom_white_frac: f32,
@@ -112,8 +127,43 @@ pub struct ObsCheckpoint {
 
 impl PilotModels {
     pub fn load(repo: &Path) -> Result<Self> {
+        Self::load_with_opts(repo, VramMode::JevOnly, None, "zena", false, true)
+    }
+
+    pub fn load_with_opts(
+        repo: &Path,
+        vram_mode: VramMode,
+        raon_model_dir: Option<&Path>,
+        jev_preset: &str,
+        rag: bool,
+        enable_native_jev: bool,
+    ) -> Result<Self> {
         let custom = repo.join("custom-rust");
-        let (device, device_label) = select_best_device();
+        let default_raon = std::path::PathBuf::from(r"C:\Users\lp\.cache\raon-1-nano-local");
+        let model_dir = raon_model_dir.unwrap_or(default_raon.as_path());
+        let jev_head_path = custom.join("models").join("raon_jev_head.safetensors");
+        let native_jev = if enable_native_jev && model_dir.join("config.json").exists() && jev_head_path.exists() {
+            match RaonVulkanJevEngine::load(repo, model_dir, jev_preset, rag) {
+                Ok(eng) => Some(eng),
+                Err(e) => {
+                    eprintln!("[JEV_VULKAN] load failed, falling back to GpuJevStudent: {e:#}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
+        let (gpu_dev, gpu_label) = if let Some(ref nj) = native_jev {
+            (nj.device().clone(), nj.device_desc.clone())
+        } else {
+            select_best_device()
+        };
+        let (aux_dev, aux_label) = match vram_mode {
+            VramMode::JevOnly => (candle_core::Device::Cpu, "Cpu(JevOnly)".to_string()),
+            VramMode::CoResident => (gpu_dev.clone(), gpu_label.clone()),
+        };
+
         let bank_bytes = std::fs::read(custom.join("shards").join("poke_bank.gdt1"))
             .context("read poke_bank.gdt1")?;
         let bank = gdt1_from_bytes(&bank_bytes)?;
@@ -121,15 +171,15 @@ impl PilotModels {
         let dense = GpuDensePatchHead::load_safetensors(
             &custom.join("models").join("gemma_dense_poke_ui_head.safetensors"),
             &bank_vecs,
-            &device,
+            &aux_dev,
         )?;
         let metric = GpuMetricHead::load_safetensors(
             &custom.join("models").join("raon_gemma_metric_head.safetensors"),
-            &device,
+            &aux_dev,
         )?;
         let student = GpuTextTapStudent::load_safetensors(
             &custom.join("models").join("raon_text_tap_student.safetensors"),
-            &device,
+            &aux_dev,
         )?;
         let meta: Value = serde_json::from_str(
             &std::fs::read_to_string(custom.join("shards").join("poke_bank_meta.json"))?,
@@ -142,14 +192,29 @@ impl PilotModels {
             .collect();
         let vision_student = GpuPokeVisionStudent::load_safetensors(
             &custom.join("models").join("poke_vision_student.safetensors"),
-            &device,
+            &aux_dev,
         )?;
         let vision_bridge = GpuRaonVisionBridge::load_safetensors(
             &custom.join("models").join("raon_vision_bridge.safetensors"),
-            &device,
+            &aux_dev,
         )?;
+        let dex = Gen3DexDb::load(repo);
+        let jev_path = custom.join("models").join("raon_jev_student.safetensors");
+        let jev_student = if native_jev.is_none() && jev_path.exists() {
+            GpuJevStudent::load_safetensors(&jev_path, &gpu_dev).ok()
+        } else {
+            None
+        };
+        let jev_mb = native_jev.as_ref().map(|n| n.weights_vram_mb).unwrap_or(4.5);
+        let aux_vram_mb = if vram_mode == VramMode::JevOnly { 0.0 } else { 70.0 };
+        let free_mb = pp_model::gpu_mem_info_mb(&gpu_dev).map(|(f, _)| f).unwrap_or(0.0);
+        eprintln!(
+            "[VRAM_OPT mode={:?} jev_dev={} jev_weights_mb={:.1} aux_dev={} aux_vram_mb={:.1} vram_free_mb={:.1}]",
+            vram_mode, gpu_label, jev_mb, aux_label, aux_vram_mb, free_mb
+        );
         Ok(Self {
-            device_label,
+            device_label: gpu_label,
+            vram_mode,
             dense,
             metric,
             student,
@@ -157,14 +222,25 @@ impl PilotModels {
             proto_names,
             vision_student,
             vision_bridge,
+            dex,
+            jev_student,
+            native_jev,
         })
     }
 
     pub fn proto_family(proto: &str) -> &'static str {
         if proto.starts_with("battle_move") {
             "battle_moves"
+        } else if proto.starts_with("battle_party") {
+            "party_menu"
         } else if proto.starts_with("battle_") {
             "battle_root"
+        } else if proto.starts_with("bag_") {
+            "bag_menu"
+        } else if proto.starts_with("pc_") {
+            "pc_menu"
+        } else if proto == "modal_cancel_no" {
+            "start_menu"
         } else if proto.starts_with("modal_") {
             "modal_confirm"
         } else if proto.starts_with("dialog_") {
@@ -181,8 +257,7 @@ impl PilotModels {
     pub fn coarse_family(fam: &str) -> &'static str {
         match fam {
             "battle_root" | "battle_moves" => "battle",
-            "dialog" | "modal_confirm" => "dialog",
-            "shop_modal" => "shop_modal",
+            "dialog" | "modal_confirm" | "start_menu" | "bag_menu" | "pc_menu" | "party_menu" | "shop_modal" => "dialog",
             "trap" => "trap",
             _ => "field_overworld",
         }
@@ -321,9 +396,25 @@ impl PilotModels {
             let half = luma.len() / 2;
             luma[..half.max(1)].iter().map(|&v| v as f32 / 255.0).sum::<f32>() / half.max(1) as f32
         };
+        let (wu, hu) = (w as usize, h as usize);
+        let center_luma = if luma.len() == wu * hu && wu >= 8 && hu >= 8 {
+            let (cy0, cy1) = ((3 * hu) / 8, (5 * hu) / 8);
+            let (cx0, cx1) = ((3 * wu) / 8, (5 * wu) / 8);
+            let mut c_sum = 0.0f32;
+            let mut c_cnt = 0usize;
+            for y in cy0..cy1 {
+                let row = &luma[y * wu..(y + 1) * wu];
+                for x in cx0..cx1 {
+                    c_sum += row[x] as f32 / 255.0;
+                    c_cnt += 1;
+                }
+            }
+            if c_cnt > 0 { c_sum / c_cnt as f32 } else { mean_luma }
+        } else {
+            mean_luma
+        };
         let sig = surface_signature(&luma, w, h, ScreenKind::FieldOverworld);
         let (mut bl_sum, mut bl_cnt, mut br_sum, mut br_cnt) = (0.0f32, 0usize, 0.0f32, 0usize);
-        let (wu, hu) = (w as usize, h as usize);
         if luma.len() == wu * hu && wu >= 20 && hu >= 20 {
             let (y0, y1) = ((3 * hu) / 4, (19 * hu) / 20);
             let (xl0, xl1) = (wu / 20, (9 * wu) / 20);
@@ -427,7 +518,10 @@ impl PilotModels {
             .fold(0.0f32, f32::max);
         let coarse_margin = win_score - best_other_coarse_score;
         let mut screen_family = win_fam;
-        if screen_family == "shop_modal" && bottom_white_frac < 0.35 {
+        if screen_family == "shop_modal"
+            && bottom_white_frac < 0.35
+            && !(win_score >= 0.85 && coarse_margin >= 0.15)
+        {
             screen_family = "field_overworld";
         }
         if screen_family == "battle_moves" && bottom_white_frac < 0.35 {
@@ -579,6 +673,7 @@ impl PilotModels {
             is_trap,
             surface_sig: sig,
             mean_luma,
+            center_luma,
             bottom_left_luma,
             bottom_right_luma,
             bottom_white_frac,
@@ -655,95 +750,13 @@ impl PilotModels {
     }
 }
 
-// ------------------------------------------------------------------ Gen3 Tactical Battle Engine (via pp-nms)
-fn parse_ptype(s: &str) -> PType {
-    match s.trim().to_ascii_uppercase().as_str() {
-        "NORMAL" => PType::Normal,
-        "FIGHTING" => PType::Fighting,
-        "FLYING" => PType::Flying,
-        "POISON" => PType::Poison,
-        "GROUND" => PType::Ground,
-        "ROCK" => PType::Rock,
-        "BUG" => PType::Bug,
-        "GHOST" => PType::Ghost,
-        "STEEL" => PType::Steel,
-        "FIRE" => PType::Fire,
-        "WATER" => PType::Water,
-        "GRASS" => PType::Grass,
-        "ELECTRIC" => PType::Electric,
-        "PSYCHIC" => PType::Psychic,
-        "ICE" => PType::Ice,
-        "DRAGON" => PType::Dragon,
-        "DARK" => PType::Dark,
-        _ => PType::Normal,
-    }
+// ------------------------------------------------------------------ CaptureGuard Helper
+pub fn capture_guard_blocks(mean_luma: f32, center_luma: f32) -> bool {
+    mean_luma < 0.03 && center_luma < 0.03
 }
 
-fn species_types_opt(sp: &str) -> Option<(PType, Option<PType>)> {
-    match sp.trim().to_ascii_uppercase().as_str() {
-        "TREECKO" | "GROVYLE" | "SCEPTILE" | "SPECIES_277" | "SPECIES_278" | "SPECIES_279" => Some((PType::Grass, None)),
-        "TORCHIC" | "SPECIES_280" => Some((PType::Fire, None)),
-        "COMBUSKEN" | "BLAZIKEN" | "SPECIES_281" | "SPECIES_282" => Some((PType::Fire, Some(PType::Fighting))),
-        "MUDKIP" | "SPECIES_283" => Some((PType::Water, None)),
-        "MARSHTOMP" | "SWAMPERT" | "SPECIES_284" | "SPECIES_285" => Some((PType::Water, Some(PType::Ground))),
-        "POOCHYENA" | "MIGHTYENA" => Some((PType::Dark, None)),
-        "ZIGZAGOON" | "LINOONE" | "SLAKOTH" | "VIGOROTH" | "WHISMUR" | "SKITTY" => Some((PType::Normal, None)),
-        "TAILLOW" | "SWELLOW" => Some((PType::Normal, Some(PType::Flying))),
-        "WINGULL" | "PELIPPER" => Some((PType::Water, Some(PType::Flying))),
-        "GEODUDE" | "GRAVELER" | "SPECIES_74" | "SPECIES_75" => Some((PType::Rock, Some(PType::Ground))),
-        "NOSEPASS" | "SPECIES_320" => Some((PType::Rock, None)),
-        "ARON" | "LAIRON" | "SPECIES_382" | "SPECIES_383" => Some((PType::Steel, Some(PType::Rock))),
-        "ABRA" | "KADABRA" | "SPECIES_63" | "SPECIES_64" => Some((PType::Psychic, None)),
-        "MACHOP" | "MACHOKE" | "SPECIES_66" | "SPECIES_67" => Some((PType::Fighting, None)),
-        "MAGNEMITE" | "MAGNETON" | "SPECIES_81" | "SPECIES_82" => Some((PType::Electric, Some(PType::Steel))),
-        "VOLTORB" | "ELECTRODE" | "SPECIES_100" | "SPECIES_101" => Some((PType::Electric, None)),
-        "ZUBAT" | "GOLBAT" | "SPECIES_41" | "SPECIES_42" => Some((PType::Poison, Some(PType::Flying))),
-        "ODDISH" | "GLOOM" | "SPECIES_43" | "SPECIES_44" => Some((PType::Grass, Some(PType::Poison))),
-        "MARILL" | "AZUMARILL" | "SPECIES_183" | "SPECIES_184" | "MAGIKARP" | "SPECIES_129" => Some((PType::Water, None)),
-        "TENTACOOL" | "SPECIES_72" => Some((PType::Water, Some(PType::Poison))),
-        "WURMPLE" | "SILCOON" | "CASCOON" => Some((PType::Bug, None)),
-        "BEAUTIFLY" => Some((PType::Bug, Some(PType::Flying))),
-        "DUSTOX" => Some((PType::Bug, Some(PType::Poison))),
-        "LOTAD" | "LOMBRE" => Some((PType::Water, Some(PType::Grass))),
-        "SEEDOT" | "SHROOMISH" => Some((PType::Grass, None)),
-        "NUZLEAF" => Some((PType::Grass, Some(PType::Dark))),
-        "RALTS" | "KIRLIA" => Some((PType::Psychic, None)),
-        "SURSKIT" => Some((PType::Bug, Some(PType::Water))),
-        "NINCADA" => Some((PType::Bug, Some(PType::Ground))),
-        "MAKUHITA" => Some((PType::Fighting, None)),
-        "ELECTRIKE" => Some((PType::Electric, None)),
-        "NUMEL" => Some((PType::Fire, Some(PType::Ground))),
-        "TORKOAL" => Some((PType::Fire, None)),
-        _ => None,
-    }
-}
-
-fn move_stats(mv: &str) -> (PType, f32) {
-    match mv.trim().to_ascii_uppercase().as_str() {
-        "POUND" | "SCRATCH" | "QUICK ATTACK" | "QUICK_ATTACK" => (PType::Normal, 40.0),
-        "TACKLE" => (PType::Normal, 35.0),
-        "ABSORB" => (PType::Grass, 20.0),
-        "MEGA DRAIN" | "MEGA_DRAIN" => (PType::Grass, 40.0),
-        "LEAF BLADE" | "LEAF_BLADE" => (PType::Grass, 70.0),
-        "BULLET SEED" | "BULLET_SEED" => (PType::Grass, 30.0),
-        "EMBER" => (PType::Fire, 40.0),
-        "WATER GUN" | "WATER_GUN" => (PType::Water, 40.0),
-        "WATER PULSE" | "WATER_PULSE" => (PType::Water, 60.0),
-        "MUD-SLAP" => (PType::Ground, 20.0),
-        "MUD SHOT" | "MUD_SHOT" => (PType::Ground, 55.0),
-        "DOUBLE KICK" | "DOUBLE_KICK" => (PType::Fighting, 60.0),
-        "ROCK TOMB" | "ROCK_TOMB" => (PType::Rock, 50.0),
-        "SHOCK WAVE" | "SHOCK_WAVE" => (PType::Electric, 60.0),
-        "AERIAL ACE" | "AERIAL_ACE" => (PType::Flying, 60.0),
-        "PECK" => (PType::Flying, 35.0),
-        "BITE" => (PType::Dark, 60.0),
-        "PURSUIT" => (PType::Dark, 40.0),
-        "LEER" | "GROWL" | "TAIL WHIP" | "TAIL_WHIP" | "HARDEN" | "DEFENSE CURL" => (PType::Normal, 0.0),
-        _ => (PType::Normal, 30.0),
-    }
-}
-
-fn best_move_slot(state: &Value, battle_turn: u32) -> usize {
+// ------------------------------------------------------------------ Gen3 Tactical Battle Engine (via pp-nms + Gen3DexDb)
+fn best_move_slot(state: &Value, dex: &Gen3DexDb, battle_turn: u32, is_arena_or_must_fight: bool) -> usize {
     let party = state["player"]["party"]
         .as_array()
         .or_else(|| state["game"]["party"].as_array());
@@ -767,7 +780,7 @@ fn best_move_slot(state: &Value, battle_turn: u32) -> usize {
         .as_str()
         .or_else(|| lead["species"].as_str())
         .unwrap_or("");
-    let (mt1, mt2) = species_types_opt(sp).unwrap_or((PType::Normal, None));
+    let (mt1, mt2) = dex.species_types(sp).unwrap_or((PType::Normal, None));
     let hp = lead["current_hp"].as_f64().unwrap_or(1.0);
     let max_hp = lead["max_hp"].as_f64().unwrap_or(1.0).max(1.0);
 
@@ -778,24 +791,26 @@ fn best_move_slot(state: &Value, battle_turn: u32) -> usize {
         .unwrap_or("");
     let foe_types_arr = state["game"]["battle_info"]["opponent_pokemon"]["types"].as_array();
     let foe_parsed: Option<(PType, Option<PType>)> = if let Some(arr) = foe_types_arr.filter(|a| !a.is_empty()) {
-        let t1 = parse_ptype(arr[0].as_str().unwrap_or(""));
-        let t2 = arr.get(1).and_then(|v| v.as_str()).map(parse_ptype);
+        let t1 = dex_parse_ptype(arr[0].as_str().unwrap_or(""));
+        let t2 = arr.get(1).and_then(|v| v.as_str()).map(dex_parse_ptype);
         Some((t1, t2))
-    } else if let Some(ft) = species_types_opt(foe_sp) {
+    } else if let Some(ft) = dex.species_types(foe_sp) {
         Some(ft)
     } else if let Some(ot) = state["game"]["battle_info"]["opponent_type"].as_str() {
-        Some((parse_ptype(ot), None))
+        Some((dex_parse_ptype(ot), None))
     } else {
         None
     };
     let foe_known = foe_parsed.is_some();
     let (foe1, foe2) = foe_parsed.unwrap_or((PType::Normal, None));
 
-    let in_gym = state["player"]["location"]
-        .as_str()
-        .unwrap_or("")
-        .to_ascii_uppercase()
-        .contains("GYM");
+    let is_trainer_b = is_arena_or_must_fight
+        || state["game"]["battle_info"]["is_trainer_battle"]
+            .as_bool()
+            .unwrap_or(false)
+        || !state["game"]["battle_info"]["can_escape"]
+            .as_bool()
+            .unwrap_or(true);
     let mut raw_scores = vec![vec![-1.0f32; 4]; 2]; // Format Gate: PP=0 stays -1.0 (ABSENT)
     if let Some(mvs) = moves {
         for (i, mv_v) in mvs.iter().take(4).enumerate() {
@@ -807,18 +822,21 @@ fn best_move_slot(state: &Value, battle_turn: u32) -> usize {
             if pp <= 0 {
                 continue;
             }
-            let (t, pw) = move_stats(mv);
+            let (t, pw, is_drain) = dex.move_info(mv);
             let stab = if t == mt1 || Some(t) == mt2 { 1.5 } else { 1.0 };
             let eff = effectiveness(Ruleset::Gen3, t, foe1)
                 * foe2.map_or(1.0, |f| effectiveness(Ruleset::Gen3, t, f));
             let mut sc = (pw * stab * eff) / 100.0;
             if foe_known {
-                if matches!(mv.to_ascii_uppercase().as_str(), "ABSORB" | "MEGA DRAIN" | "MEGA_DRAIN") && eff >= 1.0 && hp < max_hp * 0.70 {
+                if is_drain && eff >= 1.0 && hp < max_hp * 0.70 {
                     sc *= 1.6;
                 }
-            } else if (in_gym || (battle_turn >= 5 && battle_turn % 2 == 1)) && pw > 0.0 && t != PType::Normal && (t == mt1 || Some(t) == mt2) {
-                // Adaptive tactical escalation in gyms (immediate STAB) or rare resisted matchups outside gyms
-                sc *= 1.8;
+            } else if (is_trainer_b || (battle_turn >= 5 && battle_turn % 2 == 1)) && pw > 0.0 && t != PType::Normal && (t == mt1 || Some(t) == mt2) {
+                // Adaptive tactical escalation in gyms/trainer battles (STAB elemental advantage)
+                sc *= 2.2;
+                if is_drain && hp < max_hp * 0.85 {
+                    sc *= 1.3;
+                }
             }
             raw_scores[0][i] = sc.max(0.01);
             raw_scores[1][i] = if pw == 0.0 { 0.05 } else { 0.01 };
@@ -924,10 +942,23 @@ pub struct RustPilot<'a> {
     dump_counts: HashMap<String, usize>,
     dump_total: usize,
     same_map_iters: u32,
+    subgrid_origin: HashMap<String, (i32, i32)>,
+    last_party_lv: u32,
+    evo_protect_until: u64,
+    pub macro_planner: MacroPlanner,
+    pub cognitive: CognitiveManager,
 }
 
 impl<'a> RustPilot<'a> {
     pub fn new(client: &'a ContinualHarnessClient, models: &'a PilotModels) -> Self {
+        Self::new_with_cognitive(client, models, None)
+    }
+
+    pub fn new_with_cognitive(
+        client: &'a ContinualHarnessClient,
+        models: &'a PilotModels,
+        cognitive_url: Option<String>,
+    ) -> Self {
         Self {
             client,
             models,
@@ -1000,6 +1031,11 @@ impl<'a> RustPilot<'a> {
             dump_counts: HashMap::new(),
             dump_total: 0,
             same_map_iters: 0,
+            subgrid_origin: HashMap::new(),
+            last_party_lv: 0,
+            evo_protect_until: 0,
+            macro_planner: MacroPlanner::new(),
+            cognitive: CognitiveManager::new(cognitive_url),
         }
     }
 
@@ -1026,6 +1062,9 @@ impl<'a> RustPilot<'a> {
     }
 
     fn advance_battle_nonmenu(&mut self) -> Result<()> {
+        if self.steps < self.evo_protect_until {
+            return self.send_and_wait(&[Button::A; 4], Some(4), Some(4), "model_battle_evo_a");
+        }
         if self.battle_nonmenu_streak >= 6 && self.battle_nonmenu_streak % 3 == 0 {
             self.send_and_wait(&[Button::B], Some(4), Some(20), "model_battle_unstick_b")?;
             self.send_and_wait(&[Button::A], Some(4), Some(14), "model_battle_unstick_a")
@@ -1060,14 +1099,16 @@ impl<'a> RustPilot<'a> {
         Ok(out)
     }
 
-    fn party_atk_pp_and_drain(state: &Value) -> (u32, bool, bool) {
+    fn party_atk_pp_and_drain(state: &Value, dex: &Gen3DexDb) -> (u32, bool, bool) {
         let party = state["player"]["party"]
             .as_array()
             .or_else(|| state["game"]["party"].as_array());
         let Some(lead) = party.and_then(|p| p.first()) else {
             return (20, false, false);
         };
-        let (mt1, mt2) = species_types_opt(lead["species_name"].as_str().unwrap_or("")).unwrap_or((PType::Normal, None));
+        let (mt1, mt2) = dex
+            .species_types(lead["species_name"].as_str().unwrap_or(""))
+            .unwrap_or((PType::Normal, None));
         let moves = lead["moves"].as_array();
         let pps = lead["move_pp"].as_array();
         let mut total_pp = 0u32;
@@ -1080,10 +1121,10 @@ impl<'a> RustPilot<'a> {
                 if mv.is_empty() || mv.eq_ignore_ascii_case("NONE") {
                     continue;
                 }
-                if matches!(mv.to_ascii_uppercase().as_str(), "ABSORB" | "MEGA DRAIN" | "MEGA_DRAIN") {
+                let (t, pw, is_drain) = dex.move_info(mv);
+                if is_drain {
                     has_drain = true;
                 }
-                let (t, pw) = move_stats(mv);
                 if pw > 0.0 {
                     let pp = pps.and_then(|a| a.get(i)).and_then(|v| v.as_u64()).unwrap_or(0) as u32;
                     total_pp += pp;
@@ -1116,7 +1157,7 @@ impl<'a> RustPilot<'a> {
     }
 
     /// Returns `(total_potions, first_potion_slot, bag_items_slots, has_sellable_loot)`.
-    fn inventory_summary(state: &Value) -> (u32, Option<usize>, usize, bool) {
+    fn inventory_summary(state: &Value, dex: &Gen3DexDb) -> (u32, Option<usize>, usize, bool) {
         let items = state["player"]["inventory"]["items"]
             .as_array()
             .or_else(|| state["game"]["items"].as_array());
@@ -1127,23 +1168,94 @@ impl<'a> RustPilot<'a> {
         let mut first_slot = None;
         let mut has_loot = false;
         for (idx, it) in items.iter().enumerate() {
-            let nm = it["name"].as_str().or_else(|| it["item"].as_str()).unwrap_or("").to_ascii_uppercase();
+            let nm = it["name"].as_str().or_else(|| it["item"].as_str()).unwrap_or("");
             let qty = it["quantity"].as_u64().or_else(|| it["count"].as_u64()).unwrap_or(1) as u32;
-            if matches!(nm.as_str(), "POTION" | "SUPER POTION" | "HYPER POTION" | "FRESH WATER" | "SODA POP") {
-                total_potions += qty;
-                if first_slot.is_none() {
-                    first_slot = Some(idx);
+            match dex.item_kind(nm) {
+                ItemKind::HealHp => {
+                    total_potions += qty;
+                    if first_slot.is_none() {
+                        first_slot = Some(idx);
+                    }
                 }
-            } else if matches!(nm.as_str(), "NUGGET" | "PEARL" | "BIG PEARL" | "STARDUST" | "STAR PIECE") {
-                has_loot = true;
+                ItemKind::SellLoot => has_loot = true,
+                _ => {}
             }
         }
         (total_potions, first_slot, items.len(), has_loot)
     }
 
-    fn v2_band_tokens(
+    fn extract_capabilities(state: &Value, dex: &Gen3DexDb) -> PlayerCapabilities {
+        let (party_size, party_lv, _, _) = Self::party_stats(state);
+        let badges = Self::badges_from_state(state);
+        let mut caps = PlayerCapabilities {
+            party_size,
+            party_lv,
+            badges,
+            ..Default::default()
+        };
+        if let Some(party) = state["player"]["party"]
+            .as_array()
+            .or_else(|| state["game"]["party"].as_array())
+        {
+            for mon in party {
+                if let Some(mvs) = mon["moves"].as_array() {
+                    for mv in mvs {
+                        let k = mv.as_str().unwrap_or("").trim().to_ascii_uppercase().replace('_', " ");
+                        match k.as_str() {
+                            "CUT" if badges >= 1 => caps.can_cut = true,
+                            "FLASH" if badges >= 2 => caps.can_flash = true,
+                            "ROCK SMASH" if badges >= 3 => caps.can_rock_smash = true,
+                            "STRENGTH" if badges >= 4 => caps.can_strength = true,
+                            "SURF" if badges >= 5 => caps.can_surf = true,
+                            "FLY" if badges >= 6 => caps.can_fly = true,
+                            "DIVE" if badges >= 7 => caps.can_dive = true,
+                            "WATERFALL" if badges >= 8 => caps.can_waterfall = true,
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+        for pocket_arr in [
+            state["player"]["inventory"]["items"].as_array(),
+            state["player"]["inventory"]["key_items"].as_array(),
+            state["player"]["inventory"]["tms_hms"].as_array(),
+            state["game"]["items"].as_array(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            for it in pocket_arr {
+                let nm = it["name"].as_str().or_else(|| it["item"].as_str()).unwrap_or("");
+                match dex.item_kind(nm) {
+                    ItemKind::KeyItem => {
+                        caps.key_item_count += 1;
+                        let up = nm.to_ascii_uppercase();
+                        if up.contains("SCOPE") {
+                            caps.has_devon_scope = true;
+                        }
+                        if up.contains("BIKE") {
+                            caps.has_bike = true;
+                        }
+                    }
+                    ItemKind::Hm => caps.hm_count += 1,
+                    _ => {}
+                }
+            }
+        }
+        caps
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn v5_obs_prompt(
+        eff_scr: &str,
+        in_battle: bool,
+        has_dl: bool,
+        is_trainer: bool,
+        can_escape: bool,
+        party_size: usize,
         hp_pct: u32,
-        margin: f32,
+        hp_margin: f32,
         atk_pp: u32,
         low_stab_pp: bool,
         potions: u32,
@@ -1152,39 +1264,32 @@ impl<'a> RustPilot<'a> {
         mart_d: usize,
         party_lv: u32,
         foe_lv: u32,
-        bag_slots: usize,
-        has_loot: bool,
         whiteout: u8,
-        map_key: &str,
-        _badges: u32,
+        lvup: u8,
+        has_map: &str,
+        obs_kind: &str,
+        hm_ready: u8,
+        obj_kind: &str,
+        near_interactable: u8,
+        badges: u32,
+        room_pend: &str,
+        is_loop: u8,
+        arena_wo: u32,
     ) -> String {
         let hp_b = if hp_pct <= 25 { "crit" } else if hp_pct <= 48 { "low" } else if hp_pct <= 79 { "mid" } else { "high" };
-        let m_b = if margin < 1.10 { "danger" } else if margin < 1.55 { "tight" } else { "safe" };
+        let mg_b = if hp_margin < 1.10 { "danger" } else if hp_margin < 1.55 { "tight" } else { "safe" };
         let pp_b = if atk_pp <= 3 || low_stab_pp { "empty" } else if atk_pp <= 8 { "low" } else { "ok" };
         let pot_b = if potions == 0 { "none" } else if potions <= 2 { "few" } else { "stocked" };
-        let mon_b = if money < 300 { "poor" } else if money < 600 { "can_buy" } else { "rich" };
-        let heal_b = if heal_d == 0 { "here" } else if heal_d <= 16 { "near" } else if heal_d <= 35 { "mid" } else { "far" };
-        let mart_b = if mart_d == 0 { "here" } else if mart_d <= 18 { "near" } else { "far" };
+        let mon_b = if money < 300 { "poor" } else if money < 600 { "buy" } else { "rich" };
+        let hd_b = if heal_d == 0 { "here" } else if heal_d <= 16 { "near" } else if heal_d <= 35 { "mid" } else { "far" };
+        let md_b = if mart_d == 0 { "here" } else if mart_d <= 18 { "near" } else { "far" };
         let lv_b = if party_lv < foe_lv + 1 { "under" } else if party_lv == foe_lv + 1 { "even" } else { "over" };
-        let bag_b = if bag_slots >= 26 { "near_full" } else { "ok" };
-        let obj_k = if map_key.contains("POKEMONCENTER") {
-            "center"
-        } else if map_key.contains("MART") {
-            "mart"
-        } else if map_key.contains("GYM") {
-            "gym"
-        } else if map_key.contains("WOODS") || map_key.contains("CAVE") || map_key.contains("TUNNEL") {
-            "woods"
-        } else if map_key.contains("ROUTE") {
-            "route"
-        } else if map_key.is_empty() {
-            "intro"
-        } else {
-            "town"
-        };
         format!(
-            "hp={hp_b} mg={m_b} pp={pp_b} pot={pot_b} mon={mon_b} hd={heal_b} md={mart_b} lv={lv_b} wo={whiteout} bag={bag_b} loot={} obj={obj_k}",
-            has_loot as u8
+            "<obs> [GEN3] scr={eff_scr} bat={} dl={} tr={} esc={} ps={party_size} hp={hp_b} mg={mg_b} pp={pp_b} pot={pot_b} mon={mon_b} hd={hd_b} md={md_b} lv={lv_b} wo={whiteout} lvup={lvup} map={has_map} obs={obs_kind} hm={hm_ready} obj={obj_kind} ni={near_interactable} bdg={badges} room_pend={room_pend} loop={is_loop} arena_wo={arena_wo} </obs>",
+            in_battle as u8,
+            has_dl as u8,
+            is_trainer as u8,
+            can_escape as u8,
         )
     }
 
@@ -1274,50 +1379,68 @@ impl<'a> RustPilot<'a> {
         self.gpu_infer_ms_total += t0.elapsed().as_secs_f64() * 1000.0;
         self.vision_steps += 1;
 
-        // CaptureGuard (BLACK_LUMA_MAX = 0.04): pause briefly during black fade transitions
-        if vis.mean_luma < 0.04 {
+        // CaptureGuard: pause briefly during black fades, but allow dark cave/gym center spotlight (e.g. Dewford Gym mean_luma=0.017)
+        if capture_guard_blocks(vis.mean_luma, vis.center_luma) {
             std::thread::sleep(std::time::Duration::from_millis(15));
             self.total_gba_frames += 3;
             return Ok(());
         }
         if let Some(done_st) = Self::completed_from_state(&st) {
             self.last_completed = done_st;
-            let mut seeded = self.last_completed.clone();
-            if let Some(max_i) = CANONICAL_GYM1_MILESTONES
-                .iter()
-                .enumerate()
-                .filter(|(_, m)| self.last_completed.contains(**m))
-                .map(|(i, _)| i)
-                .max()
-            {
-                for m in &CANONICAL_GYM1_MILESTONES[..=max_i] {
-                    seeded.insert((*m).to_string());
-                }
-            }
-            self.graph.seed_completed_milestones(&seeded);
         }
+        self.graph.tick_temp_obstacles();
         let in_battle = st["game"]["is_in_battle"].as_bool().unwrap_or(false);
         let has_dl = st["game"]["dialogue_detected"]["has_dialogue"].as_bool().unwrap_or(false)
             || !st["game"]["dialog_text"].as_str().unwrap_or("").trim().is_empty();
         let is_trainer = st["game"]["battle_info"]["is_trainer_battle"].as_bool().unwrap_or(false);
+        let can_escape = st["game"]["battle_info"]["can_escape"].as_bool().unwrap_or(true);
         let battle_type_flags = st["game"]["battle_info"]["battle_type_flags"].as_u64().unwrap_or(0);
-        let must_fight = is_trainer || ((battle_type_flags & 0x2000) != 0);
-        let (party_size, party_lv, hp_ratio, sp) = Self::party_stats(&st);
-        let (atk_pp, has_drain_move, low_stab_pp) = Self::party_atk_pp_and_drain(&st);
-        let (potions, first_potion_slot, bag_slots, has_loot) = Self::inventory_summary(&st);
+        let must_fight = is_trainer || ((battle_type_flags & 0x2000) != 0) || !can_escape;
+        let (party_size, party_lv, hp_ratio, _sp) = Self::party_stats(&st);
+        if party_lv > self.last_party_lv && self.last_party_lv > 0 {
+            self.evo_protect_until = self.steps + 180;
+            self.graph.on_party_level_up(party_lv);
+            let pending_arenas: Vec<String> = self
+                .graph
+                .pending_object_maps
+                .iter()
+                .filter(|k| self.graph.arena_maps.contains(*k))
+                .cloned()
+                .collect();
+            for g in pending_arenas {
+                self.graph.visit_counts.remove(&g);
+                self.graph.epoch_visited.remove(&g);
+                self.graph.used_warp_entries.retain(|(_, dst), _| dst != &g);
+                self.graph.goal_attempt_steps.retain(|k, _| !k.contains(&g));
+            }
+        }
+        if party_lv > 0 {
+            self.last_party_lv = party_lv;
+        }
+        let lvup_active = !in_battle && self.steps < self.evo_protect_until;
+        let (atk_pp, has_drain_move, low_stab_pp) = Self::party_atk_pp_and_drain(&st, &self.models.dex);
+        let (potions, first_potion_slot, _bag_slots, _has_loot) = Self::inventory_summary(&st, &self.models.dex);
+        let caps = Self::extract_capabilities(&st, &self.models.dex);
+        let cap_changed = self.macro_planner.on_capability_change(&mut self.graph, &caps);
         let money = Self::money_from_state(&st);
         let badges = Self::badges_from_state(&st);
+        if badges > self.gym_badges_at_entry && self.graph.arena_maps.contains(&self.graph.current_map) {
+            self.graph.completed_map_keys.insert(self.graph.current_map.clone());
+            self.graph.arena_whiteouts.remove(&self.graph.current_map);
+            self.graph.arena_retreat_maps.remove(&self.graph.current_map);
+        }
         let active_pp_sum: u32 = st["game"]["battle_info"]["player_pokemon"]["move_pp"]
             .as_array()
             .map(|a| a.iter().filter_map(|v| v.as_u64()).map(|x| x as u32).sum())
             .unwrap_or(atk_pp);
+        let grind_mode = self.graph.any_arena_needs_grind(party_lv);
         let foe_lv_cur = st["game"]["battle_info"]["opponent_pokemon"]["level"].as_u64().unwrap_or(0) as u32;
-        let max_run_tries: u32 = if party_lv < 6 || (foe_lv_cur > 0 && party_lv < foe_lv_cur + 2) {
+        let max_run_tries: u32 = if grind_mode || party_lv < 6 || (foe_lv_cur > 0 && party_lv < foe_lv_cur + 2) {
             0
         } else {
             2
         };
-        let allow_grass = party_size == 0 || party_lv < 6;
+        let allow_grass = party_size == 0 || party_lv < 6 || grind_mode;
         let active_fainted = in_battle
             && (st["game"]["battle_info"]["player_pokemon"]["is_fainted"]
                 .as_bool()
@@ -1338,6 +1461,7 @@ impl<'a> RustPilot<'a> {
         if !is_forced_party_switch {
             self.switch_phase = 0;
         }
+        let in_arena_fight = must_fight || self.graph.arena_maps.contains(&self.graph.current_map);
         let is_battle_action_menu = in_battle
             && !is_forced_party_switch
             && vis.bottom_left_luma < 0.62
@@ -1355,6 +1479,8 @@ impl<'a> RustPilot<'a> {
         // Honest independent Vision Confusion Telemetry (truth NEVER reads vis.screen_family)
         let gs = st["game"]["game_state"].as_str().unwrap_or("");
         let loc_raw = st["player"]["location"].as_str().unwrap_or("").trim();
+        let has_vm = st["map"]["visual_map"].as_str().is_some_and(|s| s.contains('P'));
+        let player_name_empty = st["player"]["name"].as_str().unwrap_or("").trim().is_empty();
         let truth_family = if in_battle {
             "battle"
         } else if has_dl
@@ -1363,6 +1489,8 @@ impl<'a> RustPilot<'a> {
             || gs == "title"
             || gs == "menu"
             || loc_raw.is_empty()
+            || player_name_empty
+            || (party_size == 0 && !has_vm && gs != "overworld")
         {
             "dialog"
         } else {
@@ -1370,7 +1498,8 @@ impl<'a> RustPilot<'a> {
         };
         let pred_coarse = match vis.screen_family {
             "battle_root" | "battle_moves" => "battle",
-            "dialog" | "modal_confirm" => "dialog",
+            "party_menu" if in_battle => "battle",
+            "dialog" | "modal_confirm" | "start_menu" | "shop_modal" | "bag_menu" | "pc_menu" | "party_menu" => "dialog",
             "field_overworld" => "field_overworld",
             other => other,
         };
@@ -1451,7 +1580,7 @@ impl<'a> RustPilot<'a> {
                     || (!self.pre_battle_map.is_empty() && !cur_loc.is_empty() && cur_loc != self.pre_battle_map)
                     || (self.pre_battle_hp < 0.95 && hp_ratio >= 0.99);
                 if whited_out {
-                    if !self.pre_battle_map.is_empty() && !self.pre_battle_map.contains("POKEMONCENTER") {
+                    if !self.pre_battle_map.is_empty() && !self.graph.heal_hubs.contains(&self.pre_battle_map) {
                         self.whiteout_target_map = Some(self.pre_battle_map.clone());
                     }
                     self.graph.interacted_keys.clear();
@@ -1467,10 +1596,16 @@ impl<'a> RustPilot<'a> {
                     self.graph.wall_swept_maps.clear();
                     self.visit_objects.0.clear();
                     self.visit_objects.1.clear();
-                    if self.pre_battle_map.contains("GYM") {
-                        self.graph.visit_counts.remove(&self.pre_battle_map);
-                        self.graph.epoch_visited.remove(&self.pre_battle_map);
-                        self.graph.used_warp_entries.retain(|(_, dst), _| dst != &self.pre_battle_map);
+                    if self.graph.arena_maps.contains(&self.pre_battle_map) {
+                        self.graph.arena_retreat_maps.insert(self.pre_battle_map.clone());
+                        let wo_cnt = self.graph.record_arena_whiteout(&self.pre_battle_map, party_lv);
+                        if wo_cnt >= 2 {
+                            self.whiteout_target_map = None;
+                        } else {
+                            self.graph.visit_counts.remove(&self.pre_battle_map);
+                            self.graph.epoch_visited.remove(&self.pre_battle_map);
+                            self.graph.used_warp_entries.retain(|(_, dst), _| dst != &self.pre_battle_map);
+                        }
                     }
                 }
                 if !self.pre_battle_map.is_empty() {
@@ -1565,6 +1700,19 @@ impl<'a> RustPilot<'a> {
         }
         if self.prev_was_ui && !is_real_ui && !in_battle {
             let cur_loc = LiveMapData::canonical_key(st["player"]["location"].as_str().unwrap_or(""));
+            let cur_rebased_xy = match (
+                st["player"]["position"]["x"].as_i64(),
+                st["player"]["position"]["y"].as_i64(),
+            ) {
+                (Some(px), Some(py)) => {
+                    let (ox, oy) = self.subgrid_origin.get(&cur_loc).copied().unwrap_or((0, 0));
+                    Some((px as i32 - ox, py as i32 - oy))
+                }
+                _ => None,
+            };
+            let escorted_back = cur_rebased_xy
+                .zip(self.last_xy)
+                .is_some_and(|((cx, cy), (lx, ly))| (cx - lx).abs() + (cy - ly).abs() >= 3);
             let is_small_room = self
                 .cached_map
                 .as_ref()
@@ -1572,7 +1720,7 @@ impl<'a> RustPilot<'a> {
             let edge_cand = self
                 .near_edge
                 .take()
-                .or_else(|| (is_small_room && self.ui_streak >= 2).then(|| self.last_edge_goal.clone()).flatten());
+                .or_else(|| ((is_small_room || escorted_back) && self.ui_streak >= 2).then(|| self.last_edge_goal.clone()).flatten());
             if self.ui_streak >= 2 {
                 self.stuck = 0;
                 if !cur_loc.is_empty() {
@@ -1588,11 +1736,8 @@ impl<'a> RustPilot<'a> {
                     if !cur_loc.is_empty() && cur_loc == em {
                         if self.edge_moved_since_ui {
                             self.edge_moved_since_ui = false;
-                            if let (Some(px), Some(py)) = (
-                                st["player"]["position"]["x"].as_i64(),
-                                st["player"]["position"]["y"].as_i64(),
-                            ) {
-                                self.last_xy = Some((px as i32, py as i32));
+                            if let Some(xy) = cur_rebased_xy {
+                                self.last_xy = Some(xy);
                             }
                             let cnt = self.edge_ui_interrupts.entry(eid.clone()).or_insert(0);
                             *cnt += 1;
@@ -1635,13 +1780,11 @@ impl<'a> RustPilot<'a> {
         let mut near_interactable = 0u8;
         let mut front_blocked = 0u8;
         let mut need_heal_flag = false;
-        let mut exp_wild_drain_pct = 5u32;
-        let mut exp_npc_drain_pct = 20u32;
+        let mut heal_urgency_cur = 0.0f32;
         let mut hp_margin = 2.0f32;
         let mut heal_dist = 20usize;
         let mut mart_dist = 99usize;
-        let mut goal_dist = 10usize;
-        if !in_battle && !has_dl && !is_white_dialog_box && LiveMapData::canonical_key(loc_raw) != "TITLESEQUENCE" {
+        if !in_battle && !has_dl && !is_white_dialog_box && !loc_raw.is_empty() {
             let cur_loc_key = LiveMapData::canonical_key(loc_raw);
             let px_opt = st["player"]["position"]["x"].as_i64().map(|v| v as i32);
             let py_opt = st["player"]["position"]["y"].as_i64().map(|v| v as i32);
@@ -1655,7 +1798,40 @@ impl<'a> RustPilot<'a> {
                         .into_iter()
                         .any(|(dx, dy)| m.cell(m.player.0 + dx, m.player.1 + dy).is_some_and(LiveMapData::is_walkable_tile))
             };
+            let prev_map_key = self.graph.current_map.clone();
+            let rebase_subgrid = |m: &mut LiveMapData, origins: &mut HashMap<String, (i32, i32)>| {
+                if m.player.0 >= 0 && m.player.0 < m.width && m.player.1 >= 0 && m.player.1 < m.height {
+                    origins.remove(&m.map_key);
+                    return;
+                }
+                if let Some(&(ox, oy)) = origins.get(&m.map_key) {
+                    let (rx, ry) = (m.player.0 - ox, m.player.1 - oy);
+                    if rx >= 0 && rx < m.width && ry >= 0 && ry < m.height {
+                        m.player = (rx, ry);
+                        return;
+                    }
+                }
+                let best_warp = m
+                    .warps
+                    .iter()
+                    .filter(|w| w.x >= 0 && w.x < m.width && w.y >= 0 && w.y < m.height)
+                    .min_by_key(|w| {
+                        let dest_mismatch = if LiveMapData::canonical_key(&w.dest_map) == prev_map_key { 0 } else { 1 };
+                        let dx = (w.x - m.player.0).abs();
+                        (dest_mismatch, dx, -w.y)
+                    });
+                if let Some(w) = best_warp {
+                    let ox = m.player.0 - w.x;
+                    let oy = m.player.1 - w.y;
+                    origins.insert(m.map_key.clone(), (ox, oy));
+                    m.player = (w.x, w.y);
+                }
+            };
             let is_transition = !cur_loc_key.is_empty() && cur_loc_key != self.graph.current_map;
+            let cached_xy = px_opt.zip(py_opt).map(|(px, py)| {
+                let (ox, oy) = self.subgrid_origin.get(&cur_loc_key).copied().unwrap_or((0, 0));
+                (px - ox, py - oy)
+            });
             let parsed_map = if !cur_loc_key.is_empty()
                 && self.gridless_fail_counts.get(&cur_loc_key).copied().unwrap_or(0) >= 3
             {
@@ -1664,36 +1840,52 @@ impl<'a> RustPilot<'a> {
             } else if let Some(cm) = self.cached_map.as_ref().filter(|cm| {
                 !cur_loc_key.is_empty()
                     && cm.map_key == cur_loc_key
-                    && px_opt.is_some()
-                    && py_opt.is_some()
+                    && cached_xy.is_some_and(|(rx, ry)| rx >= 0 && rx < cm.width && ry >= 0 && ry < cm.height)
                     && self.stuck == 0
                     && !self.prev_was_ui
                     && !self.was_in_battle
                     && self.map_cache_age < 25
             }) {
                 let mut m = cm.clone();
-                m.player = (px_opt.unwrap(), py_opt.unwrap());
+                m.player = cached_xy.unwrap();
                 self.map_cache_age += 1;
                 Some(m)
             } else {
                 let mut m_raw = self.client.mcp_get_map_data().ok().and_then(|raw| LiveMapData::from_json(&raw));
+                if let Some(ref mut m) = m_raw {
+                    rebase_subgrid(m, &mut self.subgrid_origin);
+                }
+                let is_stale_warp_pos = |m: &LiveMapData| -> bool {
+                    self.last_xy == Some(m.player)
+                        && !m.warps.iter().any(|w| {
+                            LiveMapData::canonical_key(&w.dest_map) == prev_map_key
+                                && (w.x - m.player.0).abs() + (w.y - m.player.1).abs() <= 3
+                        })
+                };
                 if is_transition && party_size > 0 {
                     if let Some(ref m) = m_raw {
-                        if !is_valid_map_pos(m) {
+                        if !is_valid_map_pos(m) || is_stale_warp_pos(m) {
                             for _ in 0..8 {
                                 std::thread::sleep(std::time::Duration::from_millis(20));
                                 m_raw = self.client.mcp_get_map_data().ok().and_then(|raw| LiveMapData::from_json(&raw));
-                                if m_raw.as_ref().is_some_and(&is_valid_map_pos) {
+                                if let Some(ref mut m2) = m_raw {
+                                    rebase_subgrid(m2, &mut self.subgrid_origin);
+                                }
+                                if m_raw.as_ref().is_some_and(|mm| is_valid_map_pos(mm) && !is_stale_warp_pos(mm)) {
                                     break;
                                 }
                             }
-                            if m_raw.as_ref().is_some_and(|mm| !is_valid_map_pos(mm)) {
-                                // fall through to from_visual_map below
+                            if m_raw.as_ref().is_some_and(&is_stale_warp_pos) {
+                                std::thread::sleep(std::time::Duration::from_millis(20));
+                                return Ok(());
                             }
                         }
                     } else {
                         std::thread::sleep(std::time::Duration::from_millis(20));
                         m_raw = self.client.mcp_get_map_data().ok().and_then(|raw| LiveMapData::from_json(&raw));
+                        if let Some(ref mut m2) = m_raw {
+                            rebase_subgrid(m2, &mut self.subgrid_origin);
+                        }
                     }
                 }
                 match m_raw {
@@ -1767,6 +1959,7 @@ impl<'a> RustPilot<'a> {
                     {
                         let prev_map = self.graph.current_map.clone();
                         let eff_epoch = milestone_epoch.max(self.last_completed.len());
+                        let pre_obs_epoch = self.graph.epoch;
                         self.graph.observe_map(&map, eff_epoch);
                         self.graph.record_visit(&map.map_key, map.player.0, map.player.1);
                         if prev_map != map.map_key {
@@ -1775,10 +1968,21 @@ impl<'a> RustPilot<'a> {
                                 self.steps, prev_map, map.map_key, map.player.0, map.player.1, from_vm as u8
                             );
                             let cur_badges = Self::badges_from_state(&st);
-                            if prev_map.contains("GYM")
+                            let vc_now = self.graph.visit_counts.get(&map.map_key).copied().unwrap_or(0);
+                            let progressed = vc_now <= 1
+                                || self.graph.epoch > pre_obs_epoch
+                                || cur_badges > self.gym_badges_at_entry;
+                            self.graph.sds.observe_outcome(progressed, &prev_map, &map.map_key);
+                            if self.graph.arena_maps.contains(&prev_map) && cur_badges > self.gym_badges_at_entry {
+                                self.graph.completed_map_keys.insert(prev_map.clone());
+                                self.graph.arena_whiteouts.remove(&prev_map);
+                                self.graph.arena_retreat_maps.remove(&prev_map);
+                            }
+                            if self.graph.arena_maps.contains(&prev_map)
                                 && cur_badges <= self.gym_badges_at_entry
                                 && (self.heal_committed || self.graph.pending_object_maps.contains(&prev_map))
                             {
+                                self.graph.arena_retreat_maps.insert(prev_map.clone());
                                 self.graph.visit_counts.remove(&prev_map);
                                 self.graph.epoch_visited.remove(&prev_map);
                                 self.graph.used_warp_entries.retain(|(_, dst), _| dst != &prev_map);
@@ -1790,7 +1994,7 @@ impl<'a> RustPilot<'a> {
                                 self.interact_attempts
                                     .retain(|k, _| !k.starts_with(&obj_prefix) && !k.starts_with(&wander_prefix));
                             }
-                            if map.map_key.contains("GYM") {
+                            if map.is_trainer_arena() {
                                 self.gym_badges_at_entry = cur_badges;
                             }
                             self.room_exit_blocked = false;
@@ -1828,6 +2032,7 @@ impl<'a> RustPilot<'a> {
                         {
                             self.graph.confirmed_heal_hubs.insert(map.map_key.clone());
                             self.graph.non_heal_hubs.remove(&map.map_key);
+                            self.graph.sds.observe_outcome(true, &map.map_key, &map.map_key);
                         }
                         self.last_hp_ratio = hp_ratio;
                         self.last_atk_pp = atk_pp;
@@ -1855,7 +2060,12 @@ impl<'a> RustPilot<'a> {
                                     Button::Right => (1, 0),
                                     _ => (0, 0),
                                 };
-                                self.graph.mark_virtual_obstacle(&map.map_key, map.player.0 + dx, map.player.1 + dy);
+                                let (nx, ny) = (map.player.0 + dx, map.player.1 + dy);
+                                if map.is_inside_wandering_npc_box(nx, ny) {
+                                    self.graph.mark_temp_dynamic_obstacle(&map.map_key, nx, ny, 6);
+                                } else {
+                                    self.graph.mark_virtual_obstacle(&map.map_key, nx, ny);
+                                }
                                 self.graph.mark_blocked_move(
                                     &map.map_key,
                                     map.player.0,
@@ -1900,8 +2110,6 @@ impl<'a> RustPilot<'a> {
                             if has_drain_move { base * 0.78 } else { base }
                         };
                         let exp_total_drain = (exp_grass_drain + exp_npc_drain).clamp(0.12, 0.75);
-                        exp_wild_drain_pct = (exp_grass_drain * 100.0).round() as u32;
-                        exp_npc_drain_pct = (exp_npc_drain * 100.0).round() as u32;
                         hp_margin = (hp_ratio / exp_total_drain).clamp(0.0, 9.9);
                         heal_dist = (self.graph.hops_to_heal_hub(&map.map_key) * 14).min(99);
                         mart_dist = (self.graph.hops_to_mart_hub(&map.map_key) * 14).min(99);
@@ -1914,182 +2122,150 @@ impl<'a> RustPilot<'a> {
                             .clamp(0.38, if party_lv <= 5 { 0.78 } else { 0.65 });
                         let can_heal_somewhere =
                             self.graph.has_valid_heal_hub() || self.graph.has_town_with_unvisited_warps();
-                        if party_size == 0 || (hp_ratio >= 0.95 && atk_pp > 3 && !low_stab_pp) || !can_heal_somewhere {
+                        let in_arena = map.is_trainer_arena();
+                        let ready_unfinished_arena = !grind_mode
+                            && self.graph.arena_retreat_maps.iter().any(|k| {
+                                !self.graph.completed_map_keys.contains(k)
+                                    && !self.graph.arena_needs_grind(k, party_lv)
+                            });
+                        let pp_low_stab_relevant = low_stab_pp && (in_arena || ready_unfinished_arena);
+                        let hp_deficit = ((dynamic_thresh - hp_ratio) / dynamic_thresh.max(0.25)).clamp(0.0, 1.0);
+                        let pp_deficit = if pp_low_stab_relevant || atk_pp <= 3 {
+                            1.0
+                        } else {
+                            ((6.0 - atk_pp as f32) / 6.0).clamp(0.0, 0.35)
+                        };
+                        let arena_topup = if ready_unfinished_arena {
+                            let prox = (1.0 - (heal_dist as f32 - 14.0).max(0.0) / 14.0).clamp(0.0, 1.0);
+                            ((0.89 - hp_ratio) / 0.25).clamp(0.0, 1.0) * prox
+                        } else {
+                            0.0
+                        };
+                        let policy_heal = if self.prev_model_wants_heal && hp_ratio < 0.85 {
+                            ((0.85 - hp_ratio) / 0.25).clamp(0.25, 0.90)
+                        } else {
+                            0.0
+                        };
+                        let raw_heal_urgency = if party_size == 0 || !can_heal_somewhere {
+                            0.0
+                        } else {
+                            (0.65 * hp_deficit + 0.35 * pp_deficit)
+                                .max(hp_deficit.powf(0.65))
+                                .max(arena_topup)
+                                .max(policy_heal)
+                                .clamp(0.0, 1.0)
+                        };
+                        if party_size == 0 || (hp_ratio >= 0.95 && atk_pp > 3 && !pp_low_stab_relevant) || !can_heal_somewhere {
                             self.heal_committed = false;
-                        } else if atk_pp <= 3
-                            || low_stab_pp
-                            || (party_lv <= 5 && hp_ratio < 0.78)
-                            || hp_ratio < dynamic_thresh
-                            || (self.prev_model_wants_heal && hp_ratio < 0.72 && hp_margin < 1.55)
-                        {
+                        } else if raw_heal_urgency >= 0.40 || atk_pp <= 3 || pp_low_stab_relevant {
                             self.heal_committed = true;
                         }
-                        let need_heal = party_size > 0 && ((inside_heal && hp_ratio < 0.90) || self.heal_committed);
-                        need_heal_flag = need_heal;
-                        let want_shop = party_size > 0
-                            && party_lv >= 6
-                            && !need_heal
-                            && hp_ratio >= 0.70
-                            && money >= 600
-                            && potions < 2
-                            && mart_dist <= 18
-                            && self.steps >= self.shop_cooldown_until
-                            && self.shop_buys_this_visit < 2
-                            && self.prev_model_wants_shop;
-                        goal_opt = self.graph.plan_next_goal(
-                            &map,
-                            !allow_grass,
-                            need_heal,
-                            want_shop,
-                            self.whiteout_target_map.as_deref(),
-                            self.room_exit_blocked,
-                            party_size == 0 || self.room_exit_blocked,
-                        );
-                        match &goal_opt {
-                            Some(ExploreGoal::Interact { target, .. }) => {
-                                goal_dist = ((target.0 - map.player.0).abs() + (target.1 - map.player.1).abs()) as usize;
-                                if *target == map.player {
-                                    near_interactable = 1;
-                                }
-                            }
-                            Some(ExploreGoal::TraverseEdge { tile, .. }) => {
-                                goal_dist = ((tile.0 - map.player.0).abs() + (tile.1 - map.player.1).abs()) as usize;
-                            }
-                            None => {}
-                        }
+                        let inside_heal_urgency = if inside_heal && hp_ratio < 0.90 {
+                            ((0.92 - hp_ratio) / 0.35).clamp(0.55, 1.0)
+                        } else {
+                            0.0
+                        };
+                        heal_urgency_cur = if self.heal_committed {
+                            raw_heal_urgency.max(0.95)
+                        } else {
+                            raw_heal_urgency.max(inside_heal_urgency)
+                        };
+                        need_heal_flag = heal_urgency_cur >= 0.50;
                         map_opt = Some(map);
                 }
             }
         }
         self.last_luma = vis.mean_luma;
 
-        // Build schema-consistent <obs> prompt driven by Vision model output + live UI context
         let eff_scr: &str = if in_battle {
             if is_battle_moves_menu { "battle_moves" } else { "battle_root" }
         } else if vis.screen_family == "field_overworld" && (has_dl || is_white_dialog_box) {
             "dialog"
+        } else if vis.screen_family == "shop_modal" {
+            "shop_modal_4depth"
         } else {
             vis.screen_family
         };
         let eff_has_dl = !in_battle && (has_dl || is_white_dialog_box || matches!(eff_scr, "dialog" | "modal_confirm"));
-        let eff_stuck = if in_battle || eff_has_dl { 0 } else { self.stuck.min(5) };
-        let foe_name = st["game"]["battle_info"]["opponent_pokemon"]["species"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .unwrap_or("WILD");
-        let foe_hp_pct = st["game"]["battle_info"]["opponent_pokemon"]["hp_percentage"]
-            .as_f64()
-            .map(|v| v.round() as u32)
-            .unwrap_or(80);
-        let extra_ctx = match eff_scr {
-            "dialog" => " text_len=40 wait_arrow=blinking".to_string(),
-            "modal_confirm" => " prompt=\"Confirm?\" options=YES|NO".to_string(),
-            "battle_moves" => {
-                let mv_str = st["player"]["party"]
-                    .as_array()
-                    .and_then(|p| p.first())
-                    .and_then(|lead| lead["moves"].as_array())
-                    .map(|arr| {
-                        arr.iter()
-                            .filter_map(|v| v.as_str())
-                            .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("NONE"))
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    })
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| "Pound, Leer".to_string());
-                format!(" moves={mv_str}")
+        let foe_lv_eff = foe_lv_cur.max(party_lv);
+        let obj_kind: &str = if party_size == 0 {
+            "intro"
+        } else if let Some(m) = map_opt.as_ref() {
+            if m.is_ground_service_facility() {
+                "center"
+            } else if m.has_shop_counter() {
+                "mart"
+            } else if m.is_trainer_arena() {
+                "arena"
+            } else if m.connections.is_empty() && (m.width * m.height) > 200 {
+                "dungeon"
+            } else if !m.warps.is_empty() && !m.connections.is_empty() {
+                "town"
+            } else {
+                "route"
             }
-            "field_overworld" => {
-                let (mx, my) = map_opt.as_ref().map(|m| m.player).unwrap_or((0, 0));
-                let (gdx, gdy) = match (&map_opt, &goal_opt) {
-                    (Some(m), Some(ExploreGoal::Interact { target, .. })) => (
-                        (target.0 - m.player.0).clamp(-9, 9),
-                        (target.1 - m.player.1).clamp(-9, 9),
-                    ),
-                    (Some(m), Some(ExploreGoal::TraverseEdge { tile, .. })) => (
-                        (tile.0 - m.player.0).clamp(-9, 9),
-                        (tile.1 - m.player.1).clamp(-9, 9),
-                    ),
-                    _ => (0, 0),
-                };
-                let bands = Self::v2_band_tokens(
-                    hp_pct,
-                    hp_margin,
-                    atk_pp,
-                    low_stab_pp,
-                    potions,
-                    money,
-                    heal_dist,
-                    mart_dist,
-                    party_lv,
-                    foe_lv_cur,
-                    bag_slots,
-                    has_loot,
-                    self.whiteout_target_map.is_some() as u8,
-                    map_opt.as_ref().map(|m| m.map_key.as_str()).unwrap_or(""),
-                    badges,
-                );
-                format!(
-                    " map_x={mx} map_y={my} goal_dx={gdx} goal_dy={gdy} exp_wild_drain_pct={exp_wild_drain_pct} exp_npc_drain_pct={exp_npc_drain_pct} hp_margin={hp_margin:.2} heal_dist={heal_dist} goal_dist={goal_dist} potions={potions} atk_pp={atk_pp} {bands}"
-                )
-            }
-            "battle_root" => {
-                let bands = Self::v2_band_tokens(
-                    hp_pct,
-                    hp_margin,
-                    atk_pp,
-                    low_stab_pp,
-                    potions,
-                    money,
-                    heal_dist,
-                    mart_dist,
-                    party_lv,
-                    foe_lv_cur,
-                    bag_slots,
-                    has_loot,
-                    self.whiteout_target_map.is_some() as u8,
-                    map_opt.as_ref().map(|m| m.map_key.as_str()).unwrap_or(""),
-                    badges,
-                );
-                format!(
-                    " exp_wild_drain_pct={exp_wild_drain_pct} exp_npc_drain_pct={exp_npc_drain_pct} hp_margin={hp_margin:.2} heal_dist={heal_dist} goal_dist={goal_dist} potions={potions} atk_pp={atk_pp} {bands}"
-                )
-            }
-            _ => String::new(),
-        };
-        let obs_prompt = if matches!(eff_scr, "field_overworld" | "battle_root") {
-            let bands = Self::v2_band_tokens(
-                hp_pct,
-                hp_margin,
-                atk_pp,
-                low_stab_pp,
-                potions,
-                money,
-                heal_dist,
-                mart_dist,
-                party_lv,
-                foe_lv_cur,
-                bag_slots,
-                has_loot,
-                self.whiteout_target_map.is_some() as u8,
-                map_opt.as_ref().map(|m| m.map_key.as_str()).unwrap_or(""),
-                badges,
-            );
-            format!(
-                "<obs> [GEN3] scr={eff_scr} bat={} dl={} tr={} ps={party_size} {bands} ni={near_interactable} fb={front_blocked} bdg={badges} </obs>",
-                in_battle as u8,
-                eff_has_dl as u8,
-                must_fight as u8,
-            )
         } else {
-            format!(
-                "<obs> game=Pokemon Emerald [RULESET=GEN3] screen_key={eff_scr} vision_screen={eff_scr} variant=normal in_battle={} has_dialog={} is_trainer={} party_size={party_size} hp_pct={hp_pct} near_interactable={near_interactable} front_blocked={front_blocked} stuck={eff_stuck} party_lead={sp} hp={hp_pct}/100 foe={foe_name} foe_hp={foe_hp_pct}%{extra_ctx} </obs>",
-                in_battle as u8,
-                eff_has_dl as u8,
-                must_fight as u8,
-            )
+            "route"
         };
+        let obs_kind: &str = if let Some(m) = map_opt.as_ref() {
+            if !self.graph.temp_dynamic_obstacles.is_empty() {
+                "npc_wand"
+            } else if self.stuck >= 2 && m.solid_obstacles().iter().any(|o| LiveMapData::is_hm_or_static_blocker(o)) {
+                "hm"
+            } else if front_blocked == 1 {
+                "npc_stat"
+            } else {
+                "none"
+            }
+        } else {
+            "none"
+        };
+        let room_pend = map_opt
+            .as_ref()
+            .map(|m| MacroPlanner::room_pending_kind(&self.graph, m, &caps))
+            .unwrap_or("none");
+        let is_loop = MacroPlanner::is_map_looping(&self.graph) as u8;
+        let arena_wo_raw = self.graph.arena_whiteouts.values().map(|&(c, _)| c).max().unwrap_or(0);
+        let arena_wo = arena_wo_raw.min(2);
+        let hm_ready = map_opt
+            .as_ref()
+            .is_some_and(|m| m.solid_obstacles().iter().any(|o| caps.is_hm_obstacle_ready(o))) as u8;
+        let in_arena_now = map_opt.as_ref().is_some_and(|m| m.is_trainer_arena());
+        let ready_arena_now = !grind_mode
+            && self.graph.arena_retreat_maps.iter().any(|k| {
+                !self.graph.completed_map_keys.contains(k)
+                    && !self.graph.arena_needs_grind(k, party_lv)
+            });
+        let pp_low_stab_obs = low_stab_pp && (in_arena_now || ready_arena_now);
+        let obs_prompt = Self::v5_obs_prompt(
+            eff_scr,
+            in_battle,
+            eff_has_dl,
+            is_trainer,
+            !must_fight,
+            party_size,
+            hp_pct,
+            hp_margin,
+            atk_pp,
+            pp_low_stab_obs,
+            potions,
+            money,
+            heal_dist,
+            mart_dist,
+            party_lv,
+            foe_lv_eff,
+            self.whiteout_target_map.is_some() as u8,
+            lvup_active as u8,
+            if map_opt.is_some() { "yes" } else { "no" },
+            obs_kind,
+            hm_ready,
+            obj_kind,
+            near_interactable,
+            badges,
+            room_pend,
+            is_loop,
+            arena_wo,
+        );
 
         let t1 = Instant::now();
         let battle_dec = self.models.decide_action(&obs_prompt, Polarity::Battle, &vis.pooled_768, &vis.arena_768)?;
@@ -2099,6 +2275,140 @@ impl<'a> RustPilot<'a> {
         self.prev_model_wants_shop = !in_battle
             && eff_scr == "field_overworld"
             && (move_dec.proto_name == "shop_safe_buy_single" || battle_dec.proto_name == "shop_safe_buy_single");
+
+        let dlg_txt = st["game"]["dialog_text"].as_str().unwrap_or("");
+        let cap_changed_revisit = cap_changed && !self.macro_planner.revisit_candidates.is_empty();
+        let sds_tie_signal = self.graph.sds.last_routing.is_some_and(|r| {
+            r.reason == premium_discount_sds::route::RouteReason::ContradictionOrTie
+        });
+        if let Some(ev) = self.cognitive.should_trigger(
+            self.steps,
+            self.same_map_iters,
+            cap_changed_revisit,
+            arena_wo_raw,
+            !in_battle && vis.screen_family == "modal_confirm" && !dlg_txt.trim().is_empty(),
+            sds_tie_signal,
+        ) {
+            let discovered: HashSet<String> = self.graph.edges.keys().cloned().collect();
+            let ranked_cands = self.graph.rank_cognitive_candidates(
+                &self.graph.current_map,
+                is_loop == 1,
+                party_lv,
+                4,
+            );
+            let opts = CognitiveManager::build_options(
+                ev,
+                &self.graph.current_map,
+                &ranked_cands,
+                room_pend,
+                arena_wo,
+                potions,
+                money,
+            );
+            let facts = json!({
+                "ev": ev,
+                "map": self.graph.current_map,
+                "bdg": badges,
+                "ps": party_size,
+                "lv": party_lv,
+                "hp": hp_pct,
+                "pot": potions,
+                "mon": money,
+                "pend": room_pend,
+                "awo": arena_wo,
+                "dlg": dlg_txt.chars().take(110).collect::<String>(),
+            });
+            let plane = self.cognitive.query(
+                self.steps,
+                "Select next macro subgoal",
+                &facts,
+                &opts,
+                &discovered,
+                self.models.native_jev.as_ref(),
+                self.models.jev_student.as_ref(),
+            );
+            if let Some(ref sg) = self.cognitive.active {
+                eprintln!(
+                    "[COG_PLAN step={} ev={} plane={:?} opts={:?} opt={} conf={:.3}]",
+                    self.steps, ev, plane, opts, sg.selected_option, sg.confidence
+                );
+            }
+        }
+
+        if let Some(ref map) = map_opt {
+            let protect_sweep = room_pend != "none" || self.room_exit_blocked;
+            let (mut row_boost, cog_macro_target) = self.cognitive.sds_row_bias(
+                self.steps,
+                &map.map_key,
+                heal_urgency_cur,
+                protect_sweep,
+                &self.graph.arena_maps,
+                ready_arena_now && !grind_mode,
+            );
+            match move_dec.proto_name.as_str() {
+                "field_portal_warp" if party_size > 0 && hp_ratio < 0.95 => row_boost[0] += 0.20,
+                "field_interact_npc_item" => row_boost[3] += 0.12,
+                "field_detour_obstacle" => row_boost[2] += 0.10,
+                "field_path_progress" => {
+                    if ready_arena_now && !grind_mode {
+                        row_boost[2] += 0.12;
+                    } else {
+                        row_boost[4] += 0.08;
+                    }
+                }
+                _ => {}
+            }
+            let target_pots = if grind_mode { 3.0 } else { 2.0 };
+            let pot_need = ((target_pots - potions as f32) / target_pots).clamp(0.0, 1.0);
+            let money_f = ((money as f32 - 400.0) / 400.0).clamp(0.0, 1.0);
+            let mart_prox = if mart_dist <= 18 {
+                (1.0 - (mart_dist as f32 - 14.0).max(0.0) / 10.0).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let shop_ready = (party_size > 0
+                && party_lv >= 6
+                && self.steps >= self.shop_cooldown_until
+                && self.shop_buys_this_visit < 2) as u8 as f32;
+            let policy_shop_sig = if move_dec.proto_name == "shop_safe_buy_single" { 1.0 } else { 0.45 };
+            let shop_urgency = (shop_ready
+                * pot_need
+                * money_f
+                * mart_prox
+                * hp_ratio.clamp(0.0, 1.0)
+                * (1.0 - heal_urgency_cur)
+                * policy_shop_sig)
+                .clamp(0.0, 1.0);
+            let macro_only_target = cog_macro_target
+                .as_deref()
+                .filter(|t| Some(*t) != self.whiteout_target_map.as_deref());
+            goal_opt = self.macro_planner.plan_sds(
+                &mut self.graph,
+                map,
+                &caps,
+                !allow_grass,
+                hp_ratio,
+                heal_urgency_cur,
+                shop_urgency,
+                row_boost,
+                self.whiteout_target_map.as_deref(),
+                macro_only_target,
+                self.room_exit_blocked,
+            );
+            if let Some(ExploreGoal::Interact { target, .. }) = &goal_opt {
+                if *target == map.player {
+                    near_interactable = 1;
+                }
+            }
+        }
+        if std::env::var_os("PP_NAV_DEBUG").is_some() && !in_battle {
+            if let Some(ref m) = map_opt {
+                eprintln!(
+                    "[NAV_DEBUG {stage} step={} map={} pos={:?} heal={} grind={} goal={:?} m_proto={}]",
+                    self.steps, m.map_key, m.player, need_heal_flag as u8, grind_mode as u8, goal_opt, move_dec.proto_name
+                );
+            }
+        }
         if !in_battle && self.same_map_iters >= 120 && self.same_map_iters % 60 == 0 {
             eprintln!(
                 "[STALL_DIAG {stage} step={} iters={} map={} pos={:?} hp={hp_pct}% pot={potions} mon={money} heal={} wo={:?} m_proto={} b_proto={} stuck={} goal={:?}]",
@@ -2168,6 +2478,17 @@ impl<'a> RustPilot<'a> {
             self.send_and_wait(&[Button::B, Button::B], Some(5), Some(5), "model_vision_shop_exit")?;
             return Ok(());
         }
+        if !in_battle
+            && party_size > 0
+            && !has_dl
+            && !is_white_dialog_box
+            && !lvup_active
+            && matches!(vis.screen_family, "start_menu" | "bag_menu" | "pc_menu" | "party_menu")
+            && self.stuck < 6
+        {
+            self.send_and_wait(&[Button::B, Button::B], Some(5), Some(5), "model_vision_menu_exit")?;
+            return Ok(());
+        }
         let in_heal_center = !in_battle
             && map_opt
                 .as_ref()
@@ -2205,7 +2526,7 @@ impl<'a> RustPilot<'a> {
                             self.stale_move_turns = 0;
                             self.send_and_wait(&[Button::B, Button::B, Button::B], Some(4), Some(6), "model_battle_submenu_escape")?;
                         } else {
-                            let idx = best_move_slot(&st, self.battle_move_turns);
+                            let idx = best_move_slot(&st, &self.models.dex, self.battle_move_turns, in_arena_fight);
                             self.battle_move_turns += 1;
                             let (d1, d2) = move_dirs(idx);
                             let seq_full = [d1, d2, Button::A, Button::A];
@@ -2249,7 +2570,7 @@ impl<'a> RustPilot<'a> {
                 }
                 self.send_and_wait(&[Button::A, Button::A], Some(5), Some(14), "model_ow_bag_use")?;
                 self.send_and_wait(&[Button::B, Button::B, Button::B, Button::B], Some(4), Some(5), "model_ow_bag_exit")?;
-                let post_pot = self.client.get_state().map(|s| Self::inventory_summary(&s).0).unwrap_or(pre_pot);
+                let post_pot = self.client.get_state().map(|s| Self::inventory_summary(&s, &self.models.dex).0).unwrap_or(pre_pot);
                 if post_pot >= pre_pot {
                     self.overworld_potion_cooldown_until = self.steps + 250;
                 }
@@ -2267,7 +2588,7 @@ impl<'a> RustPilot<'a> {
                         self.stale_move_turns = 0;
                         self.send_and_wait(&[Button::B, Button::B, Button::B], Some(4), Some(6), "model_battle_submenu_escape")?;
                     } else {
-                        let idx = best_move_slot(&st, self.battle_move_turns);
+                        let idx = best_move_slot(&st, &self.models.dex, self.battle_move_turns, in_arena_fight);
                         self.battle_move_turns += 1;
                         let (d1, d2) = move_dirs(idx);
                         let seq = [d1, d2, Button::A];
@@ -2287,7 +2608,7 @@ impl<'a> RustPilot<'a> {
                         self.run_tries += 1;
                         self.send_and_wait(&[Button::Down, Button::Right, Button::A], Some(4), Some(10), "model_battle_run")?;
                     } else {
-                        let idx = best_move_slot(&st, self.battle_move_turns);
+                        let idx = best_move_slot(&st, &self.models.dex, self.battle_move_turns, in_arena_fight);
                         let seq = [Button::Up, Button::Left, Button::A];
                         let rk = ReflexKey {
                             screen: ScreenKind::BattleRoot,
@@ -2309,10 +2630,27 @@ impl<'a> RustPilot<'a> {
                     && (party_size == 0
                         || has_dl
                         || is_white_dialog_box
-                        || vis.bottom_right_luma >= 0.55
-                        || vis.mean_luma >= 0.52)
+                        || (vis.screen_family == "modal_confirm" && self.modal_streak >= 3 && self.stuck >= 3))
                     && (self.modal_streak == 0 || (in_heal_center && need_heal_flag) || self.modal_streak % 18 != 0) =>
             {
+                if party_size > 0
+                    && self.cognitive.active.as_ref().and_then(|s| s.yes_no) == Some(false)
+                {
+                    self.cognitive.active = None;
+                    self.send_and_wait(&[Button::B], Some(5), Some(5), "model_jev_modal_no")?;
+                    return Ok(());
+                }
+                if self.cognitive.active.as_ref().and_then(|s| s.yes_no) == Some(true) {
+                    self.cognitive.active = None;
+                }
+                if !has_dl
+                    && !is_white_dialog_box
+                    && (party_size == 0
+                        || (vis.screen_family == "modal_confirm" && self.modal_streak >= 3 && self.stuck >= 3))
+                {
+                    self.send_and_wait(&[Button::Start, Button::A, Button::A], Some(6), Some(14), "model_modal_start_a")?;
+                    return Ok(());
+                }
                 let max_up_a = if in_heal_center && need_heal_flag { 12 } else { 4 };
                 let max_a = if in_heal_center && need_heal_flag { 35 } else { 9 };
                 if self.modal_streak <= max_up_a {
@@ -2321,16 +2659,18 @@ impl<'a> RustPilot<'a> {
                     self.total_gba_frames += 14;
                 } else if self.modal_streak <= max_a {
                     self.send_and_wait(&[Button::A], Some(4), Some(4), "model_modal_advance")?;
+                } else if lvup_active {
+                    self.send_and_wait(&[Button::A], Some(4), Some(4), "model_evo_a")?;
                 } else {
                     self.send_and_wait(&[Button::B], Some(5), Some(5), "model_modal_cancel_b")?;
                     self.graph.active_goal = None;
                 }
                 return Ok(());
             }
-            "modal_cancel_no" | "shop_abort_spinbox_exit"
+            "modal_cancel_no" | "shop_abort_spinbox_exit" | "pc_withdraw_essential"
                 if !in_battle
+                    && !lvup_active
                     && party_size > 0
-                    && (has_dl || is_white_dialog_box || vis.bottom_white_frac >= 0.35)
                     && self.stuck < 6 =>
             {
                 self.send_and_wait(&[Button::B], Some(4), Some(4), "model_cancel_b")?;
@@ -2346,11 +2686,9 @@ impl<'a> RustPilot<'a> {
                         || (party_size == 0 && self.dialog_streak % 6 != 0)
                         || (party_size > 0 && self.dialog_streak > 0 && self.dialog_streak % 4 == 0)) =>
             {
-                if party_size == 0 && LiveMapData::canonical_key(loc_raw) == "TITLESEQUENCE" && self.vision_steps % 5 == 0 {
-                    self.send_and_wait(&[Button::Start, Button::A], Some(6), Some(8), "model_title_confirm")?;
-                } else if in_battle {
+                if in_battle {
                     self.advance_battle_nonmenu()?;
-                } else if (party_size > 0 || map_opt.is_some())
+                } else if !lvup_active && (party_size > 0 || map_opt.is_some())
                     && self.same_pos_dialog_turns >= (if party_size == 0 { 25 } else if in_heal_center && need_heal_flag { 45 } else { 18 })
                     && self.same_pos_dialog_turns % 2 == 0
                 {
@@ -2364,7 +2702,7 @@ impl<'a> RustPilot<'a> {
         }
         if !in_battle && (has_dl || is_white_dialog_box) {
             let esc_turns = if party_size == 0 { 25 } else if in_heal_center && need_heal_flag { 45 } else { 18 };
-            if (party_size > 0 || map_opt.is_some()) && self.same_pos_dialog_turns >= esc_turns && self.same_pos_dialog_turns % 2 == 0 {
+            if !lvup_active && (party_size > 0 || map_opt.is_some()) && self.same_pos_dialog_turns >= esc_turns && self.same_pos_dialog_turns % 2 == 0 {
                 self.send_and_wait(&[Button::B; 4], Some(4), Some(4), "model_dialog_b_escape")?;
             } else {
                 self.send_and_wait(&[Button::A], Some(4), Some(3), "model_dialog_a")?;
@@ -2388,7 +2726,7 @@ impl<'a> RustPilot<'a> {
                     self.stale_move_turns = 0;
                     self.send_and_wait(&[Button::B, Button::B, Button::B], Some(4), Some(6), "model_battle_submenu_escape")?;
                 } else {
-                    let idx = best_move_slot(&st, self.battle_move_turns);
+                    let idx = best_move_slot(&st, &self.models.dex, self.battle_move_turns, in_arena_fight);
                     self.battle_move_turns += 1;
                     let (d1, d2) = move_dirs(idx);
                     let seq_full = [d1, d2, Button::A, Button::A];
@@ -2398,6 +2736,12 @@ impl<'a> RustPilot<'a> {
                 self.send_and_wait(&[Button::Up, Button::Left, Button::A], Some(4), Some(8), "model_battle_fight")?;
             } else if in_battle {
                 self.advance_battle_nonmenu()?;
+            } else if party_size == 0
+                && !has_dl
+                && !is_white_dialog_box
+                && plan.label == "field_path_progress"
+            {
+                self.send_and_wait(&[Button::Right, Button::Right, Button::Right], Some(15), Some(2), "model_van_exit")?;
             } else if party_size == 0 && self.vision_steps % 4 == 0 {
                 self.send_and_wait(&[Button::Start, Button::A], Some(6), Some(8), "model_title_start")?;
             } else if party_size > 0 && st["game"]["game_state"].as_str() == Some("overworld") && !has_dl && !is_white_dialog_box {
@@ -2521,7 +2865,7 @@ impl<'a> RustPilot<'a> {
                         self.send_and_wait(&[Button::A], Some(5), Some(14), "model_shop_buy_menu")?;
                         self.send_and_wait(&[Button::A, Button::A, Button::A], Some(5), Some(14), "model_shop_buy_potion")?;
                         self.send_and_wait(&[Button::B; 8], Some(5), Some(14), "model_shop_exit")?;
-                        let post_pot = self.client.get_state().map(|s| Self::inventory_summary(&s).0).unwrap_or(pre_pot);
+                        let post_pot = self.client.get_state().map(|s| Self::inventory_summary(&s, &self.models.dex).0).unwrap_or(pre_pot);
                         if post_pot > pre_pot {
                             self.shop_buys_this_visit += 1;
                         }
@@ -2538,6 +2882,7 @@ impl<'a> RustPilot<'a> {
                             self.heal_interact_tries = 0;
                         }
                         self.graph.mark_interacted(key, map.connections.is_empty());
+                        self.graph.sds.observe_outcome(true, &map.map_key, &map.map_key);
                     } else if key.starts_with("obj:") {
                         let opened = if let Ok(fr2) = self.client.frame_once() {
                             if let Ok(vis2) = self.models.eval_frame(&fr2.rgb, fr2.w, fr2.h) {
@@ -2555,6 +2900,7 @@ impl<'a> RustPilot<'a> {
                         *tries += 1;
                         if opened || *tries >= 3 {
                             self.graph.mark_interacted(key, map.connections.is_empty());
+                            self.graph.sds.observe_outcome(opened, &map.map_key, &map.map_key);
                         } else {
                             self.graph.active_goal = None;
                         }
@@ -2563,6 +2909,7 @@ impl<'a> RustPilot<'a> {
                             self.last_wall_interact_map = Some(map.map_key.clone());
                         }
                         self.graph.mark_interacted(key, map.connections.is_empty());
+                        self.graph.sds.observe_outcome(true, &map.map_key, &map.map_key);
                     }
                 } else {
                     let path = astar_path_field(
@@ -2645,14 +2992,19 @@ impl<'a> RustPilot<'a> {
                     self.near_edge = Some((map.map_key.clone(), edge_id.clone()));
                     if let Some(pbtn) = push {
                         self.last_dir = pbtn;
-                        self.send_and_wait(&[pbtn], Some(15), Some(2), "model_warp_push")?;
+                        self.send_and_wait(&[pbtn], Some(15), Some(8), "model_warp_push")?;
                         if !edge_id.contains("->border:") {
                             self.edge_moved_since_ui = true;
                         }
                         let st2 = self.client.get_state()?;
                         let st2_battle = st2["game"]["is_in_battle"].as_bool().unwrap_or(false);
                         let loc2 = LiveMapData::canonical_key(st2["player"]["location"].as_str().unwrap_or(""));
-                        if !st2_battle && loc2 == map.map_key {
+                        let (ox2, oy2) = self.subgrid_origin.get(&map.map_key).copied().unwrap_or((0, 0));
+                        let st2_pos = (
+                            st2["player"]["position"]["x"].as_i64().unwrap_or(map.player.0 as i64) as i32 - ox2,
+                            st2["player"]["position"]["y"].as_i64().unwrap_or(map.player.1 as i64) as i32 - oy2,
+                        );
+                        if !st2_battle && loc2 == map.map_key && st2_pos == map.player {
                             // Multi-wall warp push: try any other wall-facing direction from `tile` before marking blocked
                             let mut warped = false;
                             if !edge_id.contains("->border:") {
@@ -2698,12 +3050,14 @@ impl<'a> RustPilot<'a> {
                                         *cnt += 1;
                                         if *cnt >= 12 {
                                             self.graph.mark_edge_blocked(edge_id);
+                                            self.graph.sds.observe_outcome(false, &map.map_key, &map.map_key);
                                         }
                                     } else {
                                         let cnt = self.edge_ui_interrupts.entry(edge_id.clone()).or_insert(0);
                                         *cnt += 1;
                                         if *cnt >= 2 {
                                             self.graph.mark_edge_blocked(edge_id);
+                                            self.graph.sds.observe_outcome(false, &map.map_key, &map.map_key);
                                             self.room_exit_blocked = true;
                                         }
                                     }
@@ -2715,6 +3069,7 @@ impl<'a> RustPilot<'a> {
                         *cnt += 1;
                         if *cnt >= 2 {
                             self.graph.mark_edge_blocked(edge_id);
+                            self.graph.sds.observe_outcome(false, &map.map_key, &map.map_key);
                             self.room_exit_blocked = true;
                         }
                     }
@@ -2807,13 +3162,49 @@ impl<'a> RustPilot<'a> {
                     }
                 }
             }
+            ExploreGoal::WalkTile { target } => {
+                self.near_edge = None;
+                self.last_edge_goal = None;
+                if map.player == target {
+                    self.graph.active_goal = None;
+                } else {
+                    let path = astar_path_field(
+                        &map,
+                        target,
+                        &self.graph.virtual_obstacles,
+                        false,
+                        Some(&self.graph.visit_heat),
+                        Some(&self.graph.blocked_moves),
+                    );
+                    if path.is_empty() {
+                        self.graph.active_goal = None;
+                        self.send_and_wait(&[Button::B], Some(5), Some(5), "model_unbox_b")?;
+                    } else {
+                        let first = path[0];
+                        self.last_dir = first;
+                        let mut batch = vec![first];
+                        for &b in path.iter().skip(1).take(3) {
+                            if b != first {
+                                break;
+                            }
+                            batch.push(b);
+                        }
+                        let (hf, rf) = if batch.len() == 1 && self.prev_move_dir != Some(first) {
+                            (16, 1)
+                        } else {
+                            (16, 0)
+                        };
+                        self.prev_move_dir = Some(first);
+                        self.send_and_wait(&batch, Some(hf), Some(rf), "model_nav_edge")?;
+                    }
+                }
+            }
         }
         Ok(())
     }
 
     pub fn run_until(&mut self, stage: &str, targets: &[&str], max_iters: usize) -> Result<bool> {
         let mut done = self.completed_set()?;
-        self.graph.seed_completed_milestones(&done);
         for _ in 0..max_iters {
             if targets.iter().all(|t| done.contains(*t)) {
                 let confirmed = self.completed_set()?;
@@ -2894,7 +3285,7 @@ pub fn run_emerald_splits(url: &str, repo: &Path, stage_filter: Option<&str>) ->
         }
         let mut pilot = RustPilot::new(&client, &models);
         let t0 = Instant::now();
-        let passed = pilot.run_until(name, reqs, 2400)?;
+        let passed = pilot.run_until(name, reqs, 3200)?;
         let elapsed_s = t0.elapsed().as_secs_f64();
         let in_game_s = pilot.total_gba_frames as f64 / 60.0;
         let done = pilot.completed_set()?;
@@ -2956,8 +3347,17 @@ pub fn run_emerald_splits(url: &str, repo: &Path, stage_filter: Option<&str>) ->
     Ok(if all_passed { 0 } else { 1 })
 }
 
-pub fn run_track2_speedrun(url: &str, repo: &Path, offsets: &[u32]) -> Result<i32> {
-    let models = PilotModels::load(repo)?;
+pub fn run_track2_speedrun(
+    url: &str,
+    repo: &Path,
+    offsets: &[u32],
+    cognitive_url: Option<String>,
+    vram_mode: VramMode,
+    jev_preset: &str,
+    rag: bool,
+    raon_model_dir: Option<&Path>,
+) -> Result<i32> {
+    let models = PilotModels::load_with_opts(repo, vram_mode, raon_model_dir, jev_preset, rag, true)?;
     let client = ContinualHarnessClient::new(url, GameTitle::Emerald);
     let mut run_reports = Vec::new();
     let mut all_cps = Vec::new();
@@ -2969,7 +3369,7 @@ pub fn run_track2_speedrun(url: &str, repo: &Path, offsets: &[u32]) -> Result<i3
         if offset_frames > 0 {
             std::thread::sleep(std::time::Duration::from_millis((offset_frames as u64 * 1000) / 80));
         }
-        let mut pilot = RustPilot::new(&client, &models);
+        let mut pilot = RustPilot::new_with_cognitive(&client, &models, cognitive_url.clone());
         pilot.total_gba_frames += offset_frames as u64;
         let t0 = Instant::now();
         let passed = pilot.run_until(&format!("track2_run_{}", idx + 1), &CANONICAL_GYM1_MILESTONES, 12000)?;
@@ -3001,6 +3401,10 @@ pub fn run_track2_speedrun(url: &str, repo: &Path, offsets: &[u32]) -> Result<i3
             "battles_seen": pilot.battles_seen,
             "vision_watchdog_triggers": pilot.vision_wd,
             "gpu_infer_ms_total": (pilot.gpu_infer_ms_total * 100.0).round() / 100.0,
+            "cognitive_calls": pilot.cognitive.calls,
+            "cognitive_hits_live": pilot.cognitive.hits_live,
+            "cognitive_hits_vulkan": pilot.cognitive.hits_vulkan,
+            "cognitive_fallbacks": pilot.cognitive.fallbacks,
         }));
     }
     if !all_cps.is_empty() {
@@ -3024,10 +3428,20 @@ pub fn run_track2_speedrun(url: &str, repo: &Path, offsets: &[u32]) -> Result<i3
     Ok(if all_passed { 0 } else { 1 })
 }
 
-pub fn run_live_bridge(url: &str, repo: &Path, max_steps: usize, trace_out: Option<&Path>) -> Result<i32> {
-    let models = PilotModels::load(repo)?;
+pub fn run_live_bridge(
+    url: &str,
+    repo: &Path,
+    max_steps: usize,
+    trace_out: Option<&Path>,
+    cognitive_url: Option<String>,
+    vram_mode: VramMode,
+    jev_preset: &str,
+    rag: bool,
+    raon_model_dir: Option<&Path>,
+) -> Result<i32> {
+    let models = PilotModels::load_with_opts(repo, vram_mode, raon_model_dir, jev_preset, rag, true)?;
     let client = ContinualHarnessClient::new(url, GameTitle::Emerald);
-    let mut pilot = RustPilot::new(&client, &models);
+    let mut pilot = RustPilot::new_with_cognitive(&client, &models, cognitive_url);
     for _ in 0..max_steps {
         let done = pilot.completed_set().unwrap_or_default();
         pilot.step_once("live_bridge", done.len())?;
@@ -3049,4 +3463,76 @@ pub fn run_live_bridge(url: &str, repo: &Path, max_steps: usize, trace_out: Opti
         std::fs::write(p, serde_json::to_string_pretty(&summary)?)?;
     }
     Ok(0)
+}
+
+pub fn run_jev_verify(
+    repo: &Path,
+    vram_mode: VramMode,
+    jev_preset: &str,
+    raon_model_dir: Option<&Path>,
+    limit: usize,
+) -> Result<i32> {
+    let models = PilotModels::load_with_opts(repo, vram_mode, raon_model_dir, jev_preset, false, true)?;
+    let rgb = vec![120u8; 240 * 160 * 3];
+    let t0 = Instant::now();
+    for _ in 0..10 {
+        let vis = models.eval_frame(&rgb, 240, 160)?;
+        let _ = models.decide_action(
+            "<obs> game=Pokemon Emerald [RULESET=GEN3] screen_key=field_overworld </obs>",
+            Polarity::Move,
+            &vis.pooled_768,
+            &vis.arena_768,
+        )?;
+        let _ = models.decide_action(
+            "<obs> game=Pokemon Emerald [RULESET=GEN3] screen_key=field_overworld </obs>",
+            Polarity::Battle,
+            &vis.pooled_768,
+            &vis.arena_768,
+        )?;
+    }
+    let aux_ms = t0.elapsed().as_secs_f64() * 1000.0 / 10.0;
+    println!("AUX (Vision+2xReflex) mean_step_latency={aux_ms:.2} ms (mode={:?})", models.vram_mode);
+    let Some(ref je) = models.native_jev else {
+        anyhow::bail!("RaonVulkanJevEngine not loaded");
+    };
+    let (ok, tot, mean_ms) = je.verify_dataset(repo, limit)?;
+    println!("JEV_VERIFY DONE: {ok}/{tot} mean={mean_ms:.1} ms");
+    Ok(if ok * 10 >= tot * 7 { 0 } else { 1 })
+}
+
+#[cfg(test)]
+mod battle_tests {
+    use super::*;
+
+    #[test]
+    fn arena_stab_move_beats_non_stab_when_foe_unknown() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let dex = Gen3DexDb::load(&repo);
+        let st = json!({
+            "player": {
+                "party": [{
+                    "species_name": "Grovyle",
+                    "current_hp": 40,
+                    "max_hp": 46,
+                    "moves": ["PURSUIT", "LEER", "ABSORB", "QUICK_ATTACK"],
+                    "move_pp": [14, 30, 20, 30]
+                }]
+            },
+            "game": {
+                "battle_info": {
+                    "is_trainer_battle": false,
+                    "can_escape": true
+                }
+            }
+        });
+        assert_eq!(best_move_slot(&st, &dex, 0, true), 2);
+    }
+
+    #[test]
+    fn capture_guard_allows_dewford_spotlight_blocks_black_fade() {
+        assert!(capture_guard_blocks(0.0, 0.0));
+        assert!(capture_guard_blocks(0.015, 0.02));
+        // Real live Dewford Gym frame measured mean_luma=0.0172 while player center spotlight is bright
+        assert!(!capture_guard_blocks(0.0172, 0.12));
+    }
 }

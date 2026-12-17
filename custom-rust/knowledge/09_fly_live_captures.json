@@ -1,0 +1,614 @@
+{
+  "probe": {
+    "warp_dest_addr": 33759972,
+    "probe_redirect_ok": true,
+    "probe_loc": "RUSTBORO CITY GYM",
+    "probe_coords": [
+      5,
+      19
+    ],
+    "candidates": [
+      [
+        6,
+        "0x20322e4",
+        "00030200ffffffff"
+      ]
+    ]
+  },
+  "captured_count": 16,
+  "total_targets": 16,
+  "captures": [
+    {
+      "tag": "01_brendans_house_2f",
+      "stage": "01",
+      "target": "LITTLEROOT_TOWN_BRENDANS_HOUSE_2F",
+      "target_hex": "0x0101",
+      "notes": "Stage 01 Bedroom / Wall Clock",
+      "status": "CAPTURED",
+      "png": "fly_audit_frames/01_brendans_house_2f.png",
+      "location": "LITTLEROOT TOWN BRENDANS HOUSE 2F",
+      "ram_bank_num": [
+        1,
+        1
+      ],
+      "sb1_bank_num": [
+        1,
+        1
+      ],
+      "coords": [
+        7,
+        2
+      ],
+      "in_battle": false,
+      "objects_count": 0,
+      "pixel_stats": {
+        "mean_luma": 0.2888,
+        "top_luma": 0.0826,
+        "bot_luma": 0.3733,
+        "bot_white_ratio": 0.0175,
+        "dark_frac": 0.5493,
+        "rgb_mean": [
+          0.2957,
+          0.296,
+          0.2331
+        ]
+      },
+      "capture_guard_would_block": false
+    },
+    {
+      "tag": "02_petalburg_woods",
+      "stage": "01",
+      "target": "PETALBURG_WOODS",
+      "target_hex": "0x180B",
+      "notes": "Stage 01 Multi-exit grass dungeon",
+      "status": "CAPTURED",
+      "png": "fly_audit_frames/02_petalburg_woods.png",
+      "location": "PETALBURG WOODS",
+      "ram_bank_num": [
+        24,
+        11
+      ],
+      "sb1_bank_num": [
+        24,
+        11
+      ],
+      "coords": [
+        18,
+        30
+      ],
+      "in_battle": false,
+      "objects_count": 0,
+      "pixel_stats": {
+        "mean_luma": 0.4738,
+        "top_luma": 0.541,
+        "bot_luma": 0.4737,
+        "bot_white_ratio": 0.0,
+        "dark_frac": 0.0003,
+        "rgb_mean": [
+          0.3476,
+          0.5512,
+          0.406
+        ]
+      },
+      "capture_guard_would_block": false
+    },
+    {
+      "tag": "03_rustboro_gym",
+      "stage": "01",
+      "target": "RUSTBORO_CITY_GYM",
+      "target_hex": "0x0B03",
+      "notes": "Stage 01 Gym 1 (Rock)",
+      "status": "CAPTURED",
+      "png": "fly_audit_frames/03_rustboro_gym.png",
+      "location": "RUSTBORO CITY GYM",
+      "ram_bank_num": [
+        11,
+        3
+      ],
+      "sb1_bank_num": [
+        11,
+        3
+      ],
+      "coords": [
+        5,
+        19
+      ],
+      "in_battle": false,
+      "objects_count": 0,
+      "pixel_stats": {
+        "mean_luma": 0.3104,
+        "top_luma": 0.544,
+        "bot_luma": 0.0,
+        "bot_white_ratio": 0.0,
+        "dark_frac": 0.5918,
+        "rgb_mean": [
+          0.3291,
+          0.3067,
+          0.2804
+        ]
+      },
+      "capture_guard_would_block": false
+    },
+    {
+      "tag": "04_dewford_gym",
+      "stage": "02",
+      "target": "DEWFORD_TOWN_GYM",
+      "target_hex": "0x0303",
+      "notes": "Stage 02 Gym 2 Dark fog/radius",
+      "status": "CAPTURED",
+      "png": "fly_audit_frames/04_dewford_gym.png",
+      "location": "DEWFORD TOWN GYM",
+      "ram_bank_num": [
+        3,
+        3
+      ],
+      "sb1_bank_num": [
+        3,
+        3
+      ],
+      "coords": [
+        5,
+        27
+      ],
+      "in_battle": false,
+      "objects_count": 0,
+      "pixel_stats": {
+        "mean_luma": 0.0172,
+        "top_luma": 0.0,
+        "bot_luma": 0.0,
+        "bot_white_ratio": 0.0,
+        "dark_frac": 0.9648,
+        "rgb_mean": [
+          0.0185,
+          0.0171,
+          0.0148
+        ]
+      },
+      "capture_guard_would_block": true
+    },
+    {
+      "tag": "05_granite_cave_b1f",
+      "stage": "02",
+      "target": "GRANITE_CAVE_B1F",
+      "target_hex": "0x1808",
+      "notes": "Stage 02 Dark Cave (Flash required, Group 24)",
+      "status": "CAPTURED",
+      "png": "fly_audit_frames/05_granite_cave_b1f.png",
+      "location": "GRANITE CAVE B1F ALT",
+      "ram_bank_num": [
+        24,
+        8
+      ],
+      "sb1_bank_num": [
+        24,
+        8
+      ],
+      "coords": [
+        25,
+        13
+      ],
+      "in_battle": false,
+      "objects_count": 0,
+      "pixel_stats": {
+        "mean_luma": 0.0843,
+        "top_luma": 0.1935,
+        "bot_luma": 0.0,
+        "bot_white_ratio": 0.0,
+        "dark_frac": 0.8616,
+        "rgb_mean": [
+          0.0897,
+          0.0819,
+          0.083
+        ]
+      },
+      "capture_guard_would_block": false
+    },
+    {
+      "tag": "06_slateport_harbor",
+      "stage": "03",
+      "target": "SLATEPORT_CITY_HARBOR",
+      "target_hex": "0x0909",
+      "notes": "Stage 03 Ferry / Stern Dock",
+      "status": "CAPTURED",
+      "png": "fly_audit_frames/06_slateport_harbor.png",
+      "location": "SLATEPORT CITY HARBOR",
+      "ram_bank_num": [
+        9,
+        9
+      ],
+      "sb1_bank_num": [
+        9,
+        9
+      ],
+      "coords": [
+        11,
+        14
+      ],
+      "in_battle": false,
+      "objects_count": 0,
+      "pixel_stats": {
+        "mean_luma": 0.3361,
+        "top_luma": 0.5707,
+        "bot_luma": 0.0,
+        "bot_white_ratio": 0.0,
+        "dark_frac": 0.4471,
+        "rgb_mean": [
+          0.3032,
+          0.35,
+          0.3508
+        ]
+      },
+      "capture_guard_would_block": false
+    },
+    {
+      "tag": "07_mauville_gym",
+      "stage": "03",
+      "target": "MAUVILLE_CITY_GYM",
+      "target_hex": "0x0A00",
+      "notes": "Stage 03 Gym 3 Electric switches",
+      "status": "CAPTURED",
+      "png": "fly_audit_frames/07_mauville_gym.png",
+      "location": "MAUVILLE CITY GYM",
+      "ram_bank_num": [
+        10,
+        0
+      ],
+      "sb1_bank_num": [
+        10,
+        0
+      ],
+      "coords": [
+        4,
+        20
+      ],
+      "in_battle": false,
+      "objects_count": 0,
+      "pixel_stats": {
+        "mean_luma": 0.2308,
+        "top_luma": 0.4826,
+        "bot_luma": 0.0,
+        "bot_white_ratio": 0.0,
+        "dark_frac": 0.6993,
+        "rgb_mean": [
+          0.2478,
+          0.2366,
+          0.1564
+        ]
+      },
+      "capture_guard_would_block": false
+    },
+    {
+      "tag": "08_lavaridge_gym_1f",
+      "stage": "04",
+      "target": "LAVARIDGE_TOWN_GYM_1F",
+      "target_hex": "0x0401",
+      "notes": "Stage 04 Gym 4 Sand pit warps",
+      "status": "CAPTURED",
+      "png": "fly_audit_frames/08_lavaridge_gym_1f.png",
+      "location": "LAVARIDGE TOWN GYM 1F",
+      "ram_bank_num": [
+        4,
+        1
+      ],
+      "sb1_bank_num": [
+        4,
+        1
+      ],
+      "coords": [
+        13,
+        18
+      ],
+      "in_battle": false,
+      "objects_count": 0,
+      "pixel_stats": {
+        "mean_luma": 0.7199,
+        "top_luma": 0.8047,
+        "bot_luma": 0.604,
+        "bot_white_ratio": 0.0,
+        "dark_frac": 0.0005,
+        "rgb_mean": [
+          0.7359,
+          0.7165,
+          0.6955
+        ]
+      },
+      "capture_guard_would_block": false
+    },
+    {
+      "tag": "09_petalburg_gym",
+      "stage": "05",
+      "target": "PETALBURG_CITY_GYM",
+      "target_hex": "0x0801",
+      "notes": "Stage 05 Gym 5 2-door puzzle",
+      "status": "CAPTURED",
+      "png": "fly_audit_frames/09_petalburg_gym.png",
+      "location": "PETALBURG CITY GYM",
+      "ram_bank_num": [
+        8,
+        1
+      ],
+      "sb1_bank_num": [
+        8,
+        1
+      ],
+      "coords": [
+        4,
+        111
+      ],
+      "in_battle": false,
+      "objects_count": 0,
+      "pixel_stats": {
+        "mean_luma": 0.2637,
+        "top_luma": 0.4933,
+        "bot_luma": 0.0,
+        "bot_white_ratio": 0.0,
+        "dark_frac": 0.6649,
+        "rgb_mean": [
+          0.2933,
+          0.2687,
+          0.1606
+        ]
+      },
+      "capture_guard_would_block": false
+    },
+    {
+      "tag": "10_fortree_gym",
+      "stage": "06",
+      "target": "FORTREE_CITY_GYM",
+      "target_hex": "0x0C01",
+      "notes": "Stage 06 Gym 6 Rotating bar puzzle",
+      "status": "CAPTURED",
+      "png": "fly_audit_frames/10_fortree_gym.png",
+      "location": "FORTREE CITY GYM",
+      "ram_bank_num": [
+        12,
+        1
+      ],
+      "sb1_bank_num": [
+        12,
+        1
+      ],
+      "coords": [
+        15,
+        24
+      ],
+      "in_battle": false,
+      "objects_count": 0,
+      "pixel_stats": {
+        "mean_luma": 0.3058,
+        "top_luma": 0.5688,
+        "bot_luma": 0.0,
+        "bot_white_ratio": 0.0,
+        "dark_frac": 0.5561,
+        "rgb_mean": [
+          0.3019,
+          0.3212,
+          0.2366
+        ]
+      },
+      "capture_guard_would_block": false
+    },
+    {
+      "tag": "11_mossdeep_gym",
+      "stage": "07",
+      "target": "MOSSDEEP_CITY_GYM",
+      "target_hex": "0x0E00",
+      "notes": "Stage 07 Gym 7 Warp + 2v2 battle",
+      "status": "CAPTURED",
+      "png": "fly_audit_frames/11_mossdeep_gym.png",
+      "location": "MOSSDEEP CITY GYM",
+      "ram_bank_num": [
+        14,
+        0
+      ],
+      "sb1_bank_num": [
+        14,
+        0
+      ],
+      "coords": [
+        6,
+        35
+      ],
+      "in_battle": false,
+      "objects_count": 0,
+      "pixel_stats": {
+        "mean_luma": 0.2646,
+        "top_luma": 0.5085,
+        "bot_luma": 0.0,
+        "bot_white_ratio": 0.0,
+        "dark_frac": 0.6026,
+        "rgb_mean": [
+          0.2772,
+          0.2583,
+          0.2641
+        ]
+      },
+      "capture_guard_would_block": false
+    },
+    {
+      "tag": "12_route_124",
+      "stage": "08",
+      "target": "ROUTE_124",
+      "target_hex": "0x0027",
+      "notes": "Stage 08 Ocean Surf + Dive tiles",
+      "status": "CAPTURED",
+      "png": "fly_audit_frames/12_route_124.png",
+      "location": "ROUTE 124",
+      "ram_bank_num": [
+        0,
+        39
+      ],
+      "sb1_bank_num": [
+        0,
+        39
+      ],
+      "coords": [
+        20,
+        40
+      ],
+      "in_battle": false,
+      "objects_count": 0,
+      "pixel_stats": {
+        "mean_luma": 0.497,
+        "top_luma": 0.5422,
+        "bot_luma": 0.4822,
+        "bot_white_ratio": 0.0004,
+        "dark_frac": 0.003,
+        "rgb_mean": [
+          0.3967,
+          0.4922,
+          0.7853
+        ]
+      },
+      "capture_guard_would_block": false
+    },
+    {
+      "tag": "13_sootopolis_gym_1f",
+      "stage": "08",
+      "target": "SOOTOPOLIS_CITY_GYM_1F",
+      "target_hex": "0x0F00",
+      "notes": "Stage 08 Gym 8 Cracked ice puzzle",
+      "status": "CAPTURED",
+      "png": "fly_audit_frames/13_sootopolis_gym_1f.png",
+      "location": "SOOTOPOLIS CITY GYM 1F",
+      "ram_bank_num": [
+        15,
+        0
+      ],
+      "sb1_bank_num": [
+        15,
+        0
+      ],
+      "coords": [
+        8,
+        25
+      ],
+      "in_battle": false,
+      "objects_count": 0,
+      "pixel_stats": {
+        "mean_luma": 0.3671,
+        "top_luma": 0.6618,
+        "bot_luma": 0.0,
+        "bot_white_ratio": 0.0,
+        "dark_frac": 0.4469,
+        "rgb_mean": [
+          0.3473,
+          0.3691,
+          0.4084
+        ]
+      },
+      "capture_guard_would_block": false
+    },
+    {
+      "tag": "14_sky_pillar_3f",
+      "stage": "08",
+      "target": "SKY_PILLAR_3F",
+      "target_hex": "0x1851",
+      "notes": "Stage 08 Sky Pillar cracked bike floor (Group 24)",
+      "status": "CAPTURED",
+      "png": "fly_audit_frames/14_sky_pillar_3f.png",
+      "location": "Map_18_51",
+      "ram_bank_num": [
+        24,
+        81
+      ],
+      "sb1_bank_num": [
+        24,
+        81
+      ],
+      "coords": [
+        3,
+        2
+      ],
+      "in_battle": false,
+      "objects_count": 0,
+      "pixel_stats": {
+        "mean_luma": 0.3088,
+        "top_luma": 0.2663,
+        "bot_luma": 0.287,
+        "bot_white_ratio": 0.0,
+        "dark_frac": 0.3606,
+        "rgb_mean": [
+          0.3114,
+          0.2989,
+          0.3532
+        ]
+      },
+      "capture_guard_would_block": false
+    },
+    {
+      "tag": "15_victory_road_b1f",
+      "stage": "09",
+      "target": "VICTORY_ROAD_B1F",
+      "target_hex": "0x182C",
+      "notes": "Stage 09 Dark Cave + Flash + Strength/RockSmash (Group 24)",
+      "status": "CAPTURED",
+      "png": "fly_audit_frames/15_victory_road_b1f.png",
+      "location": "Map_18_2C",
+      "ram_bank_num": [
+        24,
+        44
+      ],
+      "sb1_bank_num": [
+        24,
+        44
+      ],
+      "coords": [
+        30,
+        25
+      ],
+      "in_battle": false,
+      "objects_count": 0,
+      "pixel_stats": {
+        "mean_luma": 0.079,
+        "top_luma": 0.1933,
+        "bot_luma": 0.0,
+        "bot_white_ratio": 0.0,
+        "dark_frac": 0.8622,
+        "rgb_mean": [
+          0.0845,
+          0.0761,
+          0.0792
+        ]
+      },
+      "capture_guard_would_block": false
+    },
+    {
+      "tag": "16_sidneys_room",
+      "stage": "09",
+      "target": "EVER_GRANDE_CITY_SIDNEYS_ROOM",
+      "target_hex": "0x1000",
+      "notes": "Stage 09 Elite Four Gauntlet Room 1",
+      "status": "CAPTURED",
+      "png": "fly_audit_frames/16_sidneys_room.png",
+      "location": "EVER GRANDE CITY SIDNEYS ROOM",
+      "ram_bank_num": [
+        16,
+        0
+      ],
+      "sb1_bank_num": [
+        16,
+        0
+      ],
+      "coords": [
+        6,
+        8
+      ],
+      "in_battle": false,
+      "objects_count": 0,
+      "pixel_stats": {
+        "mean_luma": 0.4758,
+        "top_luma": 0.5109,
+        "bot_luma": 0.3793,
+        "bot_white_ratio": 0.0,
+        "dark_frac": 0.1396,
+        "rgb_mean": [
+          0.507,
+          0.4722,
+          0.4131
+        ]
+      },
+      "capture_guard_would_block": false
+    }
+  ]
+}

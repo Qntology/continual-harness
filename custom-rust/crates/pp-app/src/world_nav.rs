@@ -20,6 +20,8 @@ pub struct ObjInfo {
     pub graphics_id: String,
     pub movement_type: String,
     pub trainer_type: String,
+    pub range_x: i32,
+    pub range_y: i32,
 }
 
 #[derive(Debug, Clone)]
@@ -49,11 +51,6 @@ impl LiveMapData {
         let up = raw.trim().to_ascii_uppercase();
         let trimmed = up.strip_prefix("MAP_").unwrap_or(&up);
         let mut key: String = trimmed.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-        // Server sometimes reports "ROUTE104NORTH" / "ROUTE104SOUTH" -> normalize to "ROUTE104" if needed,
-        // while keeping "MAYS" / "BRENDANS" / "1F" / "2F" distinct.
-        if key.ends_with("POKEMONCENTER") {
-            key.push_str("1F");
-        }
         if let Some(stripped) = key.strip_suffix("ALT") {
             key = stripped.to_string();
         }
@@ -117,6 +114,8 @@ impl LiveMapData {
                                 .and_then(|t| t.as_str())
                                 .unwrap_or("")
                                 .to_string(),
+                            range_x: o.get("movement_range_x").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
+                            range_y: o.get("movement_range_y").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
                         })
                     })
                     .collect()
@@ -255,10 +254,65 @@ impl LiveMapData {
     }
 
     pub fn is_walkable_tile(ch: char) -> bool {
-        matches!(ch, '.' | '~' | 'D' | 'S' | '&' | 'P' | 'I')
+        matches!(ch, '.' | '~' | 'D' | 'S' | '&' | 'P' | 'I' | '^')
     }
 
-    /// Filter out unused bedroom/secret-base decoration template slots (`OBJ_EVENT_GFX_VAR_*`).
+    #[allow(dead_code)]
+    pub fn is_walkable_with_surf(ch: char, can_surf: bool) -> bool {
+        Self::is_walkable_tile(ch) || (can_surf && ch == 'W')
+    }
+
+    /// True if this indoor map is a trainer arena (Gym/Hideout/etc. with >= 2 trainers and zero tall grass).
+    pub fn is_trainer_arena(&self) -> bool {
+        self.connections.is_empty()
+            && !self.grid.iter().flatten().any(|&c| c == '~')
+            && self.objects.iter().filter(|o| !o.trainer_type.is_empty() && o.trainer_type != "TRAINER_TYPE_NONE").count() >= 2
+    }
+
+    /// True if `o` is a static HM or field blocker (Cuttable Tree, Breakable Rock, Strength Boulder, Berry Tree, Kecleon, Sudowoodo).
+    pub fn is_hm_or_static_blocker(o: &ObjInfo) -> bool {
+        o.graphics_id.contains("CUTTABLE_TREE")
+            || o.graphics_id.contains("BREAKABLE_ROCK")
+            || o.graphics_id.contains("PUSHABLE_BOULDER")
+            || o.graphics_id.contains("BERRY_TREE")
+            || o.graphics_id.contains("KECLEON")
+            || o.graphics_id.contains("SUDOWOODO")
+    }
+
+    /// True if `o` is a moving/wandering/patrolling NPC.
+    pub fn is_wandering_npc(o: &ObjInfo) -> bool {
+        o.movement_type.contains("WANDER")
+            || o.movement_type.contains("WALK")
+            || o.movement_type.contains("RUN")
+            || o.movement_type.contains("COPY_PLAYER")
+            || o.movement_type.contains("JOG")
+    }
+
+    /// True if `(x, y)` lies inside any wandering/patrolling NPC's patrol bounding box.
+    pub fn is_inside_wandering_npc_box(&self, x: i32, y: i32) -> bool {
+        self.objects.iter().any(|o| {
+            !o.graphics_id.contains("VAR_")
+                && Self::is_wandering_npc(o)
+                && (x - o.x).abs() <= o.range_x.max(1)
+                && (y - o.y).abs() <= o.range_y.max(1)
+        })
+    }
+
+    /// ALL solid static/stationary obstacles for A* (`obj_set`): includes ALL 6 HM/static blockers + stationary NPCs + trainers + pickups.
+    pub fn solid_obstacles(&self) -> Vec<&ObjInfo> {
+        let var_count = self
+            .objects
+            .iter()
+            .filter(|o| o.graphics_id.contains("VAR_"))
+            .count();
+        self.objects
+            .iter()
+            .filter(|o| !(var_count >= 4 && o.graphics_id.contains("VAR_")))
+            .filter(|o| Self::is_hm_or_static_blocker(o) || !Self::is_wandering_npc(o))
+            .collect()
+    }
+
+    /// Interactable targets ONLY: excludes `VAR_*` decoration templates AND static HM/field blockers (unless HM-ready).
     pub fn real_objects(&self) -> Vec<&ObjInfo> {
         let var_count = self
             .objects
@@ -269,8 +323,7 @@ impl LiveMapData {
             .iter()
             .filter(|o| {
                 !(var_count >= 4 && o.graphics_id.contains("VAR_"))
-                    && !o.graphics_id.contains("BERRY_TREE")
-                    && !o.graphics_id.contains("CUTTABLE_TREE")
+                    && !Self::is_hm_or_static_blocker(o)
             })
             .collect()
     }
@@ -393,9 +446,9 @@ pub fn astar_path_field(
         .filter(|&p| p != (sx, sy) && p != (gx, gy))
         .collect();
     let real_objs = map.real_objects();
-    let obj_set: HashSet<(i32, i32)> = real_objs
+    let solid_objs = map.solid_obstacles();
+    let obj_set: HashSet<(i32, i32)> = solid_objs
         .iter()
-        .filter(|o| !o.movement_type.contains("WANDER") && !o.movement_type.contains("WALK"))
         .map(|o| (o.x, o.y))
         .filter(|&p| p != (sx, sy) && p != (gx, gy))
         .collect();
@@ -560,14 +613,33 @@ pub fn resolve_warp_tile(map: &LiveMapData, wx: i32, wy: i32) -> ((i32, i32), Op
     if map.cell(wx, wy + 1) == Some('S') {
         return ((wx, wy + 1), Some(Button::Up));
     }
+    if map.cell(wx, wy - 1) == Some('S') && map.cell(wx, wy + 1).is_none_or(|c| !LiveMapData::is_walkable_tile(c)) {
+        return ((wx, wy - 1), Some(Button::Down));
+    }
     let has_walkable_nbr = [(0, 1), (0, -1), (1, 0), (-1, 0)]
         .into_iter()
         .any(|(dx, dy)| map.cell(wx + dx, wy + dy).is_some_and(LiveMapData::is_walkable_tile));
     if map.cell(wx, wy).is_some_and(LiveMapData::is_walkable_tile) && has_walkable_nbr {
-        let push = if wy == map.height - 1 || map.cell(wx, wy + 1).is_none() {
+        let push = if wy == map.height - 1
+            || map.cell(wx, wy + 1).is_none()
+            || (map.cell(wx, wy + 1) == Some('#') && map.cell(wx, wy - 1).is_some_and(LiveMapData::is_walkable_tile))
+        {
             Some(Button::Down)
-        } else if wy == 0 || map.cell(wx, wy - 1).is_none() {
+        } else if wy == 0
+            || map.cell(wx, wy - 1).is_none()
+            || (map.cell(wx, wy - 1) == Some('#') && map.cell(wx, wy + 1).is_some_and(LiveMapData::is_walkable_tile))
+        {
             Some(Button::Up)
+        } else if wx == map.width - 1
+            || map.cell(wx + 1, wy).is_none()
+            || (map.cell(wx + 1, wy) == Some('#') && map.cell(wx - 1, wy).is_some_and(LiveMapData::is_walkable_tile))
+        {
+            Some(Button::Right)
+        } else if wx == 0
+            || map.cell(wx - 1, wy).is_none()
+            || (map.cell(wx - 1, wy) == Some('#') && map.cell(wx + 1, wy).is_some_and(LiveMapData::is_walkable_tile))
+        {
+            Some(Button::Left)
         } else if wx >= map.width / 2
             && (map.cell(wx + 1, wy) == Some('#') || map.cell(wx + 1, wy).is_none())
         {
@@ -576,12 +648,6 @@ pub fn resolve_warp_tile(map: &LiveMapData, wx: i32, wy: i32) -> ((i32, i32), Op
             && (map.cell(wx - 1, wy) == Some('#') || map.cell(wx - 1, wy).is_none())
         {
             Some(Button::Left)
-        } else if map.cell(wx - 1, wy) == Some('#') {
-            Some(Button::Left)
-        } else if map.cell(wx + 1, wy) == Some('#') {
-            Some(Button::Right)
-        } else if map.cell(wx, wy - 1) == Some('#') {
-            Some(Button::Up)
         } else {
             Some(Button::Down)
         };
@@ -724,6 +790,9 @@ pub enum ExploreGoal {
         tile: (i32, i32),
         push: Option<Button>,
     },
+    WalkTile {
+        target: (i32, i32),
+    },
 }
 
 /// Online-discovered Hoenn world graph (starts empty; builds purely from `/mcp/get_map_data`).
@@ -737,6 +806,8 @@ pub struct DynamicWorldGraph {
     pub non_heal_hubs: HashSet<String>,
     pub confirmed_heal_hubs: HashSet<String>,
     pub mart_hubs: HashSet<String>,
+    pub arena_maps: HashSet<String>,
+    pub key_aliases: HashMap<String, String>,
     pub service_maps: HashSet<String>,
     pub cleared_minor_rooms: HashSet<String>,
     pub wall_swept_maps: HashSet<String>,
@@ -746,12 +817,22 @@ pub struct DynamicWorldGraph {
     pub blocked_edges: HashSet<String>,
     pub blocked_border_tiles: HashSet<(String, i32, i32)>,
     pub virtual_obstacles: HashSet<(String, i32, i32)>,
+    pub temp_dynamic_obstacles: HashMap<(String, i32, i32), u32>,
     pub blocked_moves: HashSet<(String, i32, i32, i32, i32)>,
     pub current_map: String,
+    pub prev_map: String,
+    pub grass_maps: HashSet<String>,
+    pub arena_whiteouts: HashMap<String, (u32, u32)>,
+    pub arena_retreat_maps: HashSet<String>,
     pub epoch: usize,
     pub active_goal: Option<(String, ExploreGoal, u32)>,
     pub recent_maps: VecDeque<String>,
     pub used_warp_entries: HashMap<(String, String), Vec<(i32, i32)>>,
+    pub goal_timeouts: HashMap<String, u8>,
+    pub goal_attempt_steps: HashMap<String, u32>,
+    pub transitions_since_new_map: u32,
+    pub last_need_heal: bool,
+    pub sds: crate::sds_nav::SdsNavState,
 }
 
 impl Default for DynamicWorldGraph {
@@ -772,6 +853,8 @@ impl DynamicWorldGraph {
             non_heal_hubs: HashSet::new(),
             confirmed_heal_hubs: HashSet::new(),
             mart_hubs: HashSet::new(),
+            arena_maps: HashSet::new(),
+            key_aliases: HashMap::new(),
             service_maps: HashSet::new(),
             cleared_minor_rooms: HashSet::new(),
             wall_swept_maps: HashSet::new(),
@@ -781,12 +864,22 @@ impl DynamicWorldGraph {
             blocked_edges: HashSet::new(),
             blocked_border_tiles: HashSet::new(),
             virtual_obstacles: HashSet::new(),
+            temp_dynamic_obstacles: HashMap::new(),
             blocked_moves: HashSet::new(),
             current_map: String::new(),
+            prev_map: String::new(),
+            grass_maps: HashSet::new(),
+            arena_whiteouts: HashMap::new(),
+            arena_retreat_maps: HashSet::new(),
             epoch: 0,
             active_goal: None,
             recent_maps: VecDeque::new(),
             used_warp_entries: HashMap::new(),
+            goal_timeouts: HashMap::new(),
+            goal_attempt_steps: HashMap::new(),
+            transitions_since_new_map: 0,
+            last_need_heal: false,
+            sds: crate::sds_nav::SdsNavState::new(),
         }
     }
 
@@ -800,16 +893,80 @@ impl DynamicWorldGraph {
         self.heal_hubs.iter().any(|k| !self.non_heal_hubs.contains(k))
     }
 
+    pub fn record_arena_whiteout(&mut self, arena_key: &str, party_lv: u32) -> u32 {
+        let entry = self.arena_whiteouts.entry(arena_key.to_string()).or_insert((0, 0));
+        entry.0 += 1;
+        entry.1 = entry.1.max(party_lv);
+        entry.0
+    }
+
+    pub fn on_party_level_up(&mut self, new_party_lv: u32) -> Vec<String> {
+        let unlocked: Vec<String> = self
+            .arena_whiteouts
+            .iter()
+            .filter_map(|(k, &(_, lv))| (lv < new_party_lv).then_some(k.clone()))
+            .collect();
+        for k in &unlocked {
+            self.visit_counts.remove(k);
+            self.epoch_visited.remove(k);
+            self.used_warp_entries.retain(|(_, dst), _| dst != k);
+            self.goal_attempt_steps.retain(|gk, _| !gk.contains(k));
+        }
+        unlocked
+    }
+
+    pub fn arena_needs_grind(&self, map_key: &str, party_lv: u32) -> bool {
+        self.arena_whiteouts
+            .get(map_key)
+            .is_some_and(|&(cnt, lv)| cnt >= 2 && party_lv <= lv)
+    }
+
+    pub fn any_arena_needs_grind(&self, party_lv: u32) -> bool {
+        self.arena_whiteouts
+            .values()
+            .any(|&(cnt, lv)| cnt >= 2 && party_lv <= lv)
+    }
+
     #[allow(dead_code)]
     pub fn has_town_with_unvisited_warps(&self) -> bool {
         self.edges.values().any(|es| {
             es.iter().any(|e| {
                 !self.blocked_edges.contains(&e.edge_id)
                     && matches!(e.kind, DynamicEdgeKind::Warp { .. })
-                    && e.dest_key.contains("POKEMONCENTER")
                     && self.visit_counts.get(&e.dest_key).copied().unwrap_or(0) == 0
             })
         })
+    }
+
+    /// Decrement TTL on temporary dynamic NPC obstacles; remove expired ones so corridors reopen.
+    pub fn tick_temp_obstacles(&mut self) {
+        self.temp_dynamic_obstacles.retain(|_, ttl| {
+            if *ttl <= 1 {
+                false
+            } else {
+                *ttl -= 1;
+                true
+            }
+        });
+    }
+
+    pub fn mark_temp_dynamic_obstacle(&mut self, map_key: &str, x: i32, y: i32, ttl: u32) {
+        self.temp_dynamic_obstacles.insert((map_key.to_string(), x, y), ttl.max(1));
+    }
+
+    /// Combined static virtual obstacles + active temporary dynamic NPC obstacles.
+    pub fn effective_blocked_tiles(&self) -> HashSet<(String, i32, i32)> {
+        let mut out = self.virtual_obstacles.clone();
+        for k in self.temp_dynamic_obstacles.keys() {
+            out.insert(k.clone());
+        }
+        out
+    }
+
+    #[allow(dead_code)]
+    pub fn resolve_key(&self, raw: &str) -> String {
+        let k = LiveMapData::canonical_key(raw);
+        self.key_aliases.get(&k).cloned().unwrap_or(k)
     }
 
     fn has_unvisited_neighbor(&self, map_key: &str) -> bool {
@@ -841,8 +998,13 @@ impl DynamicWorldGraph {
             self.blocked_edges.clear();
             self.blocked_border_tiles.clear();
             self.virtual_obstacles.clear();
+            self.temp_dynamic_obstacles.clear();
             self.blocked_moves.clear();
             self.active_goal = None;
+            self.goal_timeouts.clear();
+            self.goal_attempt_steps.clear();
+            self.transitions_since_new_map = 0;
+            self.sds.reset_on_epoch();
         }
         self.epoch_visited.insert(map.map_key.clone());
         if map.has_service_counter() {
@@ -851,9 +1013,20 @@ impl DynamicWorldGraph {
         if map.has_shop_counter() {
             self.mart_hubs.insert(map.map_key.clone());
         }
+        if map.is_trainer_arena() {
+            self.arena_maps.insert(map.map_key.clone());
+        }
+        if map.grid.iter().flatten().any(|&c| c == '~') {
+            self.grass_maps.insert(map.map_key.clone());
+        }
         let is_ground_service = map.is_ground_service_facility();
         if is_ground_service {
             self.heal_hubs.insert(map.map_key.clone());
+            if let Some(stem) = map.map_key.strip_suffix("1F") {
+                if !stem.is_empty() {
+                    self.key_aliases.insert(stem.to_string(), map.map_key.clone());
+                }
+            }
         }
         let empty_blk = HashSet::new();
         let reachable_borders = map
@@ -869,7 +1042,14 @@ impl DynamicWorldGraph {
                 astar_exact(map, wt, &empty_blk, false).is_some()
             })
             .count();
-        if !map.has_service_counter() && (map.connections.is_empty() || (reachable_borders <= 1 && reachable_warps == 0)) {
+        let is_passthrough_dungeon = map.connections.is_empty()
+            && (map.width * map.height) > 200
+            && !map.is_trainer_arena()
+            && !map.has_service_counter();
+        if !map.has_service_counter()
+            && !is_passthrough_dungeon
+            && (map.connections.is_empty() || (reachable_borders <= 1 && reachable_warps == 0))
+        {
             let has_pending = map.real_objects().iter().any(|o| {
                 let key = Self::obj_key(&map.map_key, o);
                 if self.interacted_keys.contains(&key)
@@ -895,11 +1075,10 @@ impl DynamicWorldGraph {
                     .collect();
                 if map.connections.is_empty()
                     && !map.has_service_counter()
+                    && !map.is_trainer_arena()
                     && (map.width * map.height) <= 120
                     && distinct_warp_dests.len() <= 1
                     && map.real_objects().len() <= 4
-                    && !map.map_key.contains("LAB")
-                    && !map.map_key.contains("GYM")
                 {
                     self.cleared_minor_rooms.insert(map.map_key.clone());
                 }
@@ -908,17 +1087,48 @@ impl DynamicWorldGraph {
             self.pending_object_maps.remove(&map.map_key);
         }
         if self.current_map != map.map_key {
-            if self.visit_counts.is_empty() {
-                for w in &map.warps {
-                    let dk = LiveMapData::canonical_key(&w.dest_map);
-                    if dk.contains("GYM") && (w.x - map.player.0).abs() + (w.y - map.player.1).abs() <= 1 {
-                        self.visit_counts.entry(dk.clone()).or_insert(1);
-                        self.epoch_visited.insert(dk);
-                    }
+            if !self.current_map.is_empty() {
+                let prev_map = self.current_map.clone();
+                if let Some((wx, wy)) = map
+                    .warps
+                    .iter()
+                    .filter(|w| LiveMapData::canonical_key(&w.dest_map) == prev_map)
+                    .filter_map(|w| {
+                        let d = (w.x - map.player.0).abs() + (w.y - map.player.1).abs();
+                        (d <= 4).then_some((d, (w.x, w.y)))
+                    })
+                    .min_by_key(|(d, _)| *d)
+                    .map(|(_, xy)| xy)
+                {
+                    self.used_warp_entries
+                        .entry((map.map_key.clone(), prev_map))
+                        .or_default()
+                        .push((wx, wy));
                 }
             }
+            self.prev_map = self.current_map.clone();
             self.current_map = map.map_key.clone();
-            *self.visit_counts.entry(map.map_key.clone()).or_insert(0) += 1;
+            let cur_mk = map.map_key.clone();
+            self.goal_attempt_steps.retain(|k, _| !k.contains(&cur_mk));
+            let vc_now = {
+                let c = self.visit_counts.entry(map.map_key.clone()).or_insert(0);
+                *c += 1;
+                *c
+            };
+            if vc_now == 1 {
+                self.transitions_since_new_map = 0;
+            } else if !self.blocked_edges.is_empty() {
+                self.transitions_since_new_map += 1;
+            }
+            if self.transitions_since_new_map >= 12 && !self.blocked_edges.is_empty() {
+                self.blocked_edges.clear();
+                self.blocked_border_tiles.clear();
+                self.virtual_obstacles.clear();
+                self.temp_dynamic_obstacles.clear();
+                self.blocked_moves.clear();
+                self.cleared_minor_rooms.clear();
+                self.transitions_since_new_map = 0;
+            }
             self.entry_tile.insert(map.map_key.clone(), map.player);
             self.active_goal = None;
             self.recent_maps.push_back(map.map_key.clone());
@@ -937,6 +1147,7 @@ impl DynamicWorldGraph {
                 self.blocked_edges.clear();
                 self.blocked_border_tiles.clear();
                 self.virtual_obstacles.clear();
+            self.temp_dynamic_obstacles.clear();
                 self.blocked_moves.clear();
                 self.recent_maps.clear();
                 self.epoch_visited.insert(m0);
@@ -995,27 +1206,35 @@ impl DynamicWorldGraph {
     }
 
     pub fn record_edge_alias(&mut self, from_map: &str, edge_id: &str, actual_dest: &str) {
-        if let Some(es) = self.edges.get(from_map) {
+        let alias_info: Option<(String, Option<(i32, i32)>)> = self.edges.get(from_map).and_then(|es| {
             if es.iter().any(|x| x.dest_key == actual_dest) {
-                return;
+                return None;
             }
-            if let Some(e) = es.iter().find(|x| x.edge_id == edge_id) {
-                if e.dest_key != actual_dest {
-                    let nom = e.dest_key.clone();
-                    let vc = self.visit_counts.entry(nom.clone()).or_insert(0);
-                    *vc += 1;
-                    self.epoch_visited.insert(nom.clone());
-                    if *vc >= 2
-                        && !nom.contains("WOODS")
-                        && !nom.contains("CAVE")
-                        && !nom.contains("TUNNEL")
-                        && !nom.contains("GYM")
-                        && !nom.contains("LAB")
-                        && !nom.contains("ROUTE")
-                    {
-                        self.cleared_minor_rooms.insert(nom);
-                    }
-                }
+            es.iter().find(|x| x.edge_id == edge_id).and_then(|e| {
+                (e.dest_key != actual_dest).then(|| {
+                    let coords = match e.kind {
+                        DynamicEdgeKind::Warp { x, y } => Some((x, y)),
+                        DynamicEdgeKind::Border { .. } => None,
+                    };
+                    (e.dest_key.clone(), coords)
+                })
+            })
+        });
+        if let Some((nom, coords)) = alias_info {
+            let vc = self.visit_counts.entry(nom.clone()).or_insert(0);
+            *vc += 1;
+            self.epoch_visited.insert(nom.clone());
+            if *vc >= 2
+                && !self.arena_maps.contains(&nom)
+                && !self.service_maps.contains(&nom)
+            {
+                self.cleared_minor_rooms.insert(nom.clone());
+            }
+            if let Some(xy) = coords {
+                self.used_warp_entries
+                    .entry((from_map.to_string(), nom))
+                    .or_default()
+                    .push(xy);
             }
         }
     }
@@ -1077,42 +1296,7 @@ impl DynamicWorldGraph {
         self.blocked_moves.insert((map_key.to_string(), fx, fy, tx, ty));
     }
 
-    /// Filter out inactive Porymap decoration-slot clusters (`OBJ_EVENT_GFX_VAR_*`).
-    fn active_objects<'a>(&self, map: &'a LiveMapData) -> Vec<&'a ObjInfo> {
-        map.real_objects()
-    }
-
-    fn find_best_uninteracted_obj(&self, map: &LiveMapData, avoid_grass: bool) -> Option<ExploreGoal> {
-        let mut best_obj: Option<(i32, ExploreGoal)> = None;
-        for o in self.active_objects(map) {
-            let key = Self::obj_key(&map.map_key, o);
-            if self.interacted_keys.contains(&key) {
-                continue;
-            }
-            for (dx, dy, face) in [(0, 1, Button::Up), (0, -1, Button::Down), (-1, 0, Button::Right), (1, 0, Button::Left)] {
-                let (ax, ay) = (o.x + dx, o.y + dy);
-                if !map.cell(ax, ay).is_some_and(LiveMapData::is_walkable_tile) {
-                    continue;
-                }
-                let Some(path) = astar_exact_field(map, (ax, ay), &self.virtual_obstacles, avoid_grass, Some(&self.visit_heat), Some(&self.blocked_moves)) else {
-                    continue;
-                };
-                let mut dist = path.len() as i32;
-                if avoid_grass && o.trainer_type != "TRAINER_TYPE_NONE" && !o.trainer_type.is_empty() {
-                    dist += 15;
-                }
-                if o.movement_type.contains("WANDER") || o.movement_type.contains("WALK") {
-                    dist += 25;
-                }
-                if best_obj.as_ref().is_none_or(|(bd, _)| dist < *bd) {
-                    best_obj = Some((dist, ExploreGoal::Interact { target: (ax, ay), face, key: key.clone() }));
-                }
-            }
-        }
-        best_obj.map(|(_, g)| g)
-    }
-
-    fn bfs_first_hop_to_pred<F>(&self, from: &str, pred: F) -> Option<String>
+    pub fn bfs_first_hop_to_pred<F>(&self, from: &str, pred: F) -> Option<String>
     where
         F: Fn(&str) -> bool,
     {
@@ -1151,6 +1335,35 @@ impl DynamicWorldGraph {
         None
     }
 
+    pub fn bfs_hops_to_pred<F>(&self, from: &str, pred: F) -> usize
+    where
+        F: Fn(&str) -> bool,
+    {
+        if pred(from) {
+            return 0;
+        }
+        let mut q = VecDeque::new();
+        let mut seen = HashSet::new();
+        seen.insert(from.to_string());
+        q.push_back((from.to_string(), 0usize));
+        while let Some((cur, d)) = q.pop_front() {
+            if let Some(es) = self.edges.get(&cur) {
+                for e in es {
+                    if self.blocked_edges.contains(&e.edge_id) {
+                        continue;
+                    }
+                    if pred(&e.dest_key) {
+                        return d + 1;
+                    }
+                    if seen.insert(e.dest_key.clone()) {
+                        q.push_back((e.dest_key.clone(), d + 1));
+                    }
+                }
+            }
+        }
+        99
+    }
+
     pub fn hops_to_heal_hub(&self, from: &str) -> usize {
         if self.heal_hubs.contains(from) && !self.non_heal_hubs.contains(from) {
             return 0;
@@ -1166,10 +1379,7 @@ impl DynamicWorldGraph {
                         continue;
                     }
                     let is_known_heal = self.heal_hubs.contains(&e.dest_key) && !self.non_heal_hubs.contains(&e.dest_key);
-                    let is_unvisited_center = matches!(e.kind, DynamicEdgeKind::Warp { .. })
-                        && e.dest_key.contains("POKEMONCENTER")
-                        && self.visit_counts.get(&e.dest_key).copied().unwrap_or(0) == 0;
-                    if is_known_heal || is_unvisited_center {
+                    if is_known_heal {
                         return d + 1;
                     }
                     if seen.insert(e.dest_key.clone()) {
@@ -1196,10 +1406,7 @@ impl DynamicWorldGraph {
                         continue;
                     }
                     let is_known_mart = self.mart_hubs.contains(&e.dest_key);
-                    let is_unvisited_mart = matches!(e.kind, DynamicEdgeKind::Warp { .. })
-                        && e.dest_key.contains("MART")
-                        && self.visit_counts.get(&e.dest_key).copied().unwrap_or(0) == 0;
-                    if is_known_mart || is_unvisited_mart {
+                    if is_known_mart {
                         return d + 1;
                     }
                     if seen.insert(e.dest_key.clone()) {
@@ -1211,7 +1418,7 @@ impl DynamicWorldGraph {
         99
     }
 
-    fn resolve_edge_goal(&self, map: &LiveMapData, e: &DynamicEdge) -> Option<ExploreGoal> {
+    pub fn resolve_edge_goal(&self, map: &LiveMapData, e: &DynamicEdge) -> Option<ExploreGoal> {
         match &e.kind {
             DynamicEdgeKind::Warp { x, y } => {
                 let (tile, push) = resolve_warp_tile(map, *x, *y);
@@ -1223,7 +1430,8 @@ impl DynamicWorldGraph {
                 })
             }
             DynamicEdgeKind::Border { dir } => {
-                let (tile, btn) = find_border_to_filtered(map, dir, &self.virtual_obstacles, &self.blocked_border_tiles)?;
+                let eff_blk = self.effective_blocked_tiles();
+                let (tile, btn) = find_border_to_filtered(map, dir, &eff_blk, &self.blocked_border_tiles)?;
                 Some(ExploreGoal::TraverseEdge {
                     dest_key: e.dest_key.clone(),
                     edge_id: e.edge_id.clone(),
@@ -1234,36 +1442,7 @@ impl DynamicWorldGraph {
         }
     }
 
-    pub fn seed_completed_milestones(&mut self, completed: &HashSet<String>) {
-        for m in completed {
-            let key = LiveMapData::canonical_key(m);
-            if key.is_empty() {
-                continue;
-            }
-            self.completed_map_keys.insert(key.clone());
-            if key.contains("HOUSE") || key.contains("BEDROOM") {
-                self.visit_counts.entry(key).or_insert(1);
-            }
-        }
-        if completed.contains("ROUTE_104_SOUTH") && completed.contains("ROUTE_104_NORTH") {
-            self.completed_map_keys.insert("ROUTE104".to_string());
-        }
-        if completed.contains("STARTER_CHOSEN") {
-            for k in [
-                "LITTLEROOTTOWNBRENDANSHOUSE1F",
-                "LITTLEROOTTOWNBRENDANSHOUSE2F",
-                "LITTLEROOTTOWNMAYSHOUSE1F",
-                "LITTLEROOTTOWNMAYSHOUSE2F",
-                "LITTLEROOTTOWNPROFESSORBIRCHSLAB",
-            ] {
-                self.visit_counts.entry(k.to_string()).or_insert(1);
-            }
-            for k in ["LITTLEROOTTOWNBRENDANSHOUSE2F", "LITTLEROOTTOWNMAYSHOUSE2F"] {
-                self.cleared_minor_rooms.insert(k.to_string());
-            }
-        }
-    }
-
+    #[allow(dead_code)]
     /// Select the next general exploration / interaction goal with ZERO hardcoded coordinates or quests.
     pub fn plan_next_goal(
         &mut self,
@@ -1274,7 +1453,46 @@ impl DynamicWorldGraph {
         recovery_target: Option<&str>,
         room_exit_blocked: bool,
         allow_wall_sweep: bool,
+        party_lv: u32,
     ) -> Option<ExploreGoal> {
+        self.plan_next_goal_sds(
+            map,
+            avoid_grass,
+            if need_heal { 0.95 } else { 0.0 },
+            if want_shop { 0.85 } else { 0.0 },
+            [0.0; 6],
+            if need_heal { 0.35 } else { 1.0 },
+            recovery_target,
+            None,
+            room_exit_blocked,
+            allow_wall_sweep,
+            party_lv,
+            None,
+        )
+    }
+
+    /// SDS-enabled planner entrypoint receiving continuous urgencies, L1/L3 row boosts, and capabilities.
+    #[allow(clippy::too_many_arguments)]
+    pub fn plan_next_goal_sds(
+        &mut self,
+        map: &LiveMapData,
+        avoid_grass: bool,
+        heal_urgency: f32,
+        shop_urgency: f32,
+        row_boost: [f32; 6],
+        hp_ratio: f32,
+        recovery_target: Option<&str>,
+        macro_target: Option<&str>,
+        room_exit_blocked: bool,
+        allow_wall_sweep: bool,
+        party_lv: u32,
+        caps: Option<&crate::macro_planner::PlayerCapabilities>,
+    ) -> Option<ExploreGoal> {
+        let high_heal = heal_urgency >= 0.50;
+        if high_heal != self.last_need_heal {
+            self.active_goal = None;
+            self.last_need_heal = high_heal;
+        }
         // Goal Hysteresis: continue pursuing active_goal on current map until done, unreachable, or timeout
         let max_goal_steps = ((map.width + map.height) * 2).clamp(45, 220) as u32;
         if let Some((gmap, goal, steps)) = self.active_goal.take() {
@@ -1289,25 +1507,63 @@ impl DynamicWorldGraph {
                         !self.blocked_edges.contains(edge_id)
                             && astar_exact_field(map, *tile, &self.virtual_obstacles, avoid_grass, Some(&self.visit_heat), Some(&self.blocked_moves)).is_some()
                     }
+                    ExploreGoal::WalkTile { target } => {
+                        map.player != *target
+                            && astar_exact_field(map, *target, &self.virtual_obstacles, avoid_grass, Some(&self.visit_heat), Some(&self.blocked_moves)).is_some()
+                    }
                 };
                 if valid && steps < max_goal_steps {
-                    self.active_goal = Some((gmap, goal.clone(), steps + 1));
-                    return Some(goal);
+                    let cap_hit = match &goal {
+                        ExploreGoal::TraverseEdge { edge_id, .. } => {
+                            let c = self.goal_attempt_steps.entry(edge_id.clone()).or_insert(0);
+                            *c += 1;
+                            if *c >= 180 {
+                                self.blocked_edges.insert(edge_id.clone());
+                                self.sds.observe_outcome(false, &map.map_key, &map.map_key);
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        ExploreGoal::Interact { key, .. } if !key.starts_with("heal:") && !key.starts_with("shop:") => {
+                            let c = self.goal_attempt_steps.entry(key.clone()).or_insert(0);
+                            *c += 1;
+                            if *c >= 140 {
+                                self.interacted_keys.insert(key.clone());
+                                self.sds.observe_outcome(false, &map.map_key, &map.map_key);
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        _ => false,
+                    };
+                    if !cap_hit {
+                        self.active_goal = Some((gmap, goal.clone(), steps + 1));
+                        return Some(goal);
+                    }
                 }
                 if steps >= max_goal_steps {
+                    self.sds.observe_outcome(false, &map.map_key, &map.map_key);
                     match &goal {
                         ExploreGoal::Interact { target, key, .. } => {
-                            if (map.player.0 - target.0).abs() + (map.player.1 - target.1).abs() <= 2 {
+                            let cnt = self.goal_timeouts.entry(key.clone()).or_insert(0);
+                            *cnt = cnt.saturating_add(1);
+                            if (map.player.0 - target.0).abs() + (map.player.1 - target.1).abs() <= 2 || *cnt >= 2 {
                                 self.interacted_keys.insert(key.clone());
                             }
                         }
                         ExploreGoal::TraverseEdge { edge_id, tile, .. } => {
+                            let cnt = self.goal_timeouts.entry(edge_id.clone()).or_insert(0);
+                            *cnt = cnt.saturating_add(1);
                             if (map.width * map.height) <= 200
                                 || (map.player.0 - tile.0).abs() + (map.player.1 - tile.1).abs() <= 4
+                                || *cnt >= 2
                             {
                                 self.blocked_edges.insert(edge_id.clone());
                             }
                         }
+                        ExploreGoal::WalkTile { .. } => {}
                     }
                 }
             }
@@ -1316,7 +1572,6 @@ impl DynamicWorldGraph {
             && self.bfs_first_hop_to_pred(&map.map_key, |k| {
                 !self.epoch_visited.contains(k)
                     && !self.cleared_minor_rooms.contains(k)
-                    && !(self.visit_counts.get(k).copied().unwrap_or(0) > 0 && k.contains("HOUSE"))
             }).is_none()
             && self.bfs_first_hop_to_pred(&map.map_key, |k| self.pending_object_maps.contains(k)).is_none()
             && self.bfs_first_hop_to_pred(&map.map_key, |k| self.visit_counts.get(k).copied().unwrap_or(0) == 0).is_none()
@@ -1331,12 +1586,114 @@ impl DynamicWorldGraph {
             self.blocked_edges.clear();
             self.blocked_border_tiles.clear();
             self.virtual_obstacles.clear();
+            self.temp_dynamic_obstacles.clear();
             self.blocked_moves.clear();
+            self.goal_timeouts.clear();
+            self.goal_attempt_steps.clear();
+            self.transitions_since_new_map = 0;
+            self.sds.reset_on_epoch();
         }
-        let mut chosen = self.select_new_goal(map, avoid_grass, need_heal, want_shop, recovery_target, room_exit_blocked, allow_wall_sweep);
+        if allow_wall_sweep
+            && map.connections.is_empty()
+            && !map.has_service_counter()
+            && !map.is_trainer_arena()
+            && (map.width * map.height) <= 120
+            && !self.wall_swept_maps.contains(&map.map_key)
+        {
+            let any_wall_left = (1..map.height).any(|y| {
+                (0..map.width).any(|x| {
+                    let is_north_wall = map.cell(x, y - 1) == Some('#')
+                        || self.virtual_obstacles.contains(&(map.map_key.clone(), x, y - 1));
+                    is_north_wall
+                        && map.cell(x, y).is_some_and(LiveMapData::is_walkable_tile)
+                        && !self.virtual_obstacles.contains(&(map.map_key.clone(), x, y))
+                        && !self.interacted_keys.contains(&format!("wall:{}:{x},{y}", map.map_key))
+                        && astar_exact_field(
+                            map,
+                            (x, y),
+                            &self.virtual_obstacles,
+                            avoid_grass,
+                            Some(&self.visit_heat),
+                            Some(&self.blocked_moves),
+                        )
+                        .is_some()
+                })
+            });
+            if !any_wall_left {
+                self.wall_swept_maps.insert(map.map_key.clone());
+            }
+        }
+        let mut chosen = self.select_new_goal(
+            map,
+            avoid_grass,
+            heal_urgency,
+            shop_urgency,
+            row_boost,
+            hp_ratio,
+            recovery_target,
+            macro_target,
+            room_exit_blocked,
+            allow_wall_sweep,
+            party_lv,
+            caps,
+        );
         if chosen.is_none() && !self.cleared_minor_rooms.is_empty() {
             self.cleared_minor_rooms.clear();
-            chosen = self.select_new_goal(map, avoid_grass, need_heal, want_shop, recovery_target, room_exit_blocked, allow_wall_sweep);
+            chosen = self.select_new_goal(
+                map,
+                avoid_grass,
+                heal_urgency,
+                shop_urgency,
+                row_boost,
+                hp_ratio,
+                recovery_target,
+                macro_target,
+                room_exit_blocked,
+                allow_wall_sweep,
+                party_lv,
+                caps,
+            );
+        }
+        if let Some(ref g) = chosen {
+            let cap_hit = match g {
+                ExploreGoal::TraverseEdge { edge_id, .. } => {
+                    let c = self.goal_attempt_steps.entry(edge_id.clone()).or_insert(0);
+                    *c += 1;
+                    if *c >= 180 {
+                        self.blocked_edges.insert(edge_id.clone());
+                        true
+                    } else {
+                        false
+                    }
+                }
+                ExploreGoal::Interact { key, .. } if !key.starts_with("heal:") && !key.starts_with("shop:") => {
+                    let c = self.goal_attempt_steps.entry(key.clone()).or_insert(0);
+                    *c += 1;
+                    if *c >= 140 {
+                        self.interacted_keys.insert(key.clone());
+                        true
+                    } else {
+                        false
+                    }
+                }
+                _ => false,
+            };
+            if cap_hit {
+                chosen = self.select_new_goal(
+                    map,
+                    avoid_grass,
+                    heal_urgency,
+                    shop_urgency,
+                    row_boost,
+                    hp_ratio,
+                    recovery_target,
+                    macro_target,
+                    room_exit_blocked,
+                    allow_wall_sweep,
+                    party_lv,
+                    caps,
+                );
+            }
         }
         if let Some(ref g) = chosen {
             self.active_goal = Some((map.map_key.clone(), g.clone(), 0));
@@ -1344,548 +1701,211 @@ impl DynamicWorldGraph {
         chosen
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn select_new_goal(
-        &self,
+        &mut self,
         map: &LiveMapData,
         avoid_grass: bool,
-        need_heal: bool,
-        want_shop: bool,
+        heal_urgency: f32,
+        shop_urgency: f32,
+        row_boost: [f32; 6],
+        hp_ratio: f32,
         recovery_target: Option<&str>,
+        macro_target: Option<&str>,
         room_exit_blocked: bool,
         allow_wall_sweep: bool,
+        party_lv: u32,
+        caps: Option<&crate::macro_planner::PlayerCapabilities>,
     ) -> Option<ExploreGoal> {
-        let has_valid_heal_hub = self.has_valid_heal_hub();
-        // 1. Heal priority if party low HP/PP and a ground-floor service facility has been discovered (supports multi-heal)
-        if need_heal {
-            if map.is_ground_service_facility() && !self.non_heal_hubs.contains(&map.map_key) {
-                for o in self.active_objects(map) {
-                    let key = format!("heal:{}:{},{}", map.map_key, o.x, o.y);
-                    if map.is_north_counter_attendant(o)
-                        && astar_exact_field(map, (o.x, o.y + 2), &self.virtual_obstacles, avoid_grass, Some(&self.visit_heat), Some(&self.blocked_moves)).is_some()
-                    {
-                        return Some(ExploreGoal::Interact {
-                            target: (o.x, o.y + 2),
-                            face: Button::Up,
-                            key,
-                        });
-                    }
-                }
-            } else if let Some(eid) = self.bfs_first_hop_to_pred(&map.map_key, |k| {
-                self.heal_hubs.contains(k) && !self.non_heal_hubs.contains(k)
-            }) {
-                if let Some(e) = self.edges.get(&map.map_key).and_then(|v| v.iter().find(|x| x.edge_id == eid)) {
-                    if let Some(g) = self.resolve_edge_goal(map, e) {
-                        return Some(g);
-                    }
-                }
-            } else if !has_valid_heal_hub {
-                let mut best_warp: Option<((u8, usize), ExploreGoal)> = None;
-                if let Some(es) = self.edges.get(&map.map_key) {
-                    for e in es {
-                        if self.blocked_edges.contains(&e.edge_id)
-                            || !matches!(e.kind, DynamicEdgeKind::Warp { .. })
-                            || !e.dest_key.contains("POKEMONCENTER")
-                            || self.visit_counts.get(&e.dest_key).copied().unwrap_or(0) != 0
-                        {
-                            continue;
-                        }
-                        if let Some(g) = self.resolve_edge_goal(map, e) {
-                            if let ExploreGoal::TraverseEdge { tile, .. } = &g {
-                                if let Some(p) = astar_exact_field(
-                                    map,
-                                    *tile,
-                                    &self.virtual_obstacles,
-                                    avoid_grass,
-                                    Some(&self.visit_heat),
-                                    Some(&self.blocked_moves),
-                                ) {
-                                    let key = (0u8, p.len());
-                                    if best_warp.as_ref().is_none_or(|(bk, _)| key < *bk) {
-                                        best_warp = Some((key, g));
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                if let Some((_, g)) = best_warp {
-                    return Some(g);
-                } else if let Some(eid) = self.bfs_first_hop_to_pred(&map.map_key, |k| {
-                    self.edges.get(k).is_some_and(|es| {
-                        es.iter().any(|e| {
-                            !self.blocked_edges.contains(&e.edge_id)
-                                && matches!(e.kind, DynamicEdgeKind::Warp { .. })
-                                && e.dest_key.contains("POKEMONCENTER")
-                                && self.visit_counts.get(&e.dest_key).copied().unwrap_or(0) == 0
-                        })
-                    })
-                }) {
-                    if let Some(e) = self.edges.get(&map.map_key).and_then(|v| v.iter().find(|x| x.edge_id == eid)) {
-                        if let Some(g) = self.resolve_edge_goal(map, e) {
-                            return Some(g);
-                        }
-                    }
-                }
-            }
-        }
-
-        // 1a. Shop priority if want_shop && !need_heal
-        if want_shop && !need_heal {
-            if map.has_shop_counter() {
-                for o in self.active_objects(map) {
-                    if map.is_shop_counter_attendant(o) {
-                        for (dx, dy, face) in [(2, 0, Button::Left), (0, 2, Button::Up), (-2, 0, Button::Right)] {
-                            let (tx, ty) = (o.x + dx, o.y + dy);
-                            if map.cell(tx, ty).is_some_and(LiveMapData::is_walkable_tile)
-                                && astar_exact_field(map, (tx, ty), &self.virtual_obstacles, avoid_grass, Some(&self.visit_heat), Some(&self.blocked_moves)).is_some()
-                            {
-                                return Some(ExploreGoal::Interact {
-                                    target: (tx, ty),
-                                    face,
-                                    key: format!("shop:{}:{},{}", map.map_key, o.x, o.y),
-                                });
-                            }
-                        }
-                    }
-                }
-            } else if let Some(eid) = self.bfs_first_hop_to_pred(&map.map_key, |k| {
-                self.mart_hubs.contains(k)
-                    || (k.contains("MART") && self.visit_counts.get(k).copied().unwrap_or(0) == 0)
-            }) {
-                if let Some(e) = self.edges.get(&map.map_key).and_then(|v| v.iter().find(|x| x.edge_id == eid)) {
-                    if let Some(g) = self.resolve_edge_goal(map, e) {
-                        return Some(g);
-                    }
-                }
-            }
-        }
-
-        // 1b. Service-Counter Facility Exit Rule: exit cleanly when neither need_heal (for heal center) nor want_shop (for Mart) applies
-        let in_active_heal = need_heal && map.is_ground_service_facility() && !self.non_heal_hubs.contains(&map.map_key);
-        let in_active_shop = want_shop && !need_heal && map.has_shop_counter();
-        if map.has_service_counter() && !in_active_heal && !in_active_shop {
-            let cur_edges = self.edges.get(&map.map_key).cloned().unwrap_or_default();
-            let entry = self.entry_tile.get(&map.map_key).copied();
-            let mut exits: Vec<(i32, usize, ExploreGoal)> = Vec::new();
-            for e in &cur_edges {
-                if self.blocked_edges.contains(&e.edge_id) {
-                    continue;
-                }
-                if let DynamicEdgeKind::Warp { x: _, y } = e.kind {
-                    let is_bottom_exit = y >= map.height - 2;
-                    if let Some(g) = self.resolve_edge_goal(map, e) {
-                        if let ExploreGoal::TraverseEdge { tile, .. } = &g {
-                            let is_entry_return =
-                                entry.is_some_and(|ep| (ep.0 - tile.0).abs() + (ep.1 - tile.1).abs() <= 2);
-                            if !is_bottom_exit && !is_entry_return {
-                                continue;
-                            }
-                            if let Some(p) = astar_exact_field(map, *tile, &self.virtual_obstacles, avoid_grass, Some(&self.visit_heat), Some(&self.blocked_moves)) {
-                                let prio = if is_bottom_exit { 0 } else { 1 };
-                                exits.push((prio, p.len(), g));
-                            }
-                        }
-                    }
-                }
-            }
-            exits.sort_by_key(|x| (x.0, x.1));
-            if let Some((_, _, g)) = exits.into_iter().next() {
-                return Some(g);
-            }
-        }
-
-        // 1c. Post-Whiteout Direct Recovery: route straight back to the pre-whiteout objective map
-        if !need_heal && !want_shop {
-            if let Some(target_map) = recovery_target {
-                if !target_map.is_empty() && map.map_key != target_map {
-                    if let Some(eid) = self.bfs_first_hop_to_pred(&map.map_key, |k| k == target_map) {
-                        if let Some(e) = self.edges.get(&map.map_key).and_then(|v| v.iter().find(|x| x.edge_id == eid)) {
-                            if let Some(g) = self.resolve_edge_goal(map, e) {
-                                return Some(g);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. If room exit is script-blocked (DeadEndMark), sweep uninteracted north-wall fixtures nearest-first (indoor only)
-        if room_exit_blocked && map.connections.is_empty() {
-            let mut cands = Vec::new();
-            for y in 1..map.height {
-                for x in 0..map.width {
-                    let is_north_wall = map.cell(x, y - 1) == Some('#')
-                        || self.virtual_obstacles.contains(&(map.map_key.clone(), x, y - 1));
-                    if map.cell(x, y).is_some_and(LiveMapData::is_walkable_tile)
-                        && !self.virtual_obstacles.contains(&(map.map_key.clone(), x, y))
-                        && is_north_wall
-                    {
-                        let key = format!("wall:{}:{x},{y}", map.map_key);
-                        if !self.interacted_keys.contains(&key)
-                            && astar_exact_field(map, (x, y), &self.virtual_obstacles, avoid_grass, Some(&self.visit_heat), Some(&self.blocked_moves)).is_some()
-                        {
-                            let d = (x - map.player.0).abs() + (y - map.player.1).abs();
-                            cands.push((d, x, y, key));
-                        }
-                    }
-                }
-            }
-            cands.sort_by_key(|c| c.0);
-            if let Some((_, x, y, key)) = cands.into_iter().next() {
-                return Some(ExploreGoal::Interact {
-                    target: (x, y),
-                    face: Button::Up,
-                    key,
-                });
-            }
-        }
-
-        // 3. Immediate stationary item/object within <= 5 steps (e.g. item ball / bag directly ahead)
-        let mut best_near_item: Option<(i32, ExploreGoal)> = None;
-        for o in self.active_objects(map) {
-            let is_stationary_item = o.movement_type == "MOVEMENT_TYPE_NONE"
-                || o.graphics_id.contains("BALL")
-                || o.graphics_id.contains("BAG");
-            if !is_stationary_item {
-                continue;
-            }
-            let key = Self::obj_key(&map.map_key, o);
-            if self.interacted_keys.contains(&key) {
-                continue;
-            }
-            for (dx, dy, face) in [(0, 1, Button::Up), (0, -1, Button::Down), (-1, 0, Button::Right), (1, 0, Button::Left)] {
-                let (ax, ay) = (o.x + dx, o.y + dy);
-                if !map.cell(ax, ay).is_some_and(LiveMapData::is_walkable_tile) {
-                    continue;
-                }
-                if let Some(path) = astar_exact_field(map, (ax, ay), &self.virtual_obstacles, avoid_grass, Some(&self.visit_heat), Some(&self.blocked_moves)) {
-                    let dist = path.len() as i32;
-                    if dist <= 5 && best_near_item.as_ref().is_none_or(|(bd, _)| dist < *bd) {
-                        best_near_item = Some((dist, ExploreGoal::Interact { target: (ax, ay), face, key: key.clone() }));
-                    }
-                }
-            }
-        }
-        if let Some((_, g)) = best_near_item {
-            return Some(g);
-        }
-
-        // 4. Unified (Pull - Push) Net Energy scoring for Outgoing Off-Page Connector Edges
-        let cur_edges = self.edges.get(&map.map_key).cloned().unwrap_or_default();
-        let entry = self.entry_tile.get(&map.map_key).copied();
-        let mut scored_edges: Vec<(f32, u32, usize, &DynamicEdge, ExploreGoal, bool)> = Vec::new();
-        for e in &cur_edges {
-            if self.blocked_edges.contains(&e.edge_id) {
-                continue;
-            }
-            let Some(g) = self.resolve_edge_goal(map, e) else { continue };
-            let ExploreGoal::TraverseEdge { tile, .. } = &g else { continue };
-            let Some(path) = astar_exact_field(map, *tile, &self.virtual_obstacles, avoid_grass, Some(&self.visit_heat), Some(&self.blocked_moves)) else {
-                continue;
-            };
-            let vc = self.visit_counts.get(&e.dest_key).copied().unwrap_or(0);
-            let is_entry = entry.is_some_and(|ep| (ep.0 - tile.0).abs() + (ep.1 - tile.1).abs() <= 3);
-            let is_border = matches!(e.kind, DynamicEdgeKind::Border { .. });
-            let is_gym = e.dest_key.contains("GYM");
-            let is_center = e.dest_key.contains("POKEMONCENTER");
-            let door_vc = match e.kind {
-                DynamicEdgeKind::Warp { x, y } => self.warp_doorway_visits(&map.map_key, &e.dest_key, x, y),
-                DynamicEdgeKind::Border { .. } => 0,
-            };
-            let is_untried_distinct_door = matches!(e.kind, DynamicEdgeKind::Warp { .. })
-                && !map.connections.is_empty()
-                && vc > 0
-                && door_vc == 0
-                && !is_entry
-                && !self.service_maps.contains(&e.dest_key)
-                && !self.cleared_minor_rooms.contains(&e.dest_key)
-                && !e.dest_key.contains("HOUSE")
-                && !e.dest_key.contains("POKEMONCENTER")
-                && !e.dest_key.contains("MART");
-            let eff_vc = if is_untried_distinct_door { 0 } else { vc };
-            let pull = if is_untried_distinct_door {
-                420.0
-            } else {
-                match eff_vc {
-                    0 => {
-                        if need_heal && !has_valid_heal_hub && is_center {
-                            500.0
-                        } else if !need_heal && is_gym {
-                            460.0
-                        } else if is_border {
-                            if self.completed_map_keys.contains(&e.dest_key) { 280.0 } else { 380.0 }
-                        } else {
-                            180.0
-                        }
-                    }
-                    1 => 90.0,
-                    _ => 30.0,
-                }
-            } + if self.has_unvisited_neighbor(&e.dest_key) { 40.0 } else { 0.0 };
-            let push = (eff_vc.min(4) as f32) * 85.0
-                + if matches!(e.kind, DynamicEdgeKind::Warp { .. }) && door_vc > 0 {
-                    (door_vc.min(4) as f32) * 120.0
-                } else {
-                    0.0
-                }
-                + if is_entry { 420.0 } else { 0.0 }
-                + (path.len() as f32) * 1.5;
-            let net_energy = pull - push;
-            scored_edges.push((net_energy, eff_vc, path.len(), e, g, is_untried_distinct_door));
-        }
-        scored_edges.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.2.cmp(&b.2)));
-        let resolve_hop = |eid: &str| -> Option<ExploreGoal> {
-            let edge = cur_edges.iter().find(|x| x.edge_id == eid)?;
-            if let Some((_, _, _, _, g, _)) = scored_edges.iter().find(|x| x.3.dest_key == edge.dest_key) {
-                return Some(g.clone());
-            }
-            self.resolve_edge_goal(map, edge)
+        let mut sds = std::mem::take(&mut self.sds);
+        let ctx = crate::sds_nav::SdsDecisionCtx {
+            avoid_grass,
+            heal_urgency,
+            shop_urgency,
+            row_boost,
+            hp_ratio,
+            recovery_target,
+            macro_target,
+            room_exit_blocked,
+            allow_wall_sweep,
+            party_lv,
+            caps,
         };
-        let has_unvisited_noncompleted = self
-            .bfs_first_hop_to_pred(&map.map_key, |k| {
-                self.visit_counts.get(k).copied().unwrap_or(0) == 0
-                    && !self.completed_map_keys.contains(k)
-                    && !k.contains("HOUSE")
-                    && !k.contains("LAB")
-                    && !self.service_maps.contains(k)
-            })
-            .is_some();
-        if let Some((_, eff_vc, _, edge, g, is_untried_distinct_door)) = scored_edges.first() {
-            if *eff_vc == 0
-                && (*is_untried_distinct_door
-                    || (matches!(edge.kind, DynamicEdgeKind::Border { .. })
-                        && !(self.completed_map_keys.contains(&edge.dest_key) && has_unvisited_noncompleted))
-                    || (!need_heal && edge.dest_key.contains("GYM"))
-                    || (need_heal && !has_valid_heal_hub && edge.dest_key.contains("POKEMONCENTER")))
-            {
-                return Some(g.clone());
-            }
-        }
+        let res = crate::sds_nav::select_goal_sds(self, &mut sds, map, &ctx).map(|(g, _, _, _)| g);
+        self.sds = sds;
+        res
+    }
 
-        // 4b. Multi-exit pass-through dungeon/woods/cave fast-path (e.g. Petalburg Woods):
-        // When healthy on a large indoor/dungeon map with a far exit (>= 10 tiles from entry_tile),
-        // traverse to the farthest non-entry exit (e.g. North exit) instead of looping optional NPCs.
-        if !need_heal && map.connections.is_empty() && (map.width * map.height) > 200 {
-            if let Some(ep) = entry {
-                if let Some((_, _, _, _, g, _)) = scored_edges
-                    .iter()
-                    .filter(|(_, _, _, e, g, _)| {
-                        !self.service_maps.contains(&e.dest_key)
-                            && !self.cleared_minor_rooms.contains(&e.dest_key)
-                            && matches!(g, ExploreGoal::TraverseEdge { tile, .. }
-                                if (ep.0 - tile.0).abs() + (ep.1 - tile.1).abs() >= 10)
-                    })
-                    .max_by_key(|(_, _, _, _, g, _)| match g {
-                        ExploreGoal::TraverseEdge { tile, .. } => {
-                            (ep.0 - tile.0).abs() + (ep.1 - tile.1).abs()
-                        }
-                        _ => 0,
-                    })
-                {
-                    return Some(g.clone());
-                }
-            }
-        }
 
-        // 5. Leaf / Dead-End Map Object Interaction (indoor, caves/woods, or 1-exit outdoor sections)
-        let is_leaf_section = map.connections.is_empty() || scored_edges.len() <= 1;
-        if is_leaf_section {
-            if let Some(g) = self.find_best_uninteracted_obj(map, avoid_grass) {
-                return Some(g);
-            }
-            if allow_wall_sweep
-                && map.connections.is_empty()
-                && !map.has_service_counter()
-                && scored_edges.len() <= 1
-                && self.active_objects(map).is_empty()
-                && !self.wall_swept_maps.contains(&map.map_key)
-            {
-                let mut cands = Vec::new();
-                for y in 1..map.height {
-                    for x in 0..map.width {
-                        let is_north_wall = map.cell(x, y - 1) == Some('#')
-                            || self.virtual_obstacles.contains(&(map.map_key.clone(), x, y - 1));
-                        if map.cell(x, y).is_some_and(LiveMapData::is_walkable_tile)
-                            && !self.virtual_obstacles.contains(&(map.map_key.clone(), x, y))
-                            && is_north_wall
-                        {
-                            let key = format!("wall:{}:{x},{y}", map.map_key);
-                            if !self.interacted_keys.contains(&key)
-                                && astar_exact_field(map, (x, y), &self.virtual_obstacles, avoid_grass, Some(&self.visit_heat), Some(&self.blocked_moves)).is_some()
-                            {
-                                let d = (x - map.player.0).abs() + (y - map.player.1).abs();
-                                cands.push((d, x, y, key));
-                            }
-                        }
+
+
+
+
+    /// Rank BFS-reachable discovered maps for Tier 3 Cognitive `GOTO_MAP:*` options
+    /// (unfinished ready arenas -> nearest frontier maps -> 1..2 hop neighbors -> rest by hop distance).
+    pub fn rank_cognitive_candidates(
+        &self,
+        cur_map: &str,
+        is_map_loop: bool,
+        party_lv: u32,
+        max_n: usize,
+    ) -> Vec<String> {
+        let mut dist: HashMap<String, usize> = HashMap::new();
+        let mut q = VecDeque::new();
+        dist.insert(cur_map.to_string(), 0);
+        q.push_back(cur_map.to_string());
+        while let Some(u) = q.pop_front() {
+            let d = dist[&u];
+            if let Some(es) = self.edges.get(&u) {
+                for e in es {
+                    if self.blocked_edges.contains(&e.edge_id) || e.dest_key.is_empty() {
+                        continue;
+                    }
+                    if !dist.contains_key(&e.dest_key) {
+                        dist.insert(e.dest_key.clone(), d + 1);
+                        q.push_back(e.dest_key.clone());
                     }
                 }
-                cands.sort_by_key(|c| c.0);
-                if let Some((_, x, y, key)) = cands.into_iter().next() {
-                    return Some(ExploreGoal::Interact {
-                        target: (x, y),
-                        face: Button::Up,
-                        key,
-                    });
-                }
             }
         }
-
-        // 5b. Immediate 1-hop Pending-Object Neighbor (when !need_heal, skip service/cleared minor rooms)
-        let has_epoch_unvisited_border = cur_edges.iter().any(|e| {
-            !self.blocked_edges.contains(&e.edge_id)
-                && matches!(e.kind, DynamicEdgeKind::Border { .. })
-                && !self.epoch_visited.contains(&e.dest_key)
-        });
-        if !need_heal && !has_epoch_unvisited_border {
-            if let Some(edge) = cur_edges.iter().find(|e| {
-                !self.blocked_edges.contains(&e.edge_id)
-                    && self.pending_object_maps.contains(&e.dest_key)
-                    && !self.service_maps.contains(&e.dest_key)
-                    && !self.cleared_minor_rooms.contains(&e.dest_key)
-            }) {
-                if let Some(g) = resolve_hop(&edge.edge_id) {
-                    return Some(g);
-                }
+        let mut cands: Vec<(u8, usize, String)> = Vec::new();
+        for (k, d) in &dist {
+            if *d == 0 || k == cur_map {
+                continue;
             }
-        }
-
-        if let Some((_, vc, _, edge, g, _)) = scored_edges.first() {
-            if *vc == 0
-                && !(!need_heal
-                    && has_valid_heal_hub
-                    && matches!(edge.kind, DynamicEdgeKind::Warp { .. })
-                    && self.service_maps.contains(&edge.dest_key))
-            {
-                return Some(g.clone());
+            if is_map_loop && k == &self.prev_map {
+                continue;
             }
-        }
-
-        // 6. Multi-hop BFS to nearest discovered map with unvisited destination (prioritized BEFORE revisiting known houses)
-        if let Some(eid) = self.bfs_first_hop_to_pred(&map.map_key, |k| {
-            self.visit_counts.get(k).copied().unwrap_or(0) == 0
+            if self.cleared_minor_rooms.contains(k) || self.service_maps.contains(k) {
+                continue;
+            }
+            let tier = if self.arena_retreat_maps.contains(k)
                 && !self.completed_map_keys.contains(k)
-                && !k.contains("HOUSE")
-                && !k.contains("LAB")
-                && !self.service_maps.contains(k)
-        }) {
-            if let Some(g) = resolve_hop(&eid) {
-                return Some(g);
-            }
+                && !self.arena_needs_grind(k, party_lv)
+            {
+                0
+            } else if self.has_unvisited_neighbor(k) || self.pending_object_maps.contains(k) {
+                1
+            } else if *d <= 2 {
+                2
+            } else {
+                3
+            };
+            cands.push((tier, *d, k.clone()));
         }
-        if let Some(eid) = self.bfs_first_hop_to_pred(&map.map_key, |k| {
-            self.visit_counts.get(k).copied().unwrap_or(0) == 0
-        }) {
-            if let Some(g) = resolve_hop(&eid) {
-                return Some(g);
-            }
-        }
+        cands.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)).then_with(|| a.2.cmp(&b.2)));
+        cands.into_iter().take(max_n).map(|x| x.2).collect()
+    }
+}
 
-        // 5c. Immediate 1-hop current-epoch unvisited major indoor building (outdoor maps only; skip already-visited residential HOUSE)
-        if !map.connections.is_empty() {
-            if let Some(edge) = cur_edges.iter().find(|e| {
-                !self.blocked_edges.contains(&e.edge_id)
-                    && matches!(e.kind, DynamicEdgeKind::Warp { .. })
-                    && !self.epoch_visited.contains(&e.dest_key)
-                    && !self.service_maps.contains(&e.dest_key)
-                    && !self.cleared_minor_rooms.contains(&e.dest_key)
-                    && !(self.visit_counts.get(&e.dest_key).copied().unwrap_or(0) > 0 && e.dest_key.contains("HOUSE"))
-            }) {
-                if let Some(g) = resolve_hop(&edge.edge_id) {
-                    return Some(g);
-                }
-            }
-        }
+#[cfg(test)]
+mod warp_tests_2 {
+    use super::*;
 
-        // 6b. Pending-Object Frontier BFS: return to non-counter maps with uninteracted NPCs/items (e.g. Rival after healing)
-        if let Some(eid) = self.bfs_first_hop_to_pred(&map.map_key, |k| self.pending_object_maps.contains(k)) {
-            if let Some(g) = resolve_hop(&eid) {
-                return Some(g);
-            }
+    fn mk_map(rows: &[&str]) -> LiveMapData {
+        let grid: Vec<Vec<char>> = rows.iter().map(|r| r.chars().collect()).collect();
+        let height = grid.len() as i32;
+        let width = grid[0].len() as i32;
+        LiveMapData {
+            location: "TEST".to_string(),
+            map_key: "TEST".to_string(),
+            player: (1, 1),
+            grid,
+            width,
+            height,
+            warps: vec![],
+            objects: vec![],
+            connections: vec![],
         }
+    }
 
-        // 6c. Epoch-Frontier BFS: revisit previously discovered hubs/buildings not yet checked in current milestone epoch (skip cleared minor rooms & visited HOUSE)
-        if let Some(eid) = self.bfs_first_hop_to_pred(&map.map_key, |k| {
-            !self.epoch_visited.contains(k)
-                && !self.cleared_minor_rooms.contains(k)
-                && !(self.visit_counts.get(k).copied().unwrap_or(0) > 0 && k.contains("HOUSE"))
-        }) {
-            if let Some(g) = resolve_hop(&eid) {
-                return Some(g);
-            }
-        }
+    #[test]
+    fn resolve_warp_tile_bottom_exit_never_pushes_sideways() {
+        // Mirrors PetalburgWoods bottom exit (16,39)/(17,39) where '#' is to the left/right
+        let m = mk_map(&[
+            "######",
+            "#....#",
+            "#..DD#",
+            "#..DD#",
+        ]);
+        assert_eq!(resolve_warp_tile(&m, 3, 3), ((3, 3), Some(Button::Down)));
+        assert_eq!(resolve_warp_tile(&m, 4, 3), ((4, 3), Some(Button::Down)));
+    }
 
-        // 6d. Fallback outdoor hub NPC interaction only after all unvisited/pending/epoch targets are exhausted
-        if !is_leaf_section {
-            if let Some(g) = self.find_best_uninteracted_obj(map, avoid_grass) {
-                return Some(g);
-            }
-        }
+    #[test]
+    fn resolve_warp_tile_north_s_pad_pushes_down() {
+        // Mirrors Route104 (10,31)/(11,31) where 'S' is directly north at y=0
+        let m = mk_map(&[
+            "#SS#",
+            "#DD#",
+            "####",
+        ]);
+        assert_eq!(resolve_warp_tile(&m, 1, 1), ((1, 0), Some(Button::Down)));
+        assert_eq!(resolve_warp_tile(&m, 2, 1), ((2, 0), Some(Button::Down)));
+    }
 
-        // 7. Leaf-room north-wall fixture sweep (clocks, PCs, signs) BEFORE backtracking via negative-energy edge (indoor only)
-        if allow_wall_sweep && !room_exit_blocked && map.connections.is_empty() {
-            let mut cands = Vec::new();
-            for y in 1..map.height {
-                for x in 0..map.width {
-                    let is_north_wall = map.cell(x, y - 1) == Some('#')
-                        || self.virtual_obstacles.contains(&(map.map_key.clone(), x, y - 1));
-                    if map.cell(x, y).is_some_and(LiveMapData::is_walkable_tile)
-                        && !self.virtual_obstacles.contains(&(map.map_key.clone(), x, y))
-                        && is_north_wall
-                    {
-                        let key = format!("wall:{}:{x},{y}", map.map_key);
-                        if !self.interacted_keys.contains(&key)
-                            && astar_exact_field(map, (x, y), &self.virtual_obstacles, avoid_grass, Some(&self.visit_heat), Some(&self.blocked_moves)).is_some()
-                        {
-                            let d = (x - map.player.0).abs() + (y - map.player.1).abs();
-                            cands.push((d, x, y, key));
-                        }
-                    }
-                }
-            }
-            cands.sort_by_key(|c| c.0);
-            if let Some((_, x, y, key)) = cands.into_iter().next() {
-                return Some(ExploreGoal::Interact {
-                    target: (x, y),
-                    face: Button::Up,
-                    key,
-                });
-            }
-        }
+    #[test]
+    fn resolve_warp_tile_south_s_pad_pushes_up() {
+        // Mirrors PetalburgWoods north exit (14,4)/(15,4)
+        let m = mk_map(&[
+            "#DD#",
+            "#SS#",
+            "#..#",
+        ]);
+        assert_eq!(resolve_warp_tile(&m, 1, 0), ((1, 1), Some(Button::Up)));
+        assert_eq!(resolve_warp_tile(&m, 2, 0), ((2, 1), Some(Button::Up)));
+    }
 
-        // 8. Fallback: prefer non-service/non-cleared-minor edges (borders over warps, lowest visit_count)
-        if let Some((_, _, _, _, g, _)) = scored_edges
-            .iter()
-            .filter(|(_, _, _, e, _, _)| {
-                !self.service_maps.contains(&e.dest_key) && !self.cleared_minor_rooms.contains(&e.dest_key)
-            })
-            .min_by_key(|(_, vc, plen, e, g, _)| {
-                let is_warp = !matches!(e.kind, DynamicEdgeKind::Border { .. }) as u8;
-                let is_entry_edge = match g {
-                    ExploreGoal::TraverseEdge { tile, .. } => {
-                        entry.is_some_and(|ep| (ep.0 - tile.0).abs() + (ep.1 - tile.1).abs() <= 3) as u8
-                    }
-                    _ => 0,
-                };
-                (is_warp, is_entry_edge, *vc, *plen)
-            })
-        {
-            return Some(g.clone());
+    #[test]
+    fn rank_cognitive_candidates_prefers_frontier_over_distant_alphabetical() {
+        let mut g = DynamicWorldGraph::new();
+        let edge = |dest: &str| DynamicEdge {
+            edge_id: format!("e->{dest}"),
+            kind: DynamicEdgeKind::Border { dir: "north".into() },
+            dest_key: dest.to_string(),
+        };
+        // Unreachable one-way intro map
+        g.edges.insert("INTRO_ONEWAY".into(), vec![edge("AAA_START_HOUSE")]);
+        // Distant alphabetical house 3 hops away
+        g.edges.insert("AAA_START_HOUSE".into(), vec![edge("TOWN_A")]);
+        g.edges.insert("TOWN_A".into(), vec![edge("ROUTE_X"), edge("AAA_START_HOUSE")]);
+        // Current map ROUTE_X <-> PREV_TUNNEL (looping), with TOWN_A having an unvisited neighbor
+        g.edges.insert("ROUTE_X".into(), vec![edge("PREV_TUNNEL"), edge("TOWN_A")]);
+        g.edges.insert("PREV_TUNNEL".into(), vec![edge("ROUTE_X")]);
+        g.edges.insert("TOWN_A".into(), vec![edge("ROUTE_X"), edge("AAA_START_HOUSE"), edge("UNVISITED_GYM")]);
+        g.visit_counts.insert("ROUTE_X".into(), 2);
+        g.visit_counts.insert("TOWN_A".into(), 1);
+        g.visit_counts.insert("AAA_START_HOUSE".into(), 2);
+        g.prev_map = "PREV_TUNNEL".into();
+
+        let ranked = g.rank_cognitive_candidates("ROUTE_X", true, 20, 4);
+        assert!(!ranked.contains(&"INTRO_ONEWAY".to_string()));
+        assert!(!ranked.contains(&"PREV_TUNNEL".to_string()));
+        assert_eq!(ranked.first().map(|s| s.as_str()), Some("TOWN_A"));
+    }
+
+    #[test]
+    fn multi_map_cycle_clears_blocked_edges_after_12_transitions() {
+        let mut g = DynamicWorldGraph::new();
+        let mk_named = |nm: &str| LiveMapData {
+            location: nm.to_string(),
+            map_key: nm.to_string(),
+            player: (2, 2),
+            grid: vec![vec!['.'; 5]; 5],
+            width: 5,
+            height: 5,
+            warps: vec![],
+            objects: vec![],
+            connections: vec![],
+        };
+        let maps = ["A", "B", "C"];
+        for nm in maps {
+            g.observe_map(&mk_named(nm), 0);
         }
-        if let Some(g) = scored_edges.into_iter().next().map(|x| x.4) {
-            return Some(g);
+        g.mark_edge_blocked("A->warp:0:GYM@1,1".to_string());
+        for i in 0..12 {
+            g.observe_map(&mk_named(maps[i % 3]), 0);
         }
-        for e in &cur_edges {
-            if let Some(g) = self.resolve_edge_goal(map, e) {
-                if let ExploreGoal::TraverseEdge { tile, .. } = &g {
-                    let empty = HashSet::new();
-                    if astar_exact_field(map, *tile, &self.virtual_obstacles, false, None, None).is_some()
-                        || astar_exact_field(map, *tile, &empty, false, None, None).is_some()
-                    {
-                        return Some(g);
-                    }
-                }
-            }
-        }
-        None
+        assert!(g.blocked_edges.is_empty());
     }
 }

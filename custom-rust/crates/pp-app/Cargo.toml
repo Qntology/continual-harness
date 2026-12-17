@@ -19,6 +19,12 @@ serde_json.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 sha2.workspace = true
+ureq.workspace = true
+candle-core.workspace = true
+raon-infer.workspace = true
+raon-quant.workspace = true
+tokenizers.workspace = true
+premium-discount-sds.workspace = true
 
 [[bin]]
 name = "raon-pokepilot"
@@ -26,5 +32,5 @@ path = "src/main.rs"
 
 [features]
 default = ["vulkan"]
-vulkan = ["pp-model/vulkan"]
-rocm = ["pp-model/rocm"]
+vulkan = ["pp-model/vulkan", "raon-infer/vulkan"]
+rocm = ["pp-model/rocm", "raon-infer/rocm"]

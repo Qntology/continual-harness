@@ -2,9 +2,9 @@
   "schema": "raon-tap-student-report/1",
   "params": 1838080,
   "fp16_tensors": 0,
-  "train_tap_cosine": 0.998822,
-  "val_tap_cosine": 0.997838,
+  "train_tap_cosine": 0.998977,
+  "val_tap_cosine": 0.998426,
   "train_e2e_top1_768": 1.0,
-  "val_e2e_top1_768": 0.957143,
+  "val_e2e_top1_768": 0.953704,
   "passed": true
 }
