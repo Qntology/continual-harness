@@ -2,7 +2,7 @@
 //! across all Hoenn Stages 00..09 (Gyms 1-8, HM/Key-Item capability epochs, room sweeps, and loop breaking).
 
 use crate::world_nav::{DynamicWorldGraph, ExploreGoal, LiveMapData, ObjInfo};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 #[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,13 +60,21 @@ impl PlayerCapabilities {
             || (self.can_strength && o.graphics_id.contains("PUSHABLE_BOULDER"))
             || (self.has_devon_scope && o.graphics_id.contains("KECLEON"))
     }
+
+    pub fn usable_hm_mask(&self) -> u8 {
+        (self.can_cut as u8)
+            | ((self.can_rock_smash as u8) << 1)
+            | ((self.can_strength as u8) << 2)
+            | ((self.has_devon_scope as u8) << 3)
+    }
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct MacroPlanner {
     pub last_cap_sig: u64,
     pub cap_epoch: usize,
-    pub hm_gated_maps: HashSet<String>,
+    pub last_usable_hm_mask: u8,
+    pub hm_gated_maps: HashMap<String, u8>,
     pub revisit_candidates: HashSet<String>,
 }
 
@@ -75,14 +83,27 @@ impl MacroPlanner {
         Self::default()
     }
 
-    /// Reopen previously HM/Key-Item gated maps whenever player capabilities advance.
+    /// Reopen previously HM/Key-Item gated maps ONLY when the matching usable HM capability unlocks.
     pub fn on_capability_change(&mut self, graph: &mut DynamicWorldGraph, caps: &PlayerCapabilities) -> bool {
+        let cur_hm = caps.usable_hm_mask();
+        let newly_unlocked = cur_hm & !self.last_usable_hm_mask;
+        self.last_usable_hm_mask = cur_hm;
         let sig = caps.cap_signature();
         if sig != self.last_cap_sig {
             self.last_cap_sig = sig;
             self.cap_epoch += 1;
-            for m in self.hm_gated_maps.drain() {
-                self.revisit_candidates.insert(m);
+            if newly_unlocked != 0 {
+                let mut promoted = Vec::new();
+                for (m, mask) in &mut self.hm_gated_maps {
+                    if (*mask & newly_unlocked) != 0 {
+                        promoted.push(m.clone());
+                    }
+                    *mask &= !cur_hm;
+                }
+                for m in promoted {
+                    self.revisit_candidates.insert(m);
+                }
+                self.hm_gated_maps.retain(|_, mask| *mask != 0);
             }
             graph.blocked_edges.clear();
             graph.blocked_border_tiles.clear();
@@ -151,12 +172,14 @@ impl MacroPlanner {
         room_exit_blocked: bool,
     ) -> Option<ExploreGoal> {
         self.revisit_candidates.remove(&map.map_key);
-        if map
-            .solid_obstacles()
-            .iter()
-            .any(|o| LiveMapData::is_hm_or_static_blocker(o) && !caps.is_hm_obstacle_ready(o))
-        {
-            self.hm_gated_maps.insert(map.map_key.clone());
+        let mut gate_mask = 0u8;
+        for o in map.solid_obstacles() {
+            if !caps.is_hm_obstacle_ready(o) {
+                gate_mask |= LiveMapData::hm_gate_mask(o);
+            }
+        }
+        if gate_mask != 0 {
+            *self.hm_gated_maps.entry(map.map_key.clone()).or_insert(0) |= gate_mask;
         }
         let effective_macro = macro_target.or_else(|| {
             (heal_urgency < 0.50 && !self.revisit_candidates.is_empty())
@@ -269,11 +292,28 @@ mod tests {
         let mut mp = MacroPlanner::new();
         let mut caps = PlayerCapabilities { party_size: 1, party_lv: 14, badges: 0, ..Default::default() };
         mp.on_capability_change(&mut g, &caps);
-        mp.hm_gated_maps.insert("ROUTE116".to_string());
+        mp.hm_gated_maps.insert("ROUTE116".to_string(), 1 << 0);
+        // Acquiring HM01 without Stone Badge (can_cut=false) must NOT reopen Cut-gated maps
+        caps.hm_count = 1;
+        assert!(mp.on_capability_change(&mut g, &caps));
+        assert!(!mp.revisit_candidates.contains("ROUTE116"));
+        // Earning Stone Badge + Cut unlocks ROUTE116
         caps.badges = 1;
         caps.can_cut = true;
         assert!(mp.on_capability_change(&mut g, &caps));
         assert!(mp.revisit_candidates.contains("ROUTE116"));
+
+        // BERRY_TREE produces hm_gate_mask=0 and never polls into hm_gated_maps
+        let berry = ObjInfo {
+            x: 1,
+            y: 1,
+            graphics_id: "OBJ_EVENT_GFX_BERRY_TREE".into(),
+            movement_type: "MOVEMENT_TYPE_BERRY_TREE_GROWTH".into(),
+            trainer_type: "TRAINER_TYPE_NONE".into(),
+            range_x: 0,
+            range_y: 0,
+        };
+        assert_eq!(LiveMapData::hm_gate_mask(&berry), 0);
     }
 
     #[test]

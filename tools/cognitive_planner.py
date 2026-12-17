@@ -23,8 +23,8 @@ from transformers import AutoModel, AutoTokenizer
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE / "distill"))
-from build_jev_hoenn_dataset import render_pointer_prompt  # noqa: E402
-from extract_jev_raon_cache import byte_to_char_offset, find_tok_idx  # noqa: E402
+from build_jev_hoenn_dataset import render_pointer_prompt_with_spans  # noqa: E402
+from extract_jev_raon_cache import pool_option_spans  # noqa: E402
 
 
 class JevPlannerEngine:
@@ -87,16 +87,15 @@ class JevPlannerEngine:
         if len(options) < 2:
             options = ["ADVANCE_FRONTIER", "SWEEP_ROOM"]
 
-        text, _, opt_bytes = render_pointer_prompt(task, facts, options)
+        text, _, _, opt_spans = render_pointer_prompt_with_spans(task, facts, options)
         with self.lock:
             enc = self.tok(text, return_offsets_mapping=True, return_tensors="pt")
             ids = enc["input_ids"]
             offsets = [(int(s), int(e)) for (s, e) in enc["offset_mapping"][0].tolist()]
-            opt_toks = [find_tok_idx(offsets, byte_to_char_offset(text, bo)) for bo in opt_bytes]
             with torch.no_grad():
                 hs = self.model(input_ids=ids, use_cache=False).last_hidden_state[0].float().numpy()
         hq = hs[-1]
-        ho = hs[opt_toks]
+        ho = pool_option_spans(hs, offsets, text, opt_spans)
         def gelu_tanh(x):
             return 0.5 * x * (1.0 + np.tanh(np.sqrt(2.0 / np.pi) * (x + 0.044715 * (x ** 3))))
         qh = gelu_tanh(self.q_fc1_w @ hq + self.q_fc1_b)

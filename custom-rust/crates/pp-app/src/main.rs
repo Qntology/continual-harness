@@ -91,6 +91,12 @@ enum Cmd {
         #[arg(long)] raon_model_dir: Option<PathBuf>,
         #[arg(long, default_value_t = 12)] limit: usize,
     },
+    JevExtract {
+        #[arg(long, default_value = ".")] repo: PathBuf,
+        #[arg(long, default_value = "jev-only")] vram_mode: String,
+        #[arg(long, default_value = "zena")] jev_preset: String,
+        #[arg(long)] raon_model_dir: Option<PathBuf>,
+    },
     Replay { #[arg(long)] trace: PathBuf },
 }
 
@@ -405,6 +411,9 @@ fn run() -> Result<i32> {
         }
         Cmd::JevVerify { repo, vram_mode, jev_preset, raon_model_dir, limit } => {
             pilot::run_jev_verify(&repo, parse_vram_mode(&vram_mode)?, &jev_preset, raon_model_dir.as_deref(), limit)
+        }
+        Cmd::JevExtract { repo, vram_mode, jev_preset, raon_model_dir } => {
+            pilot::run_jev_extract(&repo, parse_vram_mode(&vram_mode)?, &jev_preset, raon_model_dir.as_deref())
         }
         Cmd::Replay { trace } => replay(&trace),
     }

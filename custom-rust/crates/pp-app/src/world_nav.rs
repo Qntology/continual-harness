@@ -279,6 +279,22 @@ impl LiveMapData {
             || o.graphics_id.contains("SUDOWOODO")
     }
 
+    /// Bitmask of unlockable HM/KeyItem field gates (`0` for berry trees / non-HM static blockers).
+    /// bit 0 = Cut, bit 1 = Rock Smash, bit 2 = Strength, bit 3 = Devon Scope (Kecleon).
+    pub fn hm_gate_mask(o: &ObjInfo) -> u8 {
+        if o.graphics_id.contains("CUTTABLE_TREE") {
+            1 << 0
+        } else if o.graphics_id.contains("BREAKABLE_ROCK") {
+            1 << 1
+        } else if o.graphics_id.contains("PUSHABLE_BOULDER") {
+            1 << 2
+        } else if o.graphics_id.contains("KECLEON") {
+            1 << 3
+        } else {
+            0
+        }
+    }
+
     /// True if `o` is a moving/wandering/patrolling NPC.
     pub fn is_wandering_npc(o: &ObjInfo) -> bool {
         o.movement_type.contains("WANDER")
@@ -336,7 +352,7 @@ impl LiveMapData {
             && !o.graphics_id.contains("BAG")
             && o.y >= 1
             && o.y <= self.height / 2
-            && self.cell(o.x, o.y + 2).is_some_and(Self::is_walkable_tile)
+            && self.cell(o.x, o.y + 2).is_some_and(|c| Self::is_walkable_tile(c) || c == 'N')
             && [-1, 0, 1]
                 .into_iter()
                 .all(|dx| self.cell(o.x + dx, o.y + 1).is_some_and(|c| !Self::is_walkable_tile(c)))
@@ -1019,7 +1035,8 @@ impl DynamicWorldGraph {
         if map.grid.iter().flatten().any(|&c| c == '~') {
             self.grass_maps.insert(map.map_key.clone());
         }
-        let is_ground_service = map.is_ground_service_facility();
+        let is_ground_service = map.is_ground_service_facility()
+            || (self.heal_hubs.contains(&map.map_key) && !self.non_heal_hubs.contains(&map.map_key));
         if is_ground_service {
             self.heal_hubs.insert(map.map_key.clone());
             if let Some(stem) = map.map_key.strip_suffix("1F") {

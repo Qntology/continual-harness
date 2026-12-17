@@ -945,8 +945,10 @@ pub struct RustPilot<'a> {
     subgrid_origin: HashMap<String, (i32, i32)>,
     last_party_lv: u32,
     evo_protect_until: u64,
+    last_dlg_text: String,
     pub macro_planner: MacroPlanner,
     pub cognitive: CognitiveManager,
+    pub journal: crate::cognitive::EpisodeJournal,
 }
 
 impl<'a> RustPilot<'a> {
@@ -1034,8 +1036,10 @@ impl<'a> RustPilot<'a> {
             subgrid_origin: HashMap::new(),
             last_party_lv: 0,
             evo_protect_until: 0,
+            last_dlg_text: String::new(),
             macro_planner: MacroPlanner::new(),
             cognitive: CognitiveManager::new(cognitive_url),
+            journal: crate::cognitive::EpisodeJournal::default(),
         }
     }
 
@@ -1182,6 +1186,42 @@ impl<'a> RustPilot<'a> {
             }
         }
         (total_potions, first_slot, items.len(), has_loot)
+    }
+
+    /// Extract canonicalized Key Items and HMs owned by the player from RAM inventory pockets (zero hardcoding).
+    fn inventory_key_items_and_hms(state: &Value, dex: &Gen3DexDb) -> (Vec<String>, Vec<String>) {
+        let mut key_items = Vec::new();
+        let mut hms = Vec::new();
+        for pocket_arr in [
+            state["player"]["inventory"]["key_items"].as_array(),
+            state["player"]["inventory"]["tms_hms"].as_array(),
+            state["player"]["inventory"]["items"].as_array(),
+            state["game"]["items"].as_array(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            for it in pocket_arr {
+                let nm = it["name"].as_str().or_else(|| it["item"].as_str()).unwrap_or("");
+                if nm.is_empty() || nm.eq_ignore_ascii_case("NONE") {
+                    continue;
+                }
+                let canon = LiveMapData::canonical_key(nm);
+                if canon.is_empty() {
+                    continue;
+                }
+                match dex.item_kind(nm) {
+                    ItemKind::KeyItem => key_items.push(canon),
+                    ItemKind::Hm => hms.push(canon),
+                    _ => {}
+                }
+            }
+        }
+        key_items.sort();
+        key_items.dedup();
+        hms.sort();
+        hms.dedup();
+        (key_items, hms)
     }
 
     fn extract_capabilities(state: &Value, dex: &Gen3DexDb) -> PlayerCapabilities {
@@ -1360,6 +1400,9 @@ impl<'a> RustPilot<'a> {
             self.last_edge_goal = None;
             self.edge_moved_since_ui = false;
             self.shop_buys_this_visit = 0;
+            if self.cognitive.active.as_ref().is_some_and(|sg| sg.goal_type != "YES_OR_NO") {
+                self.cognitive.active = None;
+            }
         }
         let st = self.client.get_state()?;
         let (fw, fh, frgb) = if let Some(b64) = st["visual"]["screenshot_base64"].as_str().filter(|s| !s.is_empty()) {
@@ -1390,8 +1433,12 @@ impl<'a> RustPilot<'a> {
         }
         self.graph.tick_temp_obstacles();
         let in_battle = st["game"]["is_in_battle"].as_bool().unwrap_or(false);
+        let dlg_txt = st["game"]["dialog_text"].as_str().unwrap_or("");
+        if !dlg_txt.trim().is_empty() {
+            self.last_dlg_text = dlg_txt.trim().chars().take(120).collect();
+        }
         let has_dl = st["game"]["dialogue_detected"]["has_dialogue"].as_bool().unwrap_or(false)
-            || !st["game"]["dialog_text"].as_str().unwrap_or("").trim().is_empty();
+            || !dlg_txt.trim().is_empty();
         let is_trainer = st["game"]["battle_info"]["is_trainer_battle"].as_bool().unwrap_or(false);
         let can_escape = st["game"]["battle_info"]["can_escape"].as_bool().unwrap_or(true);
         let battle_type_flags = st["game"]["battle_info"]["battle_type_flags"].as_u64().unwrap_or(0);
@@ -1422,12 +1469,18 @@ impl<'a> RustPilot<'a> {
         let (potions, first_potion_slot, _bag_slots, _has_loot) = Self::inventory_summary(&st, &self.models.dex);
         let caps = Self::extract_capabilities(&st, &self.models.dex);
         let cap_changed = self.macro_planner.on_capability_change(&mut self.graph, &caps);
+        if cap_changed && self.cognitive.active.as_ref().is_some_and(|sg| sg.goal_type != "YES_OR_NO") {
+            self.cognitive.active = None;
+        }
         let money = Self::money_from_state(&st);
         let badges = Self::badges_from_state(&st);
+        let (ki_list, hm_list) = Self::inventory_key_items_and_hms(&st, &self.models.dex);
+        self.journal.sync_inventory_and_badges(&self.graph.current_map, &ki_list, &hm_list, badges);
         if badges > self.gym_badges_at_entry && self.graph.arena_maps.contains(&self.graph.current_map) {
             self.graph.completed_map_keys.insert(self.graph.current_map.clone());
             self.graph.arena_whiteouts.remove(&self.graph.current_map);
             self.graph.arena_retreat_maps.remove(&self.graph.current_map);
+            self.journal.push_event(format!("cleared:{}", self.graph.current_map));
         }
         let active_pp_sum: u32 = st["game"]["battle_info"]["player_pokemon"]["move_pp"]
             .as_array()
@@ -1597,6 +1650,7 @@ impl<'a> RustPilot<'a> {
                     self.visit_objects.0.clear();
                     self.visit_objects.1.clear();
                     if self.graph.arena_maps.contains(&self.pre_battle_map) {
+                        self.journal.push_event(format!("wo:{}", self.pre_battle_map));
                         self.graph.arena_retreat_maps.insert(self.pre_battle_map.clone());
                         let wo_cnt = self.graph.record_arena_whiteout(&self.pre_battle_map, party_lv);
                         if wo_cnt >= 2 {
@@ -1698,6 +1752,7 @@ impl<'a> RustPilot<'a> {
         if !in_battle && is_real_ui {
             self.ui_streak += 1;
         }
+        let mut edge_blocked_now = false;
         if self.prev_was_ui && !is_real_ui && !in_battle {
             let cur_loc = LiveMapData::canonical_key(st["player"]["location"].as_str().unwrap_or(""));
             let cur_rebased_xy = match (
@@ -1749,7 +1804,20 @@ impl<'a> RustPilot<'a> {
                                 3
                             };
                             if *cnt >= threshold {
+                                let dest_key = self
+                                    .graph
+                                    .edges
+                                    .get(&em)
+                                    .and_then(|es| es.iter().find(|e| e.edge_id == eid).map(|e| e.dest_key.clone()))
+                                    .unwrap_or_else(|| {
+                                        eid.rsplit(':')
+                                            .next()
+                                            .map(|s| s.split('@').next().unwrap_or(s).to_string())
+                                            .unwrap_or_default()
+                                    });
                                 self.graph.mark_edge_blocked(eid);
+                                self.journal.record_blocked_hint(&dest_key, &self.last_dlg_text);
+                                edge_blocked_now = true;
                                 self.room_exit_blocked = true;
                                 let obj_prefix = format!("obj:{em}:");
                                 let wander_prefix = format!("obj:wander:{em}:");
@@ -1967,16 +2035,20 @@ impl<'a> RustPilot<'a> {
                                 "[TRACE {stage} step={}] {} -> {} pos=({},{}) vm={} lv={party_lv} hp={hp_pct}% epoch={milestone_epoch}",
                                 self.steps, prev_map, map.map_key, map.player.0, map.player.1, from_vm as u8
                             );
+                            self.journal.clear_blocked_hint(&map.map_key);
+                            self.last_dlg_text.clear();
                             let cur_badges = Self::badges_from_state(&st);
                             let vc_now = self.graph.visit_counts.get(&map.map_key).copied().unwrap_or(0);
                             let progressed = vc_now <= 1
                                 || self.graph.epoch > pre_obs_epoch
-                                || cur_badges > self.gym_badges_at_entry;
+                                || cur_badges > self.gym_badges_at_entry
+                                || self.graph.service_maps.contains(&prev_map);
                             self.graph.sds.observe_outcome(progressed, &prev_map, &map.map_key);
                             if self.graph.arena_maps.contains(&prev_map) && cur_badges > self.gym_badges_at_entry {
                                 self.graph.completed_map_keys.insert(prev_map.clone());
                                 self.graph.arena_whiteouts.remove(&prev_map);
                                 self.graph.arena_retreat_maps.remove(&prev_map);
+                                self.journal.push_event(format!("cleared:{prev_map}"));
                             }
                             if self.graph.arena_maps.contains(&prev_map)
                                 && cur_badges <= self.gym_badges_at_entry
@@ -2276,7 +2348,6 @@ impl<'a> RustPilot<'a> {
             && eff_scr == "field_overworld"
             && (move_dec.proto_name == "shop_safe_buy_single" || battle_dec.proto_name == "shop_safe_buy_single");
 
-        let dlg_txt = st["game"]["dialog_text"].as_str().unwrap_or("");
         let cap_changed_revisit = cap_changed && !self.macro_planner.revisit_candidates.is_empty();
         let sds_tie_signal = self.graph.sds.last_routing.is_some_and(|r| {
             r.reason == premium_discount_sds::route::RouteReason::ContradictionOrTie
@@ -2288,6 +2359,7 @@ impl<'a> RustPilot<'a> {
             arena_wo_raw,
             !in_battle && vis.screen_family == "modal_confirm" && !dlg_txt.trim().is_empty(),
             sds_tie_signal,
+            edge_blocked_now,
         ) {
             let discovered: HashSet<String> = self.graph.edges.keys().cloned().collect();
             let ranked_cands = self.graph.rank_cognitive_candidates(
@@ -2305,19 +2377,45 @@ impl<'a> RustPilot<'a> {
                 potions,
                 money,
             );
-            let facts = json!({
-                "ev": ev,
-                "map": self.graph.current_map,
-                "bdg": badges,
-                "ps": party_size,
-                "lv": party_lv,
-                "hp": hp_pct,
-                "pot": potions,
-                "mon": money,
-                "pend": room_pend,
-                "awo": arena_wo,
-                "dlg": dlg_txt.chars().take(110).collect::<String>(),
-            });
+            let facts = if ev == "yes_no" {
+                json!({
+                    "ev": "yes_no",
+                    "map": self.graph.current_map,
+                    "dlg": dlg_txt.chars().take(110).collect::<String>(),
+                })
+            } else {
+                let (ki_str, hist_str, blk_str) = self.journal.compact_fields();
+                let mut m = serde_json::Map::new();
+                m.insert("ev".into(), json!(ev));
+                m.insert("rag".into(), json!(0));
+                m.insert("map".into(), json!(self.graph.current_map));
+                m.insert("bdg".into(), json!(badges));
+                m.insert("ps".into(), json!(party_size));
+                m.insert("lv".into(), json!(party_lv));
+                m.insert("hp".into(), json!(hp_pct));
+                m.insert("pot".into(), json!(potions));
+                m.insert("mon".into(), json!(money));
+                m.insert("hms".into(), json!(caps.usable_hm_mask()));
+                m.insert("pend".into(), json!(room_pend));
+                m.insert("awo".into(), json!(arena_wo));
+                if !self.graph.prev_map.is_empty() {
+                    m.insert("prev".into(), json!(self.graph.prev_map));
+                }
+                if !ki_str.is_empty() {
+                    m.insert("ki".into(), json!(ki_str));
+                }
+                if !hist_str.is_empty() {
+                    m.insert("hist".into(), json!(hist_str));
+                }
+                if !blk_str.is_empty() {
+                    m.insert("blk".into(), json!(blk_str));
+                }
+                let dlg_clip: String = dlg_txt.trim().chars().take(110).collect();
+                if !dlg_clip.is_empty() {
+                    m.insert("dlg".into(), json!(dlg_clip));
+                }
+                Value::Object(m)
+            };
             let plane = self.cognitive.query(
                 self.steps,
                 "Select next macro subgoal",
@@ -2337,6 +2435,12 @@ impl<'a> RustPilot<'a> {
 
         if let Some(ref map) = map_opt {
             let protect_sweep = room_pend != "none" || self.room_exit_blocked;
+            let cur_d_macro = self
+                .cognitive
+                .active
+                .as_ref()
+                .and_then(|sg| sg.target_map.as_deref())
+                .map_or(99, |tm| self.graph.bfs_hops_to_pred(&map.map_key, |k| k == tm));
             let (mut row_boost, cog_macro_target) = self.cognitive.sds_row_bias(
                 self.steps,
                 &map.map_key,
@@ -2344,6 +2448,7 @@ impl<'a> RustPilot<'a> {
                 protect_sweep,
                 &self.graph.arena_maps,
                 ready_arena_now && !grind_mode,
+                cur_d_macro,
             );
             match move_dec.proto_name.as_str() {
                 "field_portal_warp" if party_size > 0 && hp_ratio < 0.95 => row_boost[0] += 0.20,
@@ -2370,7 +2475,7 @@ impl<'a> RustPilot<'a> {
                 && party_lv >= 6
                 && self.steps >= self.shop_cooldown_until
                 && self.shop_buys_this_visit < 2) as u8 as f32;
-            let policy_shop_sig = if move_dec.proto_name == "shop_safe_buy_single" { 1.0 } else { 0.45 };
+            let policy_shop_sig = if move_dec.proto_name == "shop_safe_buy_single" { 1.0 } else { 0.0 };
             let shop_urgency = (shop_ready
                 * pot_need
                 * money_f
@@ -3498,6 +3603,21 @@ pub fn run_jev_verify(
     let (ok, tot, mean_ms) = je.verify_dataset(repo, limit)?;
     println!("JEV_VERIFY DONE: {ok}/{tot} mean={mean_ms:.1} ms");
     Ok(if ok * 10 >= tot * 7 { 0 } else { 1 })
+}
+
+pub fn run_jev_extract(
+    repo: &Path,
+    vram_mode: VramMode,
+    jev_preset: &str,
+    raon_model_dir: Option<&Path>,
+) -> Result<i32> {
+    let models = PilotModels::load_with_opts(repo, vram_mode, raon_model_dir, jev_preset, false, true)?;
+    let Some(ref je) = models.native_jev else {
+        anyhow::bail!("RaonVulkanJevEngine not loaded");
+    };
+    let (nq, no) = je.extract_dataset_cache(repo)?;
+    println!("JEV_EXTRACT DONE: queries={nq} opts={no}");
+    Ok(0)
 }
 
 #[cfg(test)]

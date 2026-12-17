@@ -35,11 +35,12 @@ def load_bank_protos() -> tuple[np.ndarray, list[str]]:
     meta = json.loads((SHARDS / "poke_bank_meta.json").read_text(encoding="utf-8"))
     names = meta["names"]
     data = (SHARDS / "poke_bank.gdt1").read_bytes()
-    # GDT1 header: magic(4) + version(u16) + dim(u16) + count(u32) = 12 bytes
+    # GDT1 v2 header (32B): magic(4) + version(u32) + count(u32) + dim(u16) + pad(18)
     # Each entry: role_id(u8) + mode_group(u8) + pad(u16) + cohesion(f32) + key_hash(u64) + vec(dim*f32)
-    dim = int.from_bytes(data[6:8], "little")
+    assert len(data) >= 32 and data[:4] == b"GDT1", "invalid GDT1 header"
     count = int.from_bytes(data[8:12], "little")
-    off = 12
+    dim = int.from_bytes(data[12:14], "little")
+    off = 32
     vecs = []
     for _ in range(count):
         off += 16  # 1+1+2+4+8
@@ -51,17 +52,30 @@ def load_bank_protos() -> tuple[np.ndarray, list[str]]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--input", type=str, default=None, help="Optional explicit checkpoint JSONL path")
     ap.add_argument("--min-agreement", type=float, default=0.85)
     ap.add_argument("--max-checkpoints", type=int, default=40)
     a = ap.parse_args()
 
     rows = []
-    for fname in ("live_obs_checkpoints_splits.jsonl", "live_obs_checkpoints_track2.jsonl"):
-        p = REPORTS / fname
+    if a.input:
+        cand_paths = [Path(a.input)]
+    else:
+        cand_paths = [
+            REPORTS / fname
+            for fname in (
+                "live_obs_checkpoints_track2_v5.jsonl",
+                "live_obs_checkpoints_track2.jsonl",
+                "live_obs_checkpoints.jsonl",
+            )
+        ]
+    for p in cand_paths:
         if p.exists():
             for line in p.read_text(encoding="utf-8").splitlines():
                 if line.strip():
                     rows.append(json.loads(line))
+            if not a.input:
+                break
     # Deduplicate by (prompt, intent)
     seen = set()
     uniq = []

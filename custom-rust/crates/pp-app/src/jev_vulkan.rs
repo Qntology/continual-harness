@@ -7,7 +7,7 @@
 //!   reside in Vulkan VRAM on a single shared device context.
 
 use anyhow::{bail, Context, Result};
-use candle_core::{Device, Tensor};
+use candle_core::{DType, Device, Tensor};
 use pp_model::{gpu_mem_info_mb, trim_gpu_pool, GpuJevHead};
 use raon_infer::device::{describe, select_device, trim_idle_gpu_pool, Backend};
 use raon_infer::model::Model;
@@ -114,20 +114,27 @@ impl RaonVulkanJevEngine {
         self.model.device()
     }
 
-    /// Exact bit-for-bit match to `build_jev_hoenn_dataset.py::render_pointer_prompt`.
+    /// Exact bit-for-bit match to `build_jev_hoenn_dataset.py::render_pointer_prompt_with_spans`.
     pub fn render_pointer_prompt(
         task: &str,
         facts: &Value,
         options: &[String],
-    ) -> Result<(String, usize, Vec<usize>)> {
+    ) -> Result<(String, usize, Vec<(usize, usize)>)> {
         if options.len() < 2 {
             bail!("PointerPrompt needs >= 2 options");
         }
+        let opt_arr = format!(
+            "[ {} ]",
+            options
+                .iter()
+                .map(|o| serde_json::to_string(o))
+                .collect::<std::result::Result<Vec<_>, _>>()?
+                .join(" , ")
+        );
         let user_json = format!(
-            "{{\"task\":{},\"facts\":{},\"raon_jev_head_options\":{}}}",
+            "{{\"task\":{},\"facts\":{},\"raon_jev_head_options\":{opt_arr}}}",
             serde_json::to_string(task)?,
             serde_json::to_string(facts)?,
-            serde_json::to_string(options)?,
         );
         let text = format!(
             "System: Pokemon Emerald cognitive decision pointer. Select the best option from raon_jev_head_options.\nUser: {user_json}\nAssistant:"
@@ -140,7 +147,7 @@ impl RaonVulkanJevEngine {
             .position(|w| w == marker)
             .context("raon_jev_head_options marker not found")?;
         let mut pos = arr_pos + marker.len();
-        let mut option_bytes = Vec::with_capacity(options.len());
+        let mut option_spans = Vec::with_capacity(options.len());
         for opt in options {
             let opt_s = serde_json::to_string(opt)?;
             let opt_b = opt_s.as_bytes();
@@ -148,17 +155,26 @@ impl RaonVulkanJevEngine {
                 .windows(opt_b.len())
                 .position(|w| w == opt_b)
                 .with_context(|| format!("option {opt} not found in prompt"))?;
-            let close_quote = pos + rel + opt_b.len() - 1;
+            let open_quote = pos + rel;
+            let close_quote = open_quote + opt_b.len() - 1;
+            if b[open_quote] != b'"' {
+                bail!("expected opening quote at byte {open_quote}");
+            }
             if b[close_quote] != b'"' {
                 bail!("expected closing quote at byte {close_quote}");
             }
-            option_bytes.push(close_quote);
+            if open_quote + 1 >= close_quote {
+                bail!("empty option span for {opt}");
+            }
+            option_spans.push((open_quote + 1, close_quote));
             pos = close_quote + 1;
         }
-        if !option_bytes.windows(2).all(|w| w[0] < w[1]) || *option_bytes.last().unwrap() >= query_byte {
-            bail!("option_bytes not strictly monotonic before query_byte");
+        if !option_spans.windows(2).all(|w| w[0].1 < w[1].0)
+            || option_spans.last().unwrap().1 >= query_byte
+        {
+            bail!("option_spans not strictly monotonic before query_byte");
         }
-        Ok((text, query_byte, option_bytes))
+        Ok((text, query_byte, option_spans))
     }
 
     fn find_tok_idx(offsets: &[(usize, usize)], byte_pos: usize) -> usize {
@@ -173,6 +189,39 @@ impl RaonVulkanJevEngine {
             }
         }
         offsets.len().saturating_sub(1)
+    }
+
+    fn extract_option_states(
+        hs: &Tensor,
+        offsets: &[(usize, usize)],
+        spans: &[(usize, usize)],
+    ) -> Result<Tensor> {
+        let n_toks = offsets.len();
+        let mut vecs = Vec::with_capacity(spans.len());
+        for &(s_byte, e_byte) in spans {
+            let mut first: Option<usize> = None;
+            let mut last: usize = 0;
+            for (ti, &(ts, te)) in offsets.iter().enumerate() {
+                if te > s_byte && ts < e_byte {
+                    if first.is_none() {
+                        first = Some(ti);
+                    }
+                    last = ti;
+                }
+            }
+            let f = first.unwrap_or_else(|| Self::find_tok_idx(offsets, e_byte.saturating_sub(1)));
+            let l = if first.is_some() { last } else { f };
+            if l >= n_toks.saturating_sub(1) {
+                bail!("option span [{s_byte}, {e_byte}) reached last token (last={l}, n_toks={n_toks})");
+            }
+            let pooled = if l == f {
+                hs.narrow(0, f, 1)?.squeeze(0)?
+            } else {
+                hs.narrow(0, f, l - f + 1)?.mean(0)?
+            };
+            vecs.push(pooled);
+        }
+        Ok(Tensor::stack(&vecs, 0)?)
     }
 
     pub fn score_pointer(
@@ -217,7 +266,7 @@ impl RaonVulkanJevEngine {
             options = vec!["ADVANCE_FRONTIER".to_string(), "SWEEP_ROOM".to_string()];
         }
 
-        let (text, _q_byte, opt_bytes) = Self::render_pointer_prompt(task, &eff_facts, &options)?;
+        let (text, _q_byte, opt_spans) = Self::render_pointer_prompt(task, &eff_facts, &options)?;
         let enc = self
             .tok
             .encode(text.as_str(), false)
@@ -227,18 +276,13 @@ impl RaonVulkanJevEngine {
         if ids.len() < 2 {
             bail!("encoded prompt too short ({})", ids.len());
         }
-        let opt_toks: Vec<u32> = opt_bytes
-            .iter()
-            .map(|&bo| Self::find_tok_idx(offsets, bo) as u32)
-            .collect();
 
         let probs = {
             let mut st = self.model.new_state();
             let hs = self.model.forward(ids, &mut st)?;
             let t = hs.dim(0)?;
             let h_query = hs.narrow(0, t - 1, 1)?;
-            let idx_t = Tensor::from_vec(opt_toks.clone(), (opt_toks.len(),), self.model.device())?;
-            let h_opts = hs.index_select(&idx_t, 0)?;
+            let h_opts = Self::extract_option_states(&hs, offsets, &opt_spans)?;
             self.jev_head.probabilities_tensor(&h_query, &h_opts)?
         };
         trim_idle_gpu_pool(self.model.device());
@@ -330,6 +374,130 @@ impl RaonVulkanJevEngine {
         }
         Ok((ok, sample.len(), mean_ms))
     }
+
+    pub fn extract_dataset_cache(&self, repo: &Path) -> Result<(usize, usize)> {
+        use std::io::{BufWriter, Write};
+        let ds_path = repo.join("custom-rust/shards/hoenn_jev_dataset.jsonl");
+        let txt = std::fs::read_to_string(&ds_path).with_context(|| format!("read {}", ds_path.display()))?;
+        let rows: Vec<Value> = txt
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(serde_json::from_str)
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let cats = ["stages", "yes_no", "multichoice", "hm", "puzzles", "recovery"];
+        let shards_dir = repo.join("custom-rust/shards");
+        let hq_path = shards_dir.join("hoenn_jev_hq.f32");
+        let ho_path = shards_dir.join("hoenn_jev_ho.f32");
+        let mut hq_w = BufWriter::new(std::fs::File::create(&hq_path)?);
+        let mut ho_w = BufWriter::new(std::fs::File::create(&ho_path)?);
+
+        let mut opt_offsets = Vec::with_capacity(rows.len() + 1);
+        opt_offsets.push(0usize);
+        let mut gold_idx = Vec::with_capacity(rows.len());
+        let mut category = Vec::with_capacity(rows.len());
+        let mut is_val = Vec::with_capacity(rows.len());
+        let mut total_opts = 0usize;
+        let t0 = Instant::now();
+
+        for (i, row) in rows.iter().enumerate() {
+            let text = row["text"].as_str().context("missing row text")?;
+            let opt_spans: Vec<(usize, usize)> = row["option_spans"]
+                .as_array()
+                .context("missing option_spans")?
+                .iter()
+                .map(|pair| {
+                    let arr = pair.as_array().context("option_span not array")?;
+                    let s = arr.first().and_then(|v| v.as_u64()).context("missing span start")? as usize;
+                    let e = arr.get(1).and_then(|v| v.as_u64()).context("missing span end")? as usize;
+                    if s >= e {
+                        bail!("invalid empty option span [{s}, {e}) in row {i}");
+                    }
+                    Ok((s, e))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            if opt_spans.len() < 2 {
+                bail!("row {i} has fewer than 2 option_spans");
+            }
+            let enc = self
+                .tok
+                .encode(text, false)
+                .map_err(|e| anyhow::anyhow!("tokenize row {i}: {e}"))?;
+            let ids = enc.get_ids();
+            let offsets = enc.get_offsets();
+            if ids.len() < 2 {
+                bail!("row {i} encoded too short ({})", ids.len());
+            }
+
+            let mut st = self.model.new_state();
+            let hs = self.model.forward(ids, &mut st)?;
+            let t = hs.dim(0)?;
+            let hq = hs
+                .narrow(0, t - 1, 1)?
+                .to_device(&Device::Cpu)?
+                .to_dtype(DType::F32)?
+                .flatten_all()?
+                .to_vec1::<f32>()?;
+            let ho = Self::extract_option_states(&hs, offsets, &opt_spans)?
+                .to_device(&Device::Cpu)?
+                .to_dtype(DType::F32)?
+                .flatten_all()?
+                .to_vec1::<f32>()?;
+
+            if hq.len() != 1536 || ho.len() != opt_spans.len() * 1536 {
+                bail!("row {i} unexpected hidden dim hq={} ho={}", hq.len(), ho.len());
+            }
+            if !hq.iter().all(|v| v.is_finite()) || !ho.iter().all(|v| v.is_finite()) {
+                bail!("row {i} non-finite hidden state");
+            }
+
+            for v in &hq {
+                hq_w.write_all(&v.to_le_bytes())?;
+            }
+            for v in &ho {
+                ho_w.write_all(&v.to_le_bytes())?;
+            }
+
+            total_opts += opt_spans.len();
+            opt_offsets.push(total_opts);
+            gold_idx.push(row["gold_idx"].as_u64().context("missing gold_idx")? as usize);
+            let cat_s = row["category"].as_str().context("missing category")?;
+            let cat_i = cats
+                .iter()
+                .position(|c| *c == cat_s)
+                .with_context(|| format!("unknown category {cat_s}"))?;
+            category.push(cat_i);
+            is_val.push(row["is_val"].as_bool().unwrap_or(false));
+
+            if (i + 1) % 20 == 0 {
+                trim_idle_gpu_pool(self.model.device());
+                trim_gpu_pool(self.model.device());
+            }
+            if (i + 1) % 40 == 0 || i + 1 == rows.len() {
+                let el = t0.elapsed().as_secs_f64();
+                println!(
+                    "extract_dataset_cache: {}/{} ({:.2}s elapsed, {:.1} ms/prompt)",
+                    i + 1,
+                    rows.len(),
+                    el,
+                    (el * 1000.0) / ((i + 1) as f64)
+                );
+            }
+        }
+        hq_w.flush()?;
+        ho_w.flush()?;
+
+        let meta = serde_json::json!({
+            "n_queries": rows.len(),
+            "n_opts": total_opts,
+            "hidden_dim": 1536,
+            "opt_offsets": opt_offsets,
+            "gold_idx": gold_idx,
+            "category": category,
+            "is_val": is_val,
+        });
+        std::fs::write(shards_dir.join("hoenn_jev_meta.json"), serde_json::to_string_pretty(&meta)?)?;
+        Ok((rows.len(), total_opts))
+    }
 }
 
 #[cfg(test)]
@@ -340,18 +508,31 @@ mod tests {
     #[test]
     fn render_pointer_prompt_matches_python_format_and_closing_quote_offsets() {
         let opts = vec!["YES".to_string(), "NO".to_string(), "GOTO_MAP:MAP_A".to_string()];
-        let facts = json!({"ev": "yes_no", "dlg": "Quote \" and\nnewline"});
-        let (text, q_byte, opt_bytes) =
-            RaonVulkanJevEngine::render_pointer_prompt("Answer Yes/No", &facts, &opts).unwrap();
-        assert!(text.starts_with("System: Pokemon Emerald cognitive decision pointer."));
-        assert!(text.ends_with("Assistant:"));
-        assert_eq!(q_byte, text.len() - 1);
-        assert_eq!(opt_bytes.len(), 3);
-        let b = text.as_bytes();
-        for (opt, &bo) in opts.iter().zip(&opt_bytes) {
-            assert_eq!(b[bo], b'"');
-            assert!(text[..bo].ends_with(opt));
+        for facts in [
+            json!({"ev": "yes_no", "dlg": "Quote \" and\nnewline"}),
+            json!({"ev": "yes_no", "dlg": "Uh… POKéMON forget moves?"}),
+        ] {
+            let (text, q_byte, opt_spans) =
+                RaonVulkanJevEngine::render_pointer_prompt("Answer Yes/No", &facts, &opts).unwrap();
+            assert!(text.starts_with("System: Pokemon Emerald cognitive decision pointer."));
+            assert!(text.ends_with("Assistant:"));
+            assert_eq!(q_byte, text.len() - 1);
+            let json_part = text
+                .strip_prefix("System: Pokemon Emerald cognitive decision pointer. Select the best option from raon_jev_head_options.\nUser: ")
+                .and_then(|s| s.strip_suffix("\nAssistant:"))
+                .expect("User JSON envelope");
+            assert!(json_part.contains("[ \"YES\" , \"NO\" , \"GOTO_MAP:MAP_A\" ]"));
+            let parsed: Value = serde_json::from_str(json_part).expect("valid JSON");
+            assert_eq!(parsed["raon_jev_head_options"], json!(opts));
+            assert_eq!(opt_spans.len(), 3);
+            let b = text.as_bytes();
+            for (opt, &(s, e)) in opts.iter().zip(&opt_spans) {
+                assert_eq!(b[s - 1], b'"');
+                assert_eq!(b[e], b'"');
+                assert_eq!(&text[s..e], opt.as_str());
+                assert_eq!(b[e + 1], b' ');
+            }
+            assert!(opt_spans.windows(2).all(|w| w[0].1 < w[1].0));
         }
-        assert!(opt_bytes.windows(2).all(|w| w[0] < w[1]));
     }
 }

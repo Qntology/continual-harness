@@ -30,6 +30,14 @@ QK_DIM = 256
 CATS = ["stages", "yes_no", "multichoice", "hm", "puzzles", "recovery"]
 
 
+def fit_full_zca(x_centered: torch.Tensor, lam: float = 3.0) -> torch.Tensor:
+    m = x_centered.shape[0]
+    _, s, vh = torch.linalg.svd(x_centered, full_matrices=False)
+    inv = 1.0 / torch.sqrt((s ** 2) / m + lam)
+    c = 1.0 / float(np.sqrt(lam))
+    return (vh.T * (inv - c).unsqueeze(0)) @ vh + c * torch.eye(HIDDEN)
+
+
 def facts_to_tokens(f: dict) -> str:
     parts = []
     for k in sorted(f.keys()):
@@ -39,32 +47,73 @@ def facts_to_tokens(f: dict) -> str:
 
 
 class RaonJevHead(nn.Module):
-    def __init__(self, dropout: float = 0.15) -> None:
+    def __init__(
+        self,
+        q_mu: torch.Tensor | None = None,
+        k_mu: torch.Tensor | None = None,
+        aq: torch.Tensor | None = None,
+        ak: torch.Tensor | None = None,
+        dropout: float = 0.15,
+    ) -> None:
         super().__init__()
         self.q_fc1 = nn.Linear(HIDDEN, MLP_HID)
         self.q_fc2 = nn.Linear(MLP_HID, QK_DIM)
         self.k_fc1 = nn.Linear(HIDDEN, MLP_HID)
         self.k_fc2 = nn.Linear(MLP_HID, QK_DIM)
         self.log_scale = nn.Parameter(torch.tensor([2.7]))  # exp(2.7) ~= 14.9
+        self.register_buffer("q_mu", q_mu.detach().float().clone() if q_mu is not None else torch.zeros(HIDDEN))
+        self.register_buffer("k_mu", k_mu.detach().float().clone() if k_mu is not None else torch.zeros(HIDDEN))
+        self.register_buffer("aq", aq.detach().float().clone() if aq is not None else torch.eye(HIDDEN))
+        self.register_buffer("ak", ak.detach().float().clone() if ak is not None else torch.eye(HIDDEN))
         self.drop = nn.Dropout(dropout)
 
     def scale(self) -> torch.Tensor:
         return self.log_scale.exp().clamp(min=1.0, max=50.0)
 
+    def _prep_in(self, x: torch.Tensor, mu: torch.Tensor, a_mat: torch.Tensor) -> torch.Tensor:
+        return self.drop((x - mu) @ a_mat.T)
+
+    def encode_q(self, h_q: torch.Tensor) -> torch.Tensor:
+        return F.normalize(self.q_fc2(F.gelu(self.q_fc1(self._prep_in(h_q, self.q_mu, self.aq)), approximate="tanh")), dim=-1)
+
+    def encode_k(self, h_opts: torch.Tensor) -> torch.Tensor:
+        return F.normalize(self.k_fc2(F.gelu(self.k_fc1(self._prep_in(h_opts, self.k_mu, self.ak)), approximate="tanh")), dim=-1)
+
+    def forward_batch(
+        self,
+        h_q: torch.Tensor,
+        h_opts_pad: torch.Tensor,
+        opt_mask: torch.Tensor,
+        gold_idx: torch.Tensor | None = None,
+        margin: float = 0.0,
+    ) -> torch.Tensor:
+        q = self.encode_q(h_q)  # [B, D]
+        k = self.encode_k(h_opts_pad)  # [B, K, D]
+        cos_sim = torch.einsum("bd,bkd->bk", q, k)
+        if self.training and gold_idx is not None and margin > 0.0:
+            cos_sim = cos_sim.clone()
+            cos_sim[torch.arange(len(h_q), device=cos_sim.device), gold_idx] -= margin
+        logits = cos_sim * self.scale()
+        return logits.masked_fill(~opt_mask, -1e9)
+
     def forward_one(self, h_q: torch.Tensor, h_opts: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        q = F.normalize(self.q_fc2(F.gelu(self.q_fc1(self.drop(h_q)), approximate="tanh")), dim=-1)
-        k = F.normalize(self.k_fc2(F.gelu(self.k_fc1(self.drop(h_opts)), approximate="tanh")), dim=-1)
+        q = self.encode_q(h_q)
+        k = self.encode_k(h_opts)
         logits = (k @ q) * self.scale()
         return logits, q, k
 
     def export_f32(self) -> dict[str, torch.Tensor]:
+        qw = (self.q_fc1.weight.detach() @ self.aq).float().cpu().contiguous()
+        qb = (self.q_fc1.bias.detach() - qw @ self.q_mu.detach().cpu()).float().cpu().contiguous()
+        kw = (self.k_fc1.weight.detach() @ self.ak).float().cpu().contiguous()
+        kb = (self.k_fc1.bias.detach() - kw @ self.k_mu.detach().cpu()).float().cpu().contiguous()
         return {
-            "q_fc1.weight": self.q_fc1.weight.detach().float().cpu().contiguous(),
-            "q_fc1.bias": self.q_fc1.bias.detach().float().cpu().contiguous(),
+            "q_fc1.weight": qw,
+            "q_fc1.bias": qb,
             "q_fc2.weight": self.q_fc2.weight.detach().float().cpu().contiguous(),
             "q_fc2.bias": self.q_fc2.bias.detach().float().cpu().contiguous(),
-            "k_fc1.weight": self.k_fc1.weight.detach().float().cpu().contiguous(),
-            "k_fc1.bias": self.k_fc1.bias.detach().float().cpu().contiguous(),
+            "k_fc1.weight": kw,
+            "k_fc1.bias": kb,
             "k_fc2.weight": self.k_fc2.weight.detach().float().cpu().contiguous(),
             "k_fc2.bias": self.k_fc2.bias.detach().float().cpu().contiguous(),
             "logit_scale": self.scale().detach().float().cpu().reshape(1).contiguous(),
@@ -116,9 +165,13 @@ def main() -> int:
     gold = torch.from_numpy(z["gold_idx"]).long()
     cats = z["category"]
 
+    gold_counts = defaultdict(int)
+    for r in rows:
+        gold_counts[(r["category"], r["gold_opt"])] += 1
     groups = defaultdict(list)
     for i, r in enumerate(rows):
-        gk = (r["category"], r["gold_opt"].split(":")[0], r["facts"].get("ev", ""))
+        pair = (r["category"], r["gold_opt"])
+        gk = pair if gold_counts[pair] >= 4 else (r["category"], r["gold_opt"].split(":")[0], r["facts"].get("ev", ""))
         groups[gk].append(i)
     tr_idx, va_idx = [], []
     for gk, idxs in sorted(groups.items()):
@@ -128,39 +181,70 @@ def main() -> int:
         va_idx.extend(idxs[:n_va])
         tr_idx.extend(idxs[n_va:])
 
-    # 1. Train 2-layer L2-norm RaonJevHead
-    head = RaonJevHead(dropout=0.15)
+    tr_t = torch.tensor(tr_idx, dtype=torch.long)
+    va_t = torch.tensor(va_idx, dtype=torch.long)
+    n_rows = len(rows)
+    max_k = max(int(offsets[i + 1] - offsets[i]) for i in range(n_rows))
+    ho_pad = torch.zeros(n_rows, max_k, HIDDEN)
+    opt_mask = torch.zeros(n_rows, max_k, dtype=torch.bool)
+    tr_opt_indices = []
+    for i in range(n_rows):
+        s, e = int(offsets[i]), int(offsets[i + 1])
+        ho_pad[i, : e - s] = ho_flat[s:e]
+        opt_mask[i, : e - s] = True
+    for i in tr_idx:
+        s, e = int(offsets[i]), int(offsets[i + 1])
+        tr_opt_indices.extend(range(s, e))
+    tr_opts_t = torch.tensor(tr_opt_indices, dtype=torch.long)
+    q_mu = hq[tr_t].mean(dim=0)
+    k_mu = ho_flat[tr_opts_t].mean(dim=0)
+    aq = fit_full_zca(hq[tr_t] - q_mu, lam=3.0)
+    ak = fit_full_zca(ho_flat[tr_opts_t] - k_mu, lam=3.0)
+    q_scale = float(((hq[tr_t] - q_mu) @ aq.T).norm(dim=-1).mean().item())
+    k_scale = float(((ho_flat[tr_opts_t] - k_mu) @ ak.T).norm(dim=-1).mean().item())
+    aq = aq / max(q_scale, 1e-6)
+    ak = ak / max(k_scale, 1e-6)
+
+    # 1. Train centered ZCA 2-layer L2-norm RaonJevHead with vectorized minibatches
+    head = RaonJevHead(q_mu=q_mu, k_mu=k_mu, aq=aq, ak=ak, dropout=0.15)
     opt = torch.optim.AdamW(head.parameters(), lr=1e-3, weight_decay=2e-2)
-    epochs = 160
+    epochs = 180
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
-    best_acc, best_head_sd = -1.0, None
+    best_score, best_head_sd = (-1.0, -1.0), None
+    ls_eps = 0.02
+    margin = 0.05
 
     for ep in range(epochs):
         head.train()
-        perm = rng.permutation(tr_idx)
-        opt.zero_grad()
-        for step_i, idx in enumerate(perm):
-            s, e = int(offsets[idx]), int(offsets[idx + 1])
-            logits, _, _ = head.forward_one(hq[idx], ho_flat[s:e])
-            loss = F.cross_entropy(logits.unsqueeze(0), gold[idx].unsqueeze(0), label_smoothing=0.03)
-            (loss / 16.0).backward()
-            if (step_i + 1) % 16 == 0 or step_i == len(perm) - 1:
-                torch.nn.utils.clip_grad_norm_(head.parameters(), 1.0)
-                opt.step()
-                opt.zero_grad()
+        perm = torch.from_numpy(rng.permutation(tr_idx)).long()
+        for b0 in range(0, len(perm), 32):
+            bi = perm[b0 : b0 + 32]
+            logits = head.forward_batch(hq[bi], ho_pad[bi], opt_mask[bi], gold_idx=gold[bi], margin=margin)
+            log_p = F.log_softmax(logits, dim=-1)
+            nll = -log_p.gather(1, gold[bi].unsqueeze(1)).squeeze(1)
+            valid_cnt = opt_mask[bi].sum(dim=-1).float().clamp(min=1.0)
+            smooth = -(log_p.masked_fill(~opt_mask[bi], 0.0).sum(dim=-1) / valid_cnt)
+            loss = ((1.0 - ls_eps) * nll + ls_eps * smooth).mean()
+            opt.zero_grad()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(head.parameters(), 1.0)
+            opt.step()
         sched.step()
 
-        if (ep + 1) % 20 == 0 or ep == epochs - 1:
+        if (ep + 1) % 5 == 0 or ep == epochs - 1:
             head.eval()
-            hits = 0
             with torch.no_grad():
-                for idx in va_idx:
-                    s, e = int(offsets[idx]), int(offsets[idx + 1])
-                    logits, _, _ = head.forward_one(hq[idx], ho_flat[s:e])
-                    hits += int(int(logits.argmax().item()) == int(gold[idx].item()))
-            acc = hits / max(1, len(va_idx))
-            if acc >= best_acc:
-                best_acc = acc
+                va_logits = head.forward_batch(hq[va_t], ho_pad[va_t], opt_mask[va_t])
+                preds_va = va_logits.argmax(dim=-1)
+                acc = float((preds_va == gold[va_t]).float().mean().item())
+                ch, ct = defaultdict(int), defaultdict(int)
+                for j, idx in enumerate(va_idx):
+                    c = CATS[int(cats[idx])]
+                    ct[c] += 1
+                    ch[c] += int(int(preds_va[j].item()) == int(gold[idx].item()))
+                min_cat = min(ch[c] / max(1, ct[c]) for c in CATS)
+            if (acc, min_cat) >= best_score:
+                best_score = (acc, min_cat)
                 best_head_sd = copy.deepcopy(head.state_dict())
 
     head.load_state_dict(best_head_sd)
@@ -187,6 +271,30 @@ def main() -> int:
     MODELS.mkdir(parents=True, exist_ok=True)
     head_sd = head.export_f32()
     assert all(v.dtype == torch.float32 for v in head_sd.values())
+    with torch.no_grad():
+        max_abs_diff = 0.0
+        for idx in va_idx[:16]:
+            s, e = int(offsets[idx]), int(offsets[idx + 1])
+            logits_ref, _, _ = head.forward_one(hq[idx], ho_flat[s:e])
+            q_raw = F.normalize(
+                F.linear(
+                    F.gelu(F.linear(hq[idx], head_sd["q_fc1.weight"], head_sd["q_fc1.bias"]), approximate="tanh"),
+                    head_sd["q_fc2.weight"],
+                    head_sd["q_fc2.bias"],
+                ),
+                dim=-1,
+            )
+            k_raw = F.normalize(
+                F.linear(
+                    F.gelu(F.linear(ho_flat[s:e], head_sd["k_fc1.weight"], head_sd["k_fc1.bias"]), approximate="tanh"),
+                    head_sd["k_fc2.weight"],
+                    head_sd["k_fc2.bias"],
+                ),
+                dim=-1,
+            )
+            logits_raw = (k_raw @ q_raw) * float(head_sd["logit_scale"].item())
+            max_abs_diff = max(max_abs_diff, float((logits_raw - logits_ref).abs().max().item()))
+        assert max_abs_diff < 1e-4, f"exported weight raw vs scaled max_abs_diff={max_abs_diff}"
     save_file(head_sd, str(MODELS / "raon_jev_head.safetensors"))
 
     # 2. Train Space-Tokenized Pure-Option-Key Vulkan fallback RaonJevStudent
@@ -204,8 +312,8 @@ def main() -> int:
     xk = torch.from_numpy(np.stack(xk_list)).float()
 
     with torch.no_grad():
-        tq_all = F.normalize(head.q_fc2(F.gelu(head.q_fc1(hq), approximate="tanh")), dim=-1)
-        tk_all = F.normalize(head.k_fc2(F.gelu(head.k_fc1(ho_flat), approximate="tanh")), dim=-1)
+        tq_all = head.encode_q(hq)
+        tk_all = head.encode_k(ho_flat)
 
     stu = RaonJevStudent()
     s_opt = torch.optim.AdamW(stu.parameters(), lr=2e-3, weight_decay=1e-4)

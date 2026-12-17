@@ -230,6 +230,44 @@ fn enumerate_candidates(
                         kind: CandKind::HealCounter,
                         path_len: p.len(),
                     });
+                } else if map.cell(o.x, o.y + 2) == Some('N') {
+                    let mut wait_picked = false;
+                    for (wx, wy) in [(o.x - 1, o.y + 2), (o.x + 1, o.y + 2), (o.x, o.y + 3)] {
+                        if (wx, wy) != map.player
+                            && map.cell(wx, wy).is_some_and(LiveMapData::is_walkable_tile)
+                        {
+                            if let Some(p) = astar_exact_field(
+                                map,
+                                (wx, wy),
+                                &graph.virtual_obstacles,
+                                ctx.avoid_grass,
+                                Some(&graph.visit_heat),
+                                Some(&graph.blocked_moves),
+                            ) {
+                                cands.push(SdsCand {
+                                    key: key.clone(),
+                                    goal: ExploreGoal::WalkTile { target: (wx, wy) },
+                                    kind: CandKind::HealCounter,
+                                    path_len: p.len(),
+                                });
+                                wait_picked = true;
+                                break;
+                            }
+                        }
+                    }
+                    if !wait_picked {
+                        for (wx, wy) in [(o.x - 1, o.y + 2), (o.x + 1, o.y + 2), (o.x, o.y + 3)] {
+                            if map.cell(wx, wy).is_some_and(LiveMapData::is_walkable_tile) {
+                                cands.push(SdsCand {
+                                    key: key.clone(),
+                                    goal: ExploreGoal::WalkTile { target: (wx, wy) },
+                                    kind: CandKind::HealCounter,
+                                    path_len: 1,
+                                });
+                                break;
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -704,6 +742,10 @@ pub fn select_goal_sds(
     let has_macro_f = ctx
         .macro_target
         .is_some_and(|t| !t.is_empty() && t != map.map_key.as_str()) as u8 as f32;
+    let macro_is_arena_f = ctx
+        .macro_target
+        .is_some_and(|t| graph.arena_maps.contains(t)) as u8 as f32;
+    let arena_macro_damp = 1.0 - 0.55 * arena_f * (1.0 - macro_is_arena_f);
     let svc_exit_boost = service_interior_f * (1.0 - eff_hu) * (1.0 - eff_su);
 
     let row_weights = [
@@ -713,7 +755,8 @@ pub fn select_goal_sds(
         ((0.92 + ctx.row_boost[3]) * (1.0 - 0.78 * eff_hu) * (1.0 - service_interior_f)).clamp(0.0, 1.0),
         (0.88 * (1.0 - 0.72 * eff_hu) + 0.10 * svc_exit_boost + ctx.row_boost[4] * (1.0 - 0.72 * eff_hu))
             .clamp(0.0, 1.0),
-        ((0.94 * has_macro_f + ctx.row_boost[5]) * (1.0 - eff_hu) * has_macro_f).clamp(0.0, 0.98),
+        ((0.94 * has_macro_f + ctx.row_boost[5]) * (1.0 - eff_hu) * arena_macro_damp * has_macro_f)
+            .clamp(0.0, 0.98),
     ];
 
     for (c_idx, cand) in cands.iter().enumerate() {
@@ -842,7 +885,7 @@ pub fn select_goal_sds(
                         * 0.96
                         / (1.0 + 0.03 * cand.path_len as f32);
                     let sweep_room_f = (is_leaf && !is_passthrough_dungeon) as u8 as f32;
-                    let base_obj = 0.30 + 0.58 * sweep_room_f;
+                    let base_obj = 0.08 + 0.80 * sweep_room_f;
                     let f_obj = base_obj / (1.0 + 0.02 * cand.path_len as f32 + pen);
                     f_near_item.max(f_obj)
                 }
@@ -938,9 +981,10 @@ pub fn select_goal_sds(
                     * 0.54
                     / (1.0 + 0.12 * (*d_ep + 1) as f32)
                     / vc_decay;
+                let m_frontier = m_unvis.max(m_pend) * (1.0 - 0.10 * is_entry_f);
+                let m_revisit = m_base.max(m_ep) * (1.0 - 0.45 * is_entry_f);
                 let u_mhop = revisit_f
-                    * m_base.max(m_unvis).max(m_pend).max(m_ep)
-                    * (1.0 - 0.45 * is_entry_f)
+                    * m_frontier.max(m_revisit)
                     * (1.0 - 0.65 * is_svc_f.max(is_cleared_f));
 
                 let d_ent_f = entry
@@ -1568,5 +1612,190 @@ mod tests {
             matches!(goal_hm, ExploreGoal::Interact { target: (2, 2), face: Button::Right, .. }),
             "ready Cuttable Tree must win purely via SDS Row 3 HmObstacle over warp, got {goal_hm:?}"
         );
+    }
+
+    #[test]
+    fn outdoor_non_leaf_npc_damped_below_frontier_while_indoor_leaf_preserved() {
+        let mut g = DynamicWorldGraph::new();
+        let rows = [
+            "##########",
+            "#........#",
+            "#........#",
+            "#........#",
+            "#........#",
+            "####.#####",
+        ];
+        // Outdoor town with 4 warps (is_town_hub=true, is_leaf=false) and a wandering NPC at (4, 2)
+        let mut town = mk_basic_map("TEST_TOWN", &rows, (4, 3), vec!["down"]);
+        town.warps = vec![
+            WarpInfo { x: 2, y: 1, dest_map: "BLDG_1".into() },
+            WarpInfo { x: 4, y: 1, dest_map: "BLDG_2".into() },
+            WarpInfo { x: 6, y: 1, dest_map: "BLDG_3".into() },
+            WarpInfo { x: 8, y: 1, dest_map: "BLDG_4".into() },
+        ];
+        town.objects = vec![ObjInfo {
+            x: 4, y: 2, graphics_id: "OBJ_EVENT_GFX_BOY_1".into(),
+            movement_type: "MOVEMENT_TYPE_WANDER_AROUND".into(), range_x: 1, range_y: 1,
+            trainer_type: "TRAINER_TYPE_NONE".into(),
+        }];
+        g.observe_map(&town, 10);
+        let mut sds = SdsNavState::new();
+        let ctx = SdsDecisionCtx {
+            avoid_grass: true, heal_urgency: 0.0, shop_urgency: 0.0, row_boost: [0.0; 6], hp_ratio: 1.0,
+            recovery_target: None, macro_target: None, room_exit_blocked: false,
+            allow_wall_sweep: false, party_lv: 10, caps: None,
+        };
+        let (goal_town, _, _, _) = select_goal_sds(&g, &mut sds, &town, &ctx).unwrap();
+        assert!(
+            matches!(goal_town, ExploreGoal::TraverseEdge { .. }),
+            "outdoor non-leaf NPC must be damped below frontier warp, got {goal_town:?}"
+        );
+
+        // Indoor leaf house preserves Row 3 sweep
+        let mut house = mk_basic_map("TEST_HOUSE", &rows, (4, 4), vec![]);
+        house.warps = vec![WarpInfo { x: 4, y: 5, dest_map: "TEST_TOWN".into() }];
+        house.objects = vec![ObjInfo {
+            x: 3, y: 2, graphics_id: "OBJ_EVENT_GFX_WOMAN_1".into(),
+            movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(), range_x: 0, range_y: 0,
+            trainer_type: "TRAINER_TYPE_NONE".into(),
+        }];
+        g.observe_map(&house, 10);
+        let (goal_house, _, _, _) = select_goal_sds(&g, &mut sds, &house, &ctx).unwrap();
+        assert!(
+            matches!(goal_house, ExploreGoal::Interact { .. }),
+            "indoor leaf NPC must still be interacted before exit, got {goal_house:?}"
+        );
+    }
+
+    #[test]
+    fn pokemon_center_npc_blocking_nurse_tile_keeps_ground_service_and_hides_2f_stairs() {
+        let mut g = DynamicWorldGraph::new();
+        let rows = [
+            "#########",
+            "#.......#",
+            "#..###..#",
+            "#...N...#",
+            "#.......#",
+            "###.#####",
+        ];
+        // Wandering NPC ('N') stepped directly onto (4, 3) in front of Nurse Joy (4, 1)
+        let mut pc = mk_basic_map("RUSTBORO_CITY_POKEMON_CENTER_1F", &rows, (4, 4), vec![]);
+        pc.warps = vec![
+            WarpInfo { x: 3, y: 5, dest_map: "RUSTBORO_CITY".into() },
+            WarpInfo { x: 1, y: 1, dest_map: "RUSTBORO_CITY_POKEMON_CENTER_2F".into() },
+        ];
+        pc.objects = vec![
+            ObjInfo {
+                x: 4, y: 1, graphics_id: "OBJ_EVENT_GFX_NURSE".into(),
+                movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(), range_x: 0, range_y: 0,
+                trainer_type: "TRAINER_TYPE_NONE".into(),
+            },
+            ObjInfo {
+                x: 4, y: 3, graphics_id: "OBJ_EVENT_GFX_BOY_1".into(),
+                movement_type: "MOVEMENT_TYPE_WANDER_AROUND".into(), range_x: 1, range_y: 1,
+                trainer_type: "TRAINER_TYPE_NONE".into(),
+            },
+        ];
+        assert!(pc.is_ground_service_facility(), "Nurse Joy behind counter must still detect with 'N' at (x, y+2)");
+        g.observe_map(&pc, 20);
+        // 2F stairs must be excluded from dynamic edges
+        let es = g.edges.get(&pc.map_key).unwrap();
+        assert!(
+            es.iter().all(|e| e.dest_key != "RUSTBOROCITYPOKEMONCENTER2F"),
+            "2F stairs must be filtered out of 1F Pokemon Center edges: {es:?}"
+        );
+        // With high heal_urgency while Joy tile is 'N', picks HealCounter wait tile instead of exiting
+        let mut sds = SdsNavState::new();
+        let ctx_heal = SdsDecisionCtx {
+            avoid_grass: true, heal_urgency: 0.95, shop_urgency: 0.0, row_boost: [0.0; 6], hp_ratio: 0.78,
+            recovery_target: None, macro_target: None, room_exit_blocked: false,
+            allow_wall_sweep: false, party_lv: 16, caps: None,
+        };
+        let (goal, k, _, _) = select_goal_sds(&g, &mut sds, &pc, &ctx_heal).unwrap();
+        assert!(k.starts_with("heal:"), "must sidestep/wait near HealCounter when blocked by 'N', got {k} ({goal:?})");
+    }
+
+    #[test]
+    fn unvisited_frontier_entry_edge_beats_visited_epoch_backtrack() {
+        let mut g = DynamicWorldGraph::new();
+        let rows = [
+            "########",
+            "........",
+            "........",
+            "########",
+        ];
+        let route = mk_basic_map("ROUTE_102", &rows, (2, 1), vec!["left", "right"]);
+        g.observe_map(&route, 17);
+        // Already visited right (OLDALE_TOWN), unvisited left (PETALBURG_CITY) sits near entry border (1 step bounce)
+        g.visit_counts.insert("DESTRIGHT".into(), 2);
+        g.epoch_visited.insert("DESTRIGHT".into());
+        g.visit_counts.insert("DESTLEFT".into(), 0);
+        // Mark an epoch-unvisited minor side path beyond DESTRIGHT (say d=2 via DESTRIGHT -> SIDE)
+        g.edges.insert("DESTRIGHT".into(), vec![DynamicEdge {
+            edge_id: "DESTRIGHT->warp:0:SIDE_HUT@1,1".into(),
+            dest_key: "SIDE_HUT".into(),
+            kind: DynamicEdgeKind::Warp { x: 1, y: 1 },
+        }]);
+        g.visit_counts.insert("SIDE_HUT".into(), 1); // visited before, only epoch_visited is false
+
+        let mut sds = SdsNavState::new();
+        let ctx = SdsDecisionCtx {
+            avoid_grass: true, heal_urgency: 0.0, shop_urgency: 0.0, row_boost: [0.0; 6], hp_ratio: 1.0,
+            recovery_target: None, macro_target: None, room_exit_blocked: false,
+            allow_wall_sweep: false, party_lv: 10, caps: None,
+        };
+        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &route, &ctx).unwrap();
+        match goal {
+            ExploreGoal::TraverseEdge { dest_key, .. } => {
+                assert_eq!(dest_key, "DESTLEFT", "unvisited frontier DESTLEFT must beat visited epoch backtrack");
+            }
+            other => panic!("expected DESTLEFT, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn ready_arena_beats_unvisited_town_buildings_and_non_arena_macro() {
+        let mut g = DynamicWorldGraph::new();
+        let mut town_rows = vec!["####################".to_string()];
+        for _ in 1..20 {
+            town_rows.push("#..................#".to_string());
+        }
+        town_rows.push("####################".to_string());
+        let town_refs: Vec<&str> = town_rows.iter().map(|s| s.as_str()).collect();
+        let mut town = mk_basic_map("RUSTBORO_CITY", &town_refs, (10, 12), vec!["down"]);
+        town.warps = vec![
+            WarpInfo { x: 4, y: 4, dest_map: "RUSTBORO_CITY_GYM".into() },
+            WarpInfo { x: 14, y: 4, dest_map: "RUSTBORO_CITY_DEVON_CORP_1F".into() },
+            WarpInfo { x: 14, y: 12, dest_map: "RUSTBORO_CITY_HOUSE1".into() },
+            WarpInfo { x: 10, y: 15, dest_map: "RUSTBORO_CITY_POKEMON_CENTER_1F".into() },
+        ];
+        g.observe_map(&town, 26);
+        g.arena_maps.insert("RUSTBOROCITYGYM".into());
+        g.arena_retreat_maps.insert("RUSTBOROCITYGYM".into());
+        g.visit_counts.insert("RUSTBOROCITYDEVONCORP1F".into(), 0);
+        g.edges.insert("RUSTBOROCITYGYM".into(), vec![]);
+        g.edges.insert("RUSTBOROCITYDEVONCORP1F".into(), vec![]);
+
+        let mut sds = SdsNavState::new();
+        let ctx = SdsDecisionCtx {
+            avoid_grass: true,
+            heal_urgency: 0.0,
+            shop_urgency: 0.0,
+            row_boost: [0.0; 6],
+            hp_ratio: 1.0,
+            recovery_target: Some("RUSTBOROCITYGYM"),
+            macro_target: Some("RUSTBOROCITYDEVONCORP1F"),
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 16,
+            caps: None,
+        };
+        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &town, &ctx).unwrap();
+        match goal {
+            ExploreGoal::TraverseEdge { dest_key, .. } => {
+                assert_eq!(dest_key, "RUSTBOROCITYGYM", "ready arena must beat non-arena macro & unvisited town houses");
+            }
+            other => panic!("expected RUSTBOROCITYGYM, got {other:?}"),
+        }
     }
 }
