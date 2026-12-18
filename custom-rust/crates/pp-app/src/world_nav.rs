@@ -42,6 +42,7 @@ pub struct LiveMapData {
     pub warps: Vec<WarpInfo>,
     pub objects: Vec<ObjInfo>,
     pub connections: Vec<ConnInfo>,
+    pub has_puzzle_tiles: bool,
 }
 
 impl LiveMapData {
@@ -145,6 +146,7 @@ impl LiveMapData {
             warps,
             objects,
             connections,
+            has_puzzle_tiles: false,
         })
     }
 
@@ -158,7 +160,8 @@ impl LiveMapData {
         let vm = state.get("map")?.get("visual_map")?.as_str()?;
         let mut grid: Vec<Vec<char>> = Vec::new();
         let mut player: Option<(i32, i32)> = None;
-        let mut warps: Vec<WarpInfo> = Vec::new();
+        let mut s_warps: Vec<WarpInfo> = Vec::new();
+        let mut d_warps: Vec<WarpInfo> = Vec::new();
         for (y, line) in vm.lines().enumerate() {
             let row: Vec<char> = line
                 .split_whitespace()
@@ -170,8 +173,14 @@ impl LiveMapData {
             for (x, &ch) in row.iter().enumerate() {
                 if ch == 'P' {
                     player = Some((x as i32, y as i32));
-                } else if matches!(ch, 'S' | 'D') {
-                    warps.push(WarpInfo {
+                } else if ch == 'S' {
+                    s_warps.push(WarpInfo {
+                        x: x as i32,
+                        y: y as i32,
+                        dest_map: "__EXIT__".to_string(),
+                    });
+                } else if ch == 'D' {
+                    d_warps.push(WarpInfo {
                         x: x as i32,
                         y: y as i32,
                         dest_map: "__EXIT__".to_string(),
@@ -197,17 +206,6 @@ impl LiveMapData {
         if !has_walkable_nbr {
             return None;
         }
-        let has_walkable_nbr = [(0, 1), (0, -1), (1, 0), (-1, 0)].into_iter().any(|(dx, dy)| {
-            let (nx, ny) = (player.0 + dx, player.1 + dy);
-            nx >= 0
-                && ny >= 0
-                && nx < width
-                && ny < height
-                && Self::is_walkable_tile(grid[ny as usize][nx as usize])
-        });
-        if !has_walkable_nbr {
-            return None;
-        }
         let mut out = Self {
             location,
             map_key,
@@ -215,12 +213,28 @@ impl LiveMapData {
             grid,
             width,
             height,
-            warps,
+            warps: Vec::new(),
             objects: Vec::new(),
             connections: Vec::new(),
+            has_puzzle_tiles: false,
         };
+        let empty = HashSet::new();
+        let reach_s: Vec<WarpInfo> = s_warps
+            .into_iter()
+            .filter(|w| astar_exact(&out, (w.x, w.y), &empty, false).is_some())
+            .collect();
+        if !reach_s.is_empty() {
+            out.warps = reach_s;
+        } else {
+            let reach_d: Vec<WarpInfo> = d_warps
+                .into_iter()
+                .filter(|w| astar_exact(&out, (w.x, w.y), &empty, false).is_some())
+                .collect();
+            if !reach_d.is_empty() {
+                out.warps = reach_d;
+            }
+        }
         if out.warps.is_empty() {
-            let empty = HashSet::new();
             let mut best: Option<(i32, i32, i32)> = None;
             for y in 0..out.height {
                 for x in 0..out.width {
@@ -255,6 +269,97 @@ impl LiveMapData {
 
     pub fn is_walkable_tile(ch: char) -> bool {
         matches!(ch, '.' | '~' | 'D' | 'S' | '&' | 'P' | 'I' | '^')
+    }
+
+    /// Parse one live `metatile_info` cell into (collision_blocked, surfable, behavior_name).
+    fn live_cell(cell: &Value) -> Option<(bool, bool, String)> {
+        let obj = cell.as_object()?;
+        let collision = obj.get("collision").and_then(|v| v.as_i64()).unwrap_or(0);
+        let passable = obj.get("passable").and_then(|v| v.as_bool()).unwrap_or(true);
+        let surfable = obj.get("surfable").and_then(|v| v.as_bool()).unwrap_or(false);
+        let behavior = obj.get("behavior").and_then(|v| v.as_str()).unwrap_or("NORMAL").to_string();
+        Some((collision != 0 || !passable, surfable, behavior))
+    }
+
+    /// Reconcile the static Porymap grid with the live 15x15 RAM metatile window centred on the player
+    /// (water, closed barriers, opened doors/switch-gated corridors). Returns non-NORMAL live behaviours.
+    pub fn apply_live_ram_overlay(&mut self, state: &Value) -> HashMap<(i32, i32), String> {
+        let mut behaviors: HashMap<(i32, i32), String> = HashMap::new();
+        self.has_puzzle_tiles = false;
+        let Some(rows) = state.get("map").and_then(|m| m.get("metatile_info")).and_then(|v| v.as_array()) else {
+            return behaviors;
+        };
+        let is_indoor = self.connections.is_empty();
+        let (px, py) = self.player;
+        for (r, row) in rows.iter().enumerate() {
+            let Some(cells) = row.as_array() else { continue };
+            for (c, cell) in cells.iter().enumerate() {
+                let (wx, wy) = (px + c as i32 - 7, py + r as i32 - 7);
+                if (wx, wy) == self.player {
+                    continue;
+                }
+                let Some(cur) = self.cell(wx, wy) else { continue };
+                let Some((blocked, surfable, behavior)) = Self::live_cell(cell) else { continue };
+                if behavior != "NORMAL" && !behavior.is_empty() {
+                    if behavior.contains("ICE")
+                        || behavior.contains("GYM")
+                        || behavior.contains("SWITCH")
+                        || behavior.contains("CRACKED")
+                        || behavior.contains("TELEPORT")
+                        || behavior.contains("ROTATING")
+                    {
+                        self.has_puzzle_tiles = true;
+                    }
+                    behaviors.insert((wx, wy), behavior.clone());
+                }
+                if matches!(cur, 'D' | 'S' | 'N' | 'P' | 'I') {
+                    continue;
+                }
+                let on_outer_border = wx == 0 || wx == self.width - 1 || wy == 0 || wy == self.height - 1;
+                let new_ch = if surfable {
+                    'W'
+                } else if blocked {
+                    if matches!(cur, '.' | '~') { '#' } else { cur }
+                } else if matches!(cur, '#' | 'W' | '↓' | '↑' | '←' | '→')
+                    && !behavior.contains("JUMP")
+                    && !(is_indoor && on_outer_border && cur == '#')
+                {
+                    '.'
+                } else {
+                    cur
+                };
+                if new_ch != cur {
+                    self.grid[wy as usize][wx as usize] = new_ch;
+                }
+            }
+        }
+        behaviors
+    }
+
+    /// All generic Porymap `coord_events` trigger tiles keyed by canonical map key (zero map-specific logic).
+    pub fn load_all_coord_events(repo: &std::path::Path) -> HashMap<String, Vec<(i32, i32)>> {
+        let mut out: HashMap<String, Vec<(i32, i32)>> = HashMap::new();
+        let root = repo.join("pokemon_env").join("porymap").join("data").join("maps");
+        let Ok(rd) = std::fs::read_dir(&root) else { return out };
+        for ent in rd.flatten() {
+            let name = ent.file_name().to_string_lossy().to_string();
+            let Ok(txt) = std::fs::read_to_string(ent.path().join("map.json")) else { continue };
+            let Ok(v) = serde_json::from_str::<Value>(&txt) else { continue };
+            let Some(arr) = v.get("coord_events").and_then(|a| a.as_array()) else { continue };
+            let mut tiles = Vec::new();
+            for e in arr {
+                if e.get("type").and_then(|t| t.as_str()) == Some("weather") {
+                    continue;
+                }
+                if let (Some(x), Some(y)) = (e.get("x").and_then(|x| x.as_i64()), e.get("y").and_then(|y| y.as_i64())) {
+                    tiles.push((x as i32, y as i32));
+                }
+            }
+            if !tiles.is_empty() {
+                out.insert(Self::canonical_key(&name), tiles);
+            }
+        }
+        out
     }
 
     #[allow(dead_code)]
@@ -455,18 +560,38 @@ pub fn astar_path_field(
         return vec![];
     }
 
-    let warp_set: HashSet<(i32, i32)> = map
+    let mut warp_set: HashSet<(i32, i32)> = map
         .warps
         .iter()
         .flat_map(|w| [(w.x, w.y), resolve_warp_tile(map, w.x, w.y).0])
         .filter(|&p| p != (sx, sy) && p != (gx, gy))
         .collect();
+    // Border warps shifted onto extended edges leave 'D'/'S' tiles inside map.grid; penalize stepping onto them unintentionally,
+    // except a doorway 'D' mat directly adjacent to a 'D' goal (which is the entry tile for that door).
+    let goal_is_door = map.cell(gx, gy) == Some('D');
+    for y in 0..map.height {
+        for x in 0..map.width {
+            if matches!(map.cell(x, y), Some('D' | 'S'))
+                && (x, y) != (sx, sy)
+                && (x, y) != (gx, gy)
+                && !(goal_is_door
+                    && map.cell(x, y) == Some('D')
+                    && (x - gx).abs() + (y - gy).abs() == 1)
+            {
+                warp_set.insert((x, y));
+            }
+        }
+    }
     let real_objs = map.real_objects();
     let solid_objs = map.solid_obstacles();
     let obj_set: HashSet<(i32, i32)> = solid_objs
         .iter()
         .map(|o| (o.x, o.y))
-        .filter(|&p| p != (sx, sy) && p != (gx, gy))
+        .filter(|&p| {
+            p != (sx, sy)
+                && p != (gx, gy)
+                && visit_heat.is_none_or(|vh| vh.get(&(map.map_key.clone(), p.0, p.1)).copied().unwrap_or(0.0) <= 0.0)
+        })
         .collect();
 
     let mut dist: HashMap<(i32, i32), f32> = HashMap::new();
@@ -629,6 +754,14 @@ pub fn resolve_warp_tile(map: &LiveMapData, wx: i32, wy: i32) -> ((i32, i32), Op
     if map.cell(wx, wy + 1) == Some('S') {
         return ((wx, wy + 1), Some(Button::Up));
     }
+    if map.cell(wx, wy).is_some_and(|c| !LiveMapData::is_walkable_tile(c)) || map.cell(wx, wy) == Some('D') {
+        if map.cell(wx - 1, wy) == Some('S') {
+            return ((wx - 1, wy), Some(Button::Right));
+        }
+        if map.cell(wx + 1, wy) == Some('S') {
+            return ((wx + 1, wy), Some(Button::Left));
+        }
+    }
     if map.cell(wx, wy - 1) == Some('S') && map.cell(wx, wy + 1).is_none_or(|c| !LiveMapData::is_walkable_tile(c)) {
         return ((wx, wy - 1), Some(Button::Down));
     }
@@ -669,19 +802,27 @@ pub fn resolve_warp_tile(map: &LiveMapData, wx: i32, wy: i32) -> ((i32, i32), Op
         };
         return ((wx, wy), push);
     }
-    for (dx, dy) in [(0, 1), (0, -1), (-1, 0), (1, 0), (1, 1), (-1, 1), (1, -1), (-1, -1)] {
-        let (sx, sy) = (wx + dx, wy + dy);
-        if map.cell(sx, sy) == Some('S') {
-            let push = if sy > wy {
-                Some(Button::Up)
-            } else if sy < wy {
-                Some(Button::Down)
-            } else if sx > wx {
-                Some(Button::Left)
-            } else {
-                Some(Button::Right)
-            };
-            return ((sx, sy), push);
+    let push_toward = |sx: i32, sy: i32| -> Option<Button> {
+        if sy > wy {
+            Some(Button::Up)
+        } else if sy < wy {
+            Some(Button::Down)
+        } else if sx > wx {
+            Some(Button::Left)
+        } else {
+            Some(Button::Right)
+        }
+    };
+    for want in ['S', 'D'] {
+        for (dx, dy) in [(0, 1), (0, -1), (-1, 0), (1, 0), (1, 1), (-1, 1), (1, -1), (-1, -1)] {
+            let (sx, sy) = (wx + dx, wy + dy);
+            let has_nbr = want == 'S'
+                || [(0, 1), (0, -1), (-1, 0), (1, 0)]
+                    .into_iter()
+                    .any(|(cx, cy)| map.cell(sx + cx, sy + cy).is_some_and(LiveMapData::is_walkable_tile));
+            if map.cell(sx, sy) == Some(want) && has_nbr {
+                return ((sx, sy), push_toward(sx, sy));
+            }
         }
     }
     for (dx, dy, push) in [
@@ -827,6 +968,7 @@ pub struct DynamicWorldGraph {
     pub service_maps: HashSet<String>,
     pub cleared_minor_rooms: HashSet<String>,
     pub wall_swept_maps: HashSet<String>,
+    pub missing_npc_sweep_maps: HashSet<String>,
     pub completed_map_keys: HashSet<String>,
     pub entry_tile: HashMap<String, (i32, i32)>,
     pub interacted_keys: HashSet<String>,
@@ -834,6 +976,7 @@ pub struct DynamicWorldGraph {
     pub blocked_border_tiles: HashSet<(String, i32, i32)>,
     pub virtual_obstacles: HashSet<(String, i32, i32)>,
     pub temp_dynamic_obstacles: HashMap<(String, i32, i32), u32>,
+    pub blocked_obj_tiles: HashSet<(String, i32, i32)>,
     pub blocked_moves: HashSet<(String, i32, i32, i32, i32)>,
     pub current_map: String,
     pub prev_map: String,
@@ -849,6 +992,14 @@ pub struct DynamicWorldGraph {
     pub transitions_since_new_map: u32,
     pub last_need_heal: bool,
     pub sds: crate::sds_nav::SdsNavState,
+    pub coord_triggers: HashMap<String, Vec<(i32, i32)>>,
+    pub visited_components: HashSet<(String, u32)>,
+    pub portal_dest_comp: HashMap<(String, u32, String), (String, u32)>,
+    pub edge_comp_uses: HashMap<(String, u32, String), u32>,
+    pub trigger_comp_uses: HashMap<(String, u32, i32, i32), u32>,
+    pub last_comp: Option<(String, u32)>,
+    pub last_portal_edge: Option<(String, u32, String)>,
+    pub last_player_tile: Option<(String, i32, i32)>,
 }
 
 impl Default for DynamicWorldGraph {
@@ -874,6 +1025,7 @@ impl DynamicWorldGraph {
             service_maps: HashSet::new(),
             cleared_minor_rooms: HashSet::new(),
             wall_swept_maps: HashSet::new(),
+            missing_npc_sweep_maps: HashSet::new(),
             completed_map_keys: HashSet::new(),
             entry_tile: HashMap::new(),
             interacted_keys: HashSet::new(),
@@ -881,6 +1033,7 @@ impl DynamicWorldGraph {
             blocked_border_tiles: HashSet::new(),
             virtual_obstacles: HashSet::new(),
             temp_dynamic_obstacles: HashMap::new(),
+            blocked_obj_tiles: HashSet::new(),
             blocked_moves: HashSet::new(),
             current_map: String::new(),
             prev_map: String::new(),
@@ -896,7 +1049,53 @@ impl DynamicWorldGraph {
             transitions_since_new_map: 0,
             last_need_heal: false,
             sds: crate::sds_nav::SdsNavState::new(),
+            coord_triggers: HashMap::new(),
+            visited_components: HashSet::new(),
+            portal_dest_comp: HashMap::new(),
+            edge_comp_uses: HashMap::new(),
+            trigger_comp_uses: HashMap::new(),
+            last_comp: None,
+            last_portal_edge: None,
+            last_player_tile: None,
         }
+    }
+
+    /// Record walkable sub-component transitions (switch-opened corridors, teleport pads, intra-map doors).
+    /// Returns `(component_id, is_newly_visited_component)`.
+    pub fn observe_component(&mut self, map: &LiveMapData) -> (u32, bool) {
+        let comp_id = crate::sds_nav::compute_component_id(map);
+        let comp = (map.map_key.clone(), comp_id);
+        let is_new_comp = self.visited_components.insert(comp.clone());
+        if let Some(last) = self.last_comp.clone() {
+            if last != comp {
+                if let Some(edge) = self.last_portal_edge.take() {
+                    if edge.0 == last.0 && edge.1 == last.1 {
+                        self.portal_dest_comp.insert(edge.clone(), comp.clone());
+                        *self.edge_comp_uses.entry(edge).or_insert(0) += 1;
+                    }
+                }
+            }
+        }
+        let tile = (map.map_key.clone(), map.player.0, map.player.1);
+        if self.last_player_tile.as_ref() != Some(&tile) {
+            if self
+                .coord_triggers
+                .get(&map.map_key)
+                .is_some_and(|t| t.contains(&map.player))
+            {
+                *self
+                    .trigger_comp_uses
+                    .entry((map.map_key.clone(), comp_id, map.player.0, map.player.1))
+                    .or_insert(0) += 1;
+            }
+            self.last_player_tile = Some(tile);
+        }
+        self.last_comp = Some(comp);
+        (comp_id, is_new_comp)
+    }
+
+    pub fn note_portal_attempt(&mut self, map_key: &str, comp_id: u32, edge_id: &str) {
+        self.last_portal_edge = Some((map_key.to_string(), comp_id, edge_id.to_string()));
     }
 
     /// Group 5 Push: record tile visit heat (capped at 8.0) to discourage oscillation.
@@ -907,6 +1106,10 @@ impl DynamicWorldGraph {
 
     pub fn has_valid_heal_hub(&self) -> bool {
         self.heal_hubs.iter().any(|k| !self.non_heal_hubs.contains(k))
+    }
+
+    pub fn mark_blocked_obj(&mut self, map_key: &str, x: i32, y: i32) {
+        self.blocked_obj_tiles.insert((map_key.to_string(), x, y));
     }
 
     pub fn record_arena_whiteout(&mut self, arena_key: &str, party_lv: u32) -> u32 {
@@ -1015,12 +1218,20 @@ impl DynamicWorldGraph {
             self.blocked_border_tiles.clear();
             self.virtual_obstacles.clear();
             self.temp_dynamic_obstacles.clear();
+            self.blocked_obj_tiles.clear();
             self.blocked_moves.clear();
             self.active_goal = None;
             self.goal_timeouts.clear();
             self.goal_attempt_steps.clear();
             self.transitions_since_new_map = 0;
             self.sds.reset_on_epoch();
+            self.visited_components.clear();
+            self.portal_dest_comp.clear();
+            self.edge_comp_uses.clear();
+            self.trigger_comp_uses.clear();
+            self.last_comp = None;
+            self.last_portal_edge = None;
+            self.last_player_tile = None;
         }
         self.epoch_visited.insert(map.map_key.clone());
         if map.has_service_counter() {
@@ -1059,12 +1270,13 @@ impl DynamicWorldGraph {
                 astar_exact(map, wt, &empty_blk, false).is_some()
             })
             .count();
-        let is_passthrough_dungeon = map.connections.is_empty()
+        let is_open_passthrough = map.connections.is_empty()
             && (map.width * map.height) > 200
+            && reachable_warps >= 2
             && !map.is_trainer_arena()
             && !map.has_service_counter();
         if !map.has_service_counter()
-            && !is_passthrough_dungeon
+            && !is_open_passthrough
             && (map.connections.is_empty() || (reachable_borders <= 1 && reachable_warps == 0))
         {
             let has_pending = map.real_objects().iter().any(|o| {
@@ -1142,6 +1354,7 @@ impl DynamicWorldGraph {
                 self.blocked_border_tiles.clear();
                 self.virtual_obstacles.clear();
                 self.temp_dynamic_obstacles.clear();
+                self.blocked_obj_tiles.clear();
                 self.blocked_moves.clear();
                 self.cleared_minor_rooms.clear();
                 self.transitions_since_new_map = 0;
@@ -1161,12 +1374,46 @@ impl DynamicWorldGraph {
             {
                 let m0 = self.recent_maps[0].clone();
                 let m1 = self.recent_maps[1].clone();
+                let comp_scope = format!("{}#c{}", map.map_key, crate::sds_nav::compute_component_id(map));
+                let is_arena_pair = self.arena_maps.contains(&m0) || self.arena_maps.contains(&m1);
+                if is_arena_pair {
+                    if let Some((ref pm, pcid, ref peid)) = self.last_portal_edge {
+                        self.sds.record_oscillation_reject(&format!("{pm}#c{pcid}"), peid);
+                    }
+                }
+                let osc_edges: Vec<String> = self
+                    .edges
+                    .get(&map.map_key)
+                    .into_iter()
+                    .flatten()
+                    .filter(|e| {
+                        (e.dest_key == m0 || e.dest_key == m1)
+                            && (!is_arena_pair
+                                || match e.kind {
+                                    DynamicEdgeKind::Warp { x, y } => {
+                                        (x - map.player.0).abs() + (y - map.player.1).abs() <= 2
+                                    }
+                                    DynamicEdgeKind::Border { .. } => true,
+                                })
+                    })
+                    .map(|e| e.edge_id.clone())
+                    .collect();
+                for eid in osc_edges {
+                    self.sds.record_oscillation_reject(&comp_scope, &eid);
+                }
+                self.sds.observe_outcome(false, &m0, &m1);
                 self.blocked_edges.clear();
                 self.blocked_border_tiles.clear();
                 self.virtual_obstacles.clear();
-            self.temp_dynamic_obstacles.clear();
+                self.temp_dynamic_obstacles.clear();
                 self.blocked_moves.clear();
                 self.recent_maps.clear();
+                if !self.arena_maps.contains(&m0) {
+                    self.pending_object_maps.remove(&m0);
+                }
+                if !self.arena_maps.contains(&m1) {
+                    self.pending_object_maps.remove(&m1);
+                }
                 self.epoch_visited.insert(m0);
                 self.epoch_visited.insert(m1);
             }
@@ -1174,10 +1421,13 @@ impl DynamicWorldGraph {
         let mut list = Vec::new();
         for (i, w) in map.warps.iter().enumerate() {
             let dest_key = LiveMapData::canonical_key(&w.dest_map);
-            if dest_key.is_empty() || dest_key == map.map_key {
+            if dest_key.is_empty() || (dest_key == map.map_key && is_ground_service) {
                 continue;
             }
-            if is_ground_service && w.y < map.height - 2 {
+            if is_ground_service
+                && w.y < map.height - 2
+                && (w.y >= 2 || w.x <= 1 || w.x >= map.width - 2)
+            {
                 continue;
             }
             let (wt, _) = resolve_warp_tile(map, w.x, w.y);
@@ -1206,14 +1456,31 @@ impl DynamicWorldGraph {
                 },
             });
         }
-        self.edges.insert(map.map_key.clone(), list);
+        let is_visual_exit_only = map.connections.is_empty()
+            && !map.warps.is_empty()
+            && map.warps.iter().all(|w| w.dest_map == "__EXIT__");
+        if is_ground_service || is_visual_exit_only {
+            self.edges.insert(map.map_key.clone(), list);
+        } else {
+            let entry = self.edges.entry(map.map_key.clone()).or_default();
+            for e in list {
+                if !entry.iter().any(|existing| existing.edge_id == e.edge_id) {
+                    entry.push(e);
+                }
+            }
+        }
     }
 
     pub fn mark_interacted(&mut self, key: String, is_indoor: bool) {
         if is_indoor && (key.starts_with("wall:") || key.starts_with("obj:")) {
-            // Only unblock edges on the current indoor map (milestone_epoch clears blocked_edges globally)
-            let prefix = format!("{}->", self.current_map);
-            self.blocked_edges.retain(|e| !e.starts_with(&prefix));
+            // Only unblock edges on the current indoor map when all exits are blocked (genuine locked room)
+            let all_cur_blocked = self.edges.get(&self.current_map).is_some_and(|es| {
+                !es.is_empty() && es.iter().all(|e| self.blocked_edges.contains(&e.edge_id))
+            });
+            if all_cur_blocked {
+                let prefix = format!("{}->", self.current_map);
+                self.blocked_edges.retain(|e| !e.starts_with(&prefix));
+            }
         }
         self.interacted_keys.insert(key);
     }
@@ -1534,7 +1801,7 @@ impl DynamicWorldGraph {
                         ExploreGoal::TraverseEdge { edge_id, .. } => {
                             let c = self.goal_attempt_steps.entry(edge_id.clone()).or_insert(0);
                             *c += 1;
-                            if *c >= 180 {
+                            if *c >= 95 {
                                 self.blocked_edges.insert(edge_id.clone());
                                 self.sds.observe_outcome(false, &map.map_key, &map.map_key);
                                 true
@@ -1573,8 +1840,11 @@ impl DynamicWorldGraph {
                         ExploreGoal::TraverseEdge { edge_id, tile, .. } => {
                             let cnt = self.goal_timeouts.entry(edge_id.clone()).or_insert(0);
                             *cnt = cnt.saturating_add(1);
+                            let has_virtual_blockers =
+                                self.virtual_obstacles.iter().any(|(m, _, _)| m == &map.map_key);
                             if (map.width * map.height) <= 200
                                 || (map.player.0 - tile.0).abs() + (map.player.1 - tile.1).abs() <= 4
+                                || has_virtual_blockers
                                 || *cnt >= 2
                             {
                                 self.blocked_edges.insert(edge_id.clone());
@@ -1599,11 +1869,13 @@ impl DynamicWorldGraph {
                 self.epoch_visited.insert(sm.clone());
             }
             self.wall_swept_maps.clear();
+            self.missing_npc_sweep_maps.clear();
             self.interacted_keys.clear();
             self.blocked_edges.clear();
             self.blocked_border_tiles.clear();
             self.virtual_obstacles.clear();
             self.temp_dynamic_obstacles.clear();
+            self.blocked_obj_tiles.clear();
             self.blocked_moves.clear();
             self.goal_timeouts.clear();
             self.goal_attempt_steps.clear();
@@ -1619,9 +1891,12 @@ impl DynamicWorldGraph {
         {
             let any_wall_left = (1..map.height).any(|y| {
                 (0..map.width).any(|x| {
+                    let is_warp_tile = matches!(map.cell(x, y), Some('D' | 'S'))
+                        || map.warps.iter().any(|w| (w.x, w.y) == (x, y));
                     let is_north_wall = map.cell(x, y - 1) == Some('#')
                         || self.virtual_obstacles.contains(&(map.map_key.clone(), x, y - 1));
-                    is_north_wall
+                    !is_warp_tile
+                        && is_north_wall
                         && map.cell(x, y).is_some_and(LiveMapData::is_walkable_tile)
                         && !self.virtual_obstacles.contains(&(map.map_key.clone(), x, y))
                         && !self.interacted_keys.contains(&format!("wall:{}:{x},{y}", map.map_key))
@@ -1676,7 +1951,7 @@ impl DynamicWorldGraph {
                 ExploreGoal::TraverseEdge { edge_id, .. } => {
                     let c = self.goal_attempt_steps.entry(edge_id.clone()).or_insert(0);
                     *c += 1;
-                    if *c >= 180 {
+                    if *c >= 95 {
                         self.blocked_edges.insert(edge_id.clone());
                         true
                     } else {
@@ -1758,8 +2033,21 @@ impl DynamicWorldGraph {
 
 
 
+    /// All discovered map keys (visited maps + unblocked outgoing edge destinations).
+    pub fn discovered_map_keys(&self) -> HashSet<String> {
+        let mut out: HashSet<String> = self.edges.keys().cloned().collect();
+        for es in self.edges.values() {
+            for e in es {
+                if !self.blocked_edges.contains(&e.edge_id) && !e.dest_key.is_empty() {
+                    out.insert(e.dest_key.clone());
+                }
+            }
+        }
+        out
+    }
+
     /// Rank BFS-reachable discovered maps for Tier 3 Cognitive `GOTO_MAP:*` options
-    /// (unfinished ready arenas -> nearest frontier maps -> 1..2 hop neighbors -> rest by hop distance).
+    /// (unfinished ready arenas -> nearest frontier/unvisited maps -> topological hubs -> rest by hop distance).
     pub fn rank_cognitive_candidates(
         &self,
         cur_map: &str,
@@ -1785,6 +2073,17 @@ impl DynamicWorldGraph {
                 }
             }
         }
+        let mut border_dests: HashSet<&str> = HashSet::new();
+        for es in self.edges.values() {
+            for e in es {
+                if !self.blocked_edges.contains(&e.edge_id)
+                    && matches!(e.kind, DynamicEdgeKind::Border { .. })
+                    && !e.dest_key.is_empty()
+                {
+                    border_dests.insert(e.dest_key.as_str());
+                }
+            }
+        }
         let mut cands: Vec<(u8, usize, String)> = Vec::new();
         for (k, d) in &dist {
             if *d == 0 || k == cur_map {
@@ -1793,17 +2092,30 @@ impl DynamicWorldGraph {
             if is_map_loop && k == &self.prev_map {
                 continue;
             }
-            if self.cleared_minor_rooms.contains(k) || self.service_maps.contains(k) {
+            if self.cleared_minor_rooms.contains(k)
+                || self.service_maps.contains(k)
+                || self.completed_map_keys.contains(k)
+            {
                 continue;
             }
+            let vc = self.visit_counts.get(k).copied().unwrap_or(0);
+            let deg = self.edges.get(k).map_or(0, |e| e.len());
             let tier = if self.arena_retreat_maps.contains(k)
                 && !self.completed_map_keys.contains(k)
                 && !self.arena_needs_grind(k, party_lv)
             {
                 0
-            } else if self.has_unvisited_neighbor(k) || self.pending_object_maps.contains(k) {
+            } else if (vc == 0 && !self.arena_needs_grind(k, party_lv))
+                || self.has_unvisited_neighbor(k)
+                || self.pending_object_maps.contains(k)
+            {
                 1
-            } else if *d <= 2 {
+            } else if deg >= 4
+                || (*d <= 3
+                    && !self.cleared_minor_rooms.contains(k)
+                    && !self.service_maps.contains(k)
+                    && deg >= 2)
+            {
                 2
             } else {
                 3
@@ -1811,8 +2123,88 @@ impl DynamicWorldGraph {
             cands.push((tier, *d, k.clone()));
         }
         cands.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)).then_with(|| a.2.cmp(&b.2)));
-        cands.into_iter().take(max_n).map(|x| x.2).collect()
+        let mut out: Vec<String> = cands.iter().take(max_n).map(|x| x.2.clone()).collect();
+        if max_n >= 4 {
+            let extra_borders: Vec<String> = cands
+                .iter()
+                .skip(max_n)
+                .filter(|(tier, _, k)| {
+                    *tier > 0
+                        && border_dests.contains(k.as_str())
+                        && self.visit_counts.get(k).copied().unwrap_or(0) == 0
+                        && !self.arena_needs_grind(k, party_lv)
+                })
+                .take(3)
+                .map(|(_, _, k)| k.clone())
+                .collect();
+            if !extra_borders.is_empty() {
+                let tier0_set: HashSet<&str> = cands
+                    .iter()
+                    .filter(|(t, _, _)| *t == 0)
+                    .map(|(_, _, k)| k.as_str())
+                    .collect();
+                for bm in extra_borders {
+                    if let Some(pos) = (1..out.len()).rev().find(|&idx| {
+                        let k = out[idx].as_str();
+                        let already_unvis_border = border_dests.contains(k)
+                            && self.visit_counts.get(k).copied().unwrap_or(0) == 0;
+                        !tier0_set.contains(k) && !already_unvis_border
+                    }) {
+                        out[pos] = bm;
+                    }
+                }
+            }
+        }
+        out
     }
+}
+
+/// Domain-neutral local-sensor + ego-memory prompt for the distilled indoor policy. Built purely from
+/// the live RAM 7x7 metatile window + trajectory memory (identical string to `fly_clear_collector.py`).
+pub fn build_indoor_policy_prompt(
+    state: &Value,
+    map_key: &str,
+    pos: (i32, i32),
+    prev: char,
+    vc: u8,
+    h3: &str,
+) -> String {
+    let vcc = vc.min(3);
+    let mut out = format!("map={map_key} pos={},{} prev={prev} vc={vcc} h3={h3}", pos.0, pos.1);
+    let rows = state
+        .get("map")
+        .and_then(|m| m.get("metatile_info"))
+        .and_then(|v| v.as_array());
+    for dy in -7i32..=7 {
+        for dx in -7i32..=7 {
+            if dx == 0 && dy == 0 {
+                continue;
+            }
+            let tag = if dx.abs().max(dy.abs()) <= 3 { 't' } else { 'o' };
+            let cell = rows
+                .and_then(|r| r.get((7 + dy) as usize))
+                .and_then(|row| row.as_array())
+                .and_then(|row| row.get((7 + dx) as usize));
+            let (ch, beh) = match cell.and_then(LiveMapData::live_cell) {
+                Some((blocked, surfable, behavior)) => {
+                    let c = if surfable {
+                        'w'
+                    } else if blocked {
+                        'x'
+                    } else {
+                        'f'
+                    };
+                    (c, behavior)
+                }
+                None => ('x', "NORMAL".to_string()),
+            };
+            out.push_str(&format!(" {tag}{dx}_{dy}={ch}"));
+            if beh != "NORMAL" && !beh.is_empty() {
+                out.push_str(&format!(" b{dx}_{dy}={}", beh.to_ascii_lowercase()));
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -1833,6 +2225,7 @@ mod warp_tests_2 {
             warps: vec![],
             objects: vec![],
             connections: vec![],
+            has_puzzle_tiles: false,
         }
     }
 
@@ -1914,6 +2307,7 @@ mod warp_tests_2 {
             warps: vec![],
             objects: vec![],
             connections: vec![],
+            has_puzzle_tiles: false,
         };
         let maps = ["A", "B", "C"];
         for nm in maps {
@@ -1924,5 +2318,421 @@ mod warp_tests_2 {
             g.observe_map(&mk_named(maps[i % 3]), 0);
         }
         assert!(g.blocked_edges.is_empty());
+    }
+
+    #[test]
+    fn discovered_map_keys_and_rank_include_unvisited_warp_destinations_in_tier1() {
+        let mut g = DynamicWorldGraph::new();
+        let edge = |id: &str, dest: &str| DynamicEdge {
+            edge_id: id.to_string(),
+            kind: DynamicEdgeKind::Warp { x: 2, y: 2 },
+            dest_key: dest.to_string(),
+        };
+        g.edges.insert(
+            "RUSTBOROCITY".into(),
+            vec![
+                edge("e1", "VISITEDHOUSE"),
+                edge("e2", "DEVONCORP1F"),
+            ],
+        );
+        g.edges.insert(
+            "VISITEDHOUSE".into(),
+            vec![edge("h1", "RUSTBOROCITY"), edge("h2", "RUSTBOROCITY2")],
+        );
+        g.visit_counts.insert("RUSTBOROCITY".into(), 3);
+        g.visit_counts.insert("VISITEDHOUSE".into(), 2);
+
+        let disc = g.discovered_map_keys();
+        assert!(disc.contains("DEVONCORP1F"));
+        let ranked = g.rank_cognitive_candidates("RUSTBOROCITY", false, 23, 8);
+        assert_eq!(ranked.first().map(|s| s.as_str()), Some("DEVONCORP1F"));
+    }
+
+    #[test]
+    fn from_visual_map_prefers_reachable_s_mat_over_north_wall_d() {
+        let vm = "\
+# # # # # # # # # # # #
+# # . # . . . . D # # #
+# # . . . . . . . . . #
+# # . . . . . . . . . #
+# # . . . . . . . . . #
+# # . . . . . . . . . #
+# # . . . . . . . . . #
+# # . . . . . P S S . #
+# # # # # # # # # # # #";
+        let st = serde_json::json!({
+            "player": { "location": "Map_11_01" },
+            "map": { "visual_map": vm }
+        });
+        let m = LiveMapData::from_visual_map(&st).expect("parsed visual map");
+        assert_eq!(m.warps.len(), 2);
+        assert!(m.warps.iter().all(|w| w.y == 7 && (w.x == 8 || w.x == 9)), "got warps: {:?}", m.warps);
+    }
+
+    #[test]
+    fn mark_interacted_preserves_blocked_edge_when_other_exits_remain_open() {
+        let mut g = DynamicWorldGraph::new();
+        g.current_map = "RUSTURFTUNNEL".into();
+        g.edges.insert(
+            "RUSTURFTUNNEL".into(),
+            vec![
+                DynamicEdge {
+                    edge_id: "RUSTURFTUNNEL->warp:0:ROUTE116@4,10".into(),
+                    dest_key: "ROUTE116".into(),
+                    kind: DynamicEdgeKind::Warp { x: 4, y: 10 },
+                },
+                DynamicEdge {
+                    edge_id: "RUSTURFTUNNEL->warp:1:VERDANTURFTOWN@29,16".into(),
+                    dest_key: "VERDANTURFTOWN".into(),
+                    kind: DynamicEdgeKind::Warp { x: 29, y: 16 },
+                },
+            ],
+        );
+        g.mark_edge_blocked("RUSTURFTUNNEL->warp:1:VERDANTURFTOWN@29,16".into());
+        g.mark_interacted("obj:RUSTURFTUNNEL:14,5".into(), true);
+        assert!(
+            g.blocked_edges.contains("RUSTURFTUNNEL->warp:1:VERDANTURFTOWN@29,16"),
+            "other exit is still open so blocked warp must remain blocked"
+        );
+
+        // Once ALL exits on current indoor map are blocked (locked room), mark_interacted clears them
+        g.mark_edge_blocked("RUSTURFTUNNEL->warp:0:ROUTE116@4,10".into());
+        g.mark_interacted("obj:RUSTURFTUNNEL:5,4".into(), true);
+        assert!(g.blocked_edges.is_empty());
+    }
+
+    #[test]
+    fn split_map_observe_merges_edges_across_components() {
+        let mut g = DynamicWorldGraph::new();
+        let rows = [
+            "##.##",
+            "#...#",
+            "#...#",
+            "#####",
+            "#...#",
+            "#...#",
+            "##.##",
+        ];
+        let grid: Vec<Vec<char>> = rows.iter().map(|r| r.chars().collect()).collect();
+        let north = LiveMapData {
+            location: "ROUTE 104".into(),
+            map_key: "ROUTE104".into(),
+            player: (2, 1),
+            grid: grid.clone(),
+            width: 5,
+            height: 7,
+            warps: vec![WarpInfo { x: 2, y: 2, dest_map: "PETALBURG_WOODS".into() }],
+            objects: vec![],
+            connections: vec![
+                ConnInfo { direction: "up".into(), map: "RUSTBORO_CITY".into() },
+                ConnInfo { direction: "down".into(), map: "PETALBURG_CITY".into() },
+            ],
+            has_puzzle_tiles: false,
+        };
+        let south = LiveMapData {
+            player: (2, 5),
+            warps: vec![WarpInfo { x: 2, y: 4, dest_map: "PETALBURG_WOODS".into() }],
+            ..north.clone()
+        };
+        g.observe_map(&north, 29);
+        g.observe_map(&south, 29);
+        let es = g.edges.get("ROUTE104").expect("ROUTE104 edges");
+        assert!(es.iter().any(|e| e.dest_key == "RUSTBOROCITY"), "must keep north RUSTBOROCITY edge: {es:?}");
+        assert!(es.iter().any(|e| e.dest_key == "PETALBURGCITY"), "must add south PETALBURGCITY edge: {es:?}");
+        assert!(es.iter().any(|e| e.dest_key == "PETALBURGWOODS"), "must have warp to PETALBURGWOODS: {es:?}");
+    }
+
+    #[test]
+    fn oscillation_clears_non_arena_pending_object_maps() {
+        let mut g = DynamicWorldGraph::new();
+        let grid: Vec<Vec<char>> = vec![
+            "#####".chars().collect(),
+            "#...#".chars().collect(),
+            "#####".chars().collect(),
+        ];
+        let npc = ObjInfo {
+            x: 3,
+            y: 1,
+            graphics_id: "OBJ_EVENT_GFX_WOMAN_1".into(),
+            movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(),
+            trainer_type: "TRAINER_TYPE_NONE".into(),
+            range_x: 0,
+            range_y: 0,
+        };
+        let h1 = LiveMapData {
+            location: "HOUSE1F".into(),
+            map_key: "HOUSE1F".into(),
+            player: (1, 1),
+            grid: grid.clone(),
+            width: 5,
+            height: 3,
+            warps: vec![],
+            objects: vec![],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        let h2 = LiveMapData {
+            location: "HOUSE2F".into(),
+            map_key: "HOUSE2F".into(),
+            player: (1, 1),
+            grid,
+            width: 5,
+            height: 3,
+            warps: vec![],
+            objects: vec![npc],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        g.epoch = 29;
+        g.arena_maps.insert("GYM".into());
+        g.pending_object_maps.insert("GYM".into());
+        g.pending_object_maps.insert("HOUSE2F".into());
+        for _ in 0..3 {
+            g.observe_map(&h1, 29);
+            g.observe_map(&h2, 29);
+        }
+        assert!(!g.pending_object_maps.contains("HOUSE2F"), "oscillating dead-end HOUSE2F must drop pending flag");
+        assert!(g.pending_object_maps.contains("GYM"), "unfinished arena GYM must keep pending flag");
+    }
+
+    #[test]
+    fn rank_cognitive_candidates_reserves_distant_unvisited_border() {
+        let mut g = DynamicWorldGraph::new();
+        let warp = |to: &str| DynamicEdge {
+            edge_id: format!("w->{to}"),
+            dest_key: to.to_string(),
+            kind: DynamicEdgeKind::Warp { x: 2, y: 2 },
+        };
+        let border = |to: &str| DynamicEdge {
+            edge_id: format!("b->{to}"),
+            dest_key: to.to_string(),
+            kind: DynamicEdgeKind::Border { dir: "right".into() },
+        };
+        let mut cur_edges = vec![warp("HOP1")];
+        for i in 0..10 {
+            let nm = format!("HOUSE_{i:02}");
+            cur_edges.push(warp(&nm));
+            g.visit_counts.insert(nm.clone(), 1);
+            g.pending_object_maps.insert(nm);
+        }
+        g.edges.insert("CUR".into(), cur_edges);
+        g.visit_counts.insert("CUR".into(), 2);
+        let chain = ["HOP1", "HOP2", "HOP3", "HOP4", "HOP5", "HOP6", "HOP7"];
+        for w in chain.windows(2) {
+            g.edges.insert(w[0].into(), vec![warp(w[1])]);
+            g.visit_counts.insert(w[0].into(), 2);
+        }
+        g.edges.insert("HOP7".into(), vec![border("ROUTE116")]);
+        g.visit_counts.insert("HOP7".into(), 2);
+        // ROUTE116 has visit_count=0 and is an unvisited Border target 9 hops away
+        let ranked = g.rank_cognitive_candidates("CUR", false, 22, 8);
+        assert_eq!(ranked.len(), 8);
+        assert!(ranked.contains(&"ROUTE116".to_string()), "distant unvisited border ROUTE116 must be reserved in top 8: {ranked:?}");
+    }
+}
+
+#[cfg(test)]
+mod axis1_live_ram_tests {
+    use super::*;
+
+    fn mk(rows: &[&str], player: (i32, i32)) -> LiveMapData {
+        let grid: Vec<Vec<char>> = rows.iter().map(|r| r.chars().collect()).collect();
+        LiveMapData {
+            location: "TEST".into(),
+            map_key: "TEST".into(),
+            player,
+            width: grid[0].len() as i32,
+            height: grid.len() as i32,
+            grid,
+            warps: vec![],
+            objects: vec![],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        }
+    }
+
+    fn meta15() -> Vec<Vec<Value>> {
+        (0..15)
+            .map(|_| {
+                (0..15)
+                    .map(|_| serde_json::json!({"collision":0,"passable":true,"surfable":false,"behavior":"NORMAL"}))
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn apply_live_ram_overlay_updates_water_barriers_and_dynamic_stairs() {
+        let mut m = mk(&["#######", "#.....#", "#.....#", "#.....#", "#.....#", "#######"], (3, 3));
+        m.grid[3][4] = '.'; // will become water
+        m.grid[3][2] = '.'; // will become barrier
+        m.grid[2][3] = '#'; // will open
+        m.grid[4][3] = '\u{2193}'; // dynamic stairs, opens (non JUMP)
+        m.grid[1][3] = '\u{2193}'; // true ledge (JUMP) stays
+        let mut meta = meta15();
+        meta[7][8] = serde_json::json!({"collision":0,"passable":true,"surfable":true,"behavior":"POND_WATER"});
+        meta[7][6] = serde_json::json!({"collision":1,"passable":false,"surfable":false,"behavior":"NORMAL"});
+        meta[6][7] = serde_json::json!({"collision":0,"passable":true,"surfable":false,"behavior":"NORMAL"});
+        meta[8][7] = serde_json::json!({"collision":0,"passable":true,"surfable":false,"behavior":"NORMAL"});
+        meta[5][7] = serde_json::json!({"collision":0,"passable":true,"surfable":false,"behavior":"JUMP_SOUTH"});
+        let st = serde_json::json!({"map": {"metatile_info": meta}});
+        m.apply_live_ram_overlay(&st);
+        assert_eq!(m.cell(4, 3), Some('W'));
+        assert_eq!(m.cell(2, 3), Some('#'));
+        assert_eq!(m.cell(3, 2), Some('.'));
+        assert_eq!(m.cell(3, 4), Some('.'));
+        assert_eq!(m.cell(3, 1), Some('\u{2193}'));
+        assert!(!m.has_puzzle_tiles);
+        meta[6][6] = serde_json::json!({"collision":0,"passable":true,"surfable":false,"behavior":"THIN_ICE"});
+        let st2 = serde_json::json!({"map": {"metatile_info": meta}});
+        m.apply_live_ram_overlay(&st2);
+        assert!(m.has_puzzle_tiles);
+    }
+
+    #[test]
+    fn resolve_warp_tile_handles_horizontal_staircase() {
+        let m = mk(&["####", "#SD#", "####"], (1, 1));
+        assert_eq!(resolve_warp_tile(&m, 2, 1), ((1, 1), Some(Button::Right)));
+        let m2 = mk(&["####", "#DS#", "####"], (2, 1));
+        assert_eq!(resolve_warp_tile(&m2, 1, 1), ((2, 1), Some(Button::Left)));
+    }
+
+    #[test]
+    fn observe_map_keeps_intra_map_warps_in_non_service_rooms() {
+        let mut m = mk(&["#####", "#...#", "#...#", "#####"], (1, 1));
+        m.warps = vec![WarpInfo { x: 3, y: 2, dest_map: "TEST".into() }];
+        let mut g = DynamicWorldGraph::new();
+        g.observe_map(&m, 1);
+        let es = g.edges.get("TEST").expect("edges");
+        assert!(es.iter().any(|e| e.dest_key == "TEST"), "intra-map warp must be retained: {es:?}");
+    }
+
+    #[test]
+    fn observe_map_service_facility_keeps_north_door_hides_mid_room_warp() {
+        let mut m = mk(
+            &[
+                "#######", "#.....#", "#.###.#", "#.....#", "#.....#", "#.....#", "#.....#", "###D###",
+            ],
+            (3, 5),
+        );
+        m.objects = vec![ObjInfo {
+            x: 3,
+            y: 1,
+            graphics_id: "OBJ_EVENT_GFX_WOMAN_1".into(),
+            movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(),
+            trainer_type: "TRAINER_TYPE_NONE".into(),
+            range_x: 0,
+            range_y: 0,
+        }];
+        m.warps = vec![
+            WarpInfo { x: 3, y: 7, dest_map: "OUTSIDE".into() },
+            WarpInfo { x: 3, y: 1, dest_map: "NORTHHALL".into() },
+            WarpInfo { x: 1, y: 1, dest_map: "STAIRS2F".into() },
+            WarpInfo { x: 3, y: 3, dest_map: "MIDROOM".into() },
+        ];
+        assert!(m.is_ground_service_facility());
+        let mut g = DynamicWorldGraph::new();
+        g.observe_map(&m, 1);
+        let es = g.edges.get("TEST").expect("edges");
+        assert!(es.iter().any(|e| e.dest_key == "OUTSIDE"), "{es:?}");
+        assert!(es.iter().any(|e| e.dest_key == "NORTHHALL"), "centered y==1 north door preserved: {es:?}");
+        assert!(!es.iter().any(|e| e.dest_key == "STAIRS2F"), "side-wall 2F stairs hidden: {es:?}");
+        assert!(!es.iter().any(|e| e.dest_key == "MIDROOM"), "mid-room warp hidden: {es:?}");
+    }
+
+    #[test]
+    fn observe_component_tracks_portal_dest_and_coord_triggers() {
+        let mut g = DynamicWorldGraph::new();
+        g.coord_triggers.insert("TEST".into(), vec![(3, 1)]);
+        let a = mk(&["#####", "#.#.#", "#####"], (1, 1));
+        let b = LiveMapData { player: (3, 1), ..a.clone() };
+        let (ca, new_a) = g.observe_component(&a);
+        assert!(new_a);
+        g.note_portal_attempt("TEST", ca, "e1");
+        let (cb, new_b) = g.observe_component(&b);
+        assert!(new_b);
+        assert_ne!(ca, cb);
+        assert_eq!(g.portal_dest_comp.get(&("TEST".to_string(), ca, "e1".to_string())), Some(&("TEST".to_string(), cb)));
+        assert_eq!(g.edge_comp_uses.get(&("TEST".to_string(), ca, "e1".to_string())), Some(&1));
+        assert_eq!(g.trigger_comp_uses.get(&("TEST".to_string(), cb, 3, 1)), Some(&1));
+    }
+
+    #[test]
+    fn build_indoor_policy_prompt_encodes_inner_and_outer_live_ram() {
+        let mut meta = meta15();
+        meta[7][8] = serde_json::json!({"collision":1,"passable":false,"surfable":false,"behavior":"NORMAL"});
+        meta[7][11] = serde_json::json!({"collision":0,"passable":true,"surfable":true,"behavior":"NORMAL"});
+        meta[6][7] = serde_json::json!({"collision":0,"passable":true,"surfable":false,"behavior":"THIN_ICE"});
+        let st = serde_json::json!({"map": {"metatile_info": meta}});
+        let p = build_indoor_policy_prompt(&st, "K", (3, 4), 'u', 1, "llu");
+        assert!(p.starts_with("map=K pos=3,4 prev=u vc=1 h3=llu"), "{p}");
+        assert!(p.contains(" t1_0=x"), "{p}");
+        assert!(p.contains(" o4_0=w"), "{p}");
+        assert!(p.contains(" t0_-1=f b0_-1=thin_ice"), "{p}");
+        assert!(!p.contains(" t0_0="), "{p}");
+    }
+
+    #[test]
+    fn astar_path_field_avoids_unlisted_door_tiles_from_shifted_border_warps() {
+        // Warps array is shifted to border row 3, leaving unlisted 'D' at (2,2) between (1,2) and (3,2).
+        let mut m = mk(&["#####", "#...#", "#.D.#", "#####"], (1, 2));
+        m.warps = vec![WarpInfo { x: 2, y: 3, dest_map: "OUT".into() }];
+        let path = astar_path_field(&m, (3, 2), &HashSet::new(), false, None, None);
+        assert_eq!(path, vec![Button::Up, Button::Right, Button::Right, Button::Down]);
+    }
+
+    #[test]
+    fn apply_live_ram_overlay_preserves_indoor_outer_border_walls() {
+        // Extended border-warp framing row (y=4) on an indoor map must stay '#' even if out-of-bounds RAM says passable,
+        // while interior '#' tiles still open normally.
+        let mut m = mk(
+            &[
+                "#######",
+                "#..#..#",
+                "#.....#",
+                "#..D..#",
+                "###D###",
+            ],
+            (2, 3),
+        );
+        let meta = meta15(); // all passable NORMAL
+        let st = serde_json::json!({"map": {"metatile_info": meta}});
+        m.apply_live_ram_overlay(&st);
+        assert_eq!(m.cell(0, 4), Some('#'));
+        assert_eq!(m.cell(2, 4), Some('#'));
+        assert_eq!(m.cell(4, 4), Some('#'));
+        assert_eq!(m.cell(3, 1), Some('.'));
+    }
+
+    #[test]
+    fn astar_path_field_allows_doorway_mat_adjacent_to_border_door_goal() {
+        // When routing to shifted border door (2,3), the adjacent doorway mat (2,2) must not be penalized.
+        let mut m = mk(
+            &[
+                "#####",
+                "#...#",
+                "#.D.#",
+                "##D##",
+            ],
+            (1, 2),
+        );
+        m.warps = vec![WarpInfo { x: 2, y: 3, dest_map: "OUT".into() }];
+        let path = astar_path_field(&m, (2, 3), &HashSet::new(), false, None, None);
+        assert_eq!(path, vec![Button::Right, Button::Down]);
+    }
+
+    #[test]
+    fn resolve_warp_tile_snaps_boxed_door_to_adjacent_door_mat() {
+        // Mirrors DewfordTown_Gym exit warps (4,28)/(7,28) boxed in by '#' next to doorway mats (5,27)/(6,27)
+        let m = mk(
+            &[
+                "#####..#####",
+                "#####DD#####",
+                "####D##D####",
+            ],
+            (5, 0),
+        );
+        assert_eq!(resolve_warp_tile(&m, 4, 2), ((5, 1), Some(Button::Down)));
+        assert_eq!(resolve_warp_tile(&m, 9, 2), ((9, 2), None));
     }
 }

@@ -107,6 +107,280 @@ impl SdsNavState {
             .unwrap_or(0.0);
         (mult, friction)
     }
+
+    /// Record persistent `A <-> B` map-oscillation rejection so SDS Ledger discounts the bouncing edge.
+    pub fn record_oscillation_reject(&mut self, scope_primary: &str, edge_id: &str) {
+        let sc = Scope::new("nav_cand", scope_primary, edge_id);
+        for _ in 0..2 {
+            self.ledger.record_seen(&sc, edge_id);
+            self.ledger.record_reject(&sc, edge_id, "oscillation");
+            self.ledger.record_baseline(&sc, "progress", 0.0);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuAction {
+    CancelB,
+    StartConfirm,
+    ConfirmBurst,
+    WrapUp,
+    Slot(usize),
+}
+
+/// Domain-neutral SDS rejection-learning arbiter for forced interactive/modal menus.
+#[derive(Debug)]
+pub struct SdsMenuArbiter {
+    ledger: Ledger<()>,
+    pending: Option<(String, String)>,
+    last_pos: Option<(String, i32, i32)>,
+    clear_streak: u8,
+    exhausted_stalls: u8,
+    visited_scopes_this_trap: HashSet<String>,
+    false_positive_scopes: HashSet<String>,
+    last_dialog_sig: String,
+}
+
+impl Default for SdsMenuArbiter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SdsMenuArbiter {
+    fn make_ledger() -> Ledger<()> {
+        let mut ledger = Ledger::in_memory("pokepilot_menu");
+        ledger.set_write_mode(WriteMode::ExactKey);
+        ledger.set_min_obs("menu_act", MinObs::new(1, 0, 0));
+        ledger
+    }
+
+    pub fn new() -> Self {
+        Self {
+            ledger: Self::make_ledger(),
+            pending: None,
+            last_pos: None,
+            clear_streak: 0,
+            exhausted_stalls: 0,
+            visited_scopes_this_trap: HashSet::new(),
+            false_positive_scopes: HashSet::new(),
+            last_dialog_sig: String::new(),
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.ledger = Self::make_ledger();
+        self.pending = None;
+        self.last_pos = None;
+        self.clear_streak = 0;
+        self.exhausted_stalls = 0;
+        self.visited_scopes_this_trap.clear();
+        self.false_positive_scopes.clear();
+        self.last_dialog_sig.clear();
+    }
+
+    /// Observe an overworld step; resolves pending menu attempt and detects same-map walk false positives.
+    pub fn on_overworld_frame(
+        &mut self,
+        map_key: &str,
+        ram_xy: Option<(i32, i32)>,
+        clean_overworld: bool,
+    ) {
+        if let Some((x, y)) = ram_xy {
+            if let Some(prev) = self.last_pos.as_ref() {
+                if prev.0 != map_key {
+                    if let Some((sc_p, act_k)) = self.pending.take() {
+                        let sc = Scope::new("menu_act", &sc_p, &act_k);
+                        self.ledger.record_seen(&sc, &act_k);
+                        self.ledger.record_baseline(&sc, "progress", 1.0);
+                    }
+                    self.visited_scopes_this_trap.clear();
+                    self.false_positive_scopes.clear();
+                    self.clear_streak = 0;
+                    self.exhausted_stalls = 0;
+                } else if prev.1 != x || prev.2 != y {
+                    if let Some((sc_p, act_k)) = self.pending.take() {
+                        let sc = Scope::new("menu_act", &sc_p, &act_k);
+                        self.ledger.record_seen(&sc, &act_k);
+                        // Moving on the same map after Down*k+A proves the frame was overworld, not a menu.
+                        if act_k.starts_with("slot_") && act_k != "slot_0" {
+                            self.ledger.record_reject(&sc, &act_k, "overworld_walk");
+                            self.ledger.record_baseline(&sc, "progress", 0.0);
+                            self.false_positive_scopes.insert(sc_p);
+                        } else {
+                            self.ledger.record_baseline(&sc, "progress", 1.0);
+                        }
+                    }
+                    self.visited_scopes_this_trap.clear();
+                    self.clear_streak = 0;
+                    self.exhausted_stalls = 0;
+                }
+            }
+            self.last_pos = Some((map_key.to_string(), x, y));
+        }
+        if clean_overworld {
+            self.clear_streak = self.clear_streak.saturating_add(1);
+            if self.clear_streak >= 4 {
+                if let Some((sc_p, act_k)) = self.pending.take() {
+                    let sc = Scope::new("menu_act", &sc_p, &act_k);
+                    self.ledger.record_seen(&sc, &act_k);
+                    self.ledger.record_baseline(&sc, "progress", 1.0);
+                }
+                self.visited_scopes_this_trap.clear();
+                self.exhausted_stalls = 0;
+            }
+        } else {
+            self.clear_streak = 0;
+        }
+    }
+
+    /// Resets nested menu cycle memory when a new dialogue/script fires inside a forced submenu.
+    pub fn on_dialog_event(&mut self, dlg_text: &str) {
+        let trimmed = dlg_text.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        if trimmed != self.last_dialog_sig {
+            self.last_dialog_sig = trimmed.to_string();
+            if self.visited_scopes_this_trap.len() >= 2 {
+                self.ledger = Self::make_ledger();
+                self.pending = None;
+                self.exhausted_stalls = 0;
+                self.visited_scopes_this_trap.clear();
+            }
+        }
+    }
+
+    /// Resets nested menu cycle rejections when a real dialogue/cutscene finishes inside a forced submenu
+    /// (works even when `--no-ocr` leaves `dialog_text` empty).
+    pub fn on_dialog_completed(&mut self) {
+        if self.visited_scopes_this_trap.len() >= 2
+            || (self.pending.is_some() && !self.visited_scopes_this_trap.is_empty())
+        {
+            self.ledger = Self::make_ledger();
+            self.pending = None;
+            self.exhausted_stalls = 0;
+            self.visited_scopes_this_trap.clear();
+        }
+    }
+
+    pub fn is_false_positive(&self, scope_key: &str) -> bool {
+        self.false_positive_scopes.contains(scope_key)
+    }
+
+    /// Select next `MenuAction` via SDS Ledger + `lapjv_max`, or `None` during false-positive overworld probe window.
+    pub fn select_action(&mut self, scope_key: &str, max_slots: usize) -> Option<MenuAction> {
+        self.select_action_with_start(scope_key, max_slots, false)
+    }
+
+    /// Select next `MenuAction` via SDS Ledger + `lapjv_max`, optionally allowing `StartConfirm` (`Start+A+A`) for naming/entry modals.
+    pub fn select_action_with_start(
+        &mut self,
+        scope_key: &str,
+        max_slots: usize,
+        allow_start_confirm: bool,
+    ) -> Option<MenuAction> {
+        self.clear_streak = 0;
+        if self.false_positive_scopes.contains(scope_key) {
+            return None;
+        }
+        if let Some((prev_scope, prev_act)) = self.pending.take() {
+            let sc = Scope::new("menu_act", &prev_scope, &prev_act);
+            self.ledger.record_seen(&sc, &prev_act);
+            if prev_scope == scope_key || self.visited_scopes_this_trap.contains(scope_key) {
+                self.ledger.record_reject(&sc, &prev_act, "menu_cycle");
+                self.ledger.record_baseline(&sc, "progress", 0.0);
+            } else {
+                self.ledger.record_baseline(&sc, "progress", 1.0);
+            }
+        }
+
+        let n_slots = max_slots.clamp(1, 8);
+        let extra = usize::from(allow_start_confirm);
+        let mut actions = Vec::with_capacity(3 + extra + n_slots);
+        let mut keys = Vec::with_capacity(3 + extra + n_slots);
+        let mut priors = Vec::with_capacity(3 + extra + n_slots);
+        actions.push(MenuAction::CancelB);
+        keys.push("cancel_b".to_string());
+        priors.push(0.95f32);
+        if allow_start_confirm {
+            actions.push(MenuAction::StartConfirm);
+            keys.push("start_confirm".to_string());
+            priors.push(0.88f32);
+        }
+        actions.push(MenuAction::Slot(0));
+        keys.push("slot_0".to_string());
+        priors.push(0.72f32);
+        actions.push(MenuAction::ConfirmBurst);
+        keys.push("confirm_burst".to_string());
+        priors.push(0.70f32);
+        for k in 1..n_slots {
+            actions.push(MenuAction::Slot(k));
+            keys.push(format!("slot_{k}"));
+            priors.push(0.72 / (1.0 + 0.05 * k as f32));
+        }
+        actions.push(MenuAction::WrapUp);
+        keys.push("wrap_up".to_string());
+        priors.push(0.48f32);
+
+        for attempt in 0..2 {
+            let mut row = Vec::with_capacity(keys.len());
+            let mut all_exhausted = true;
+            for (i, key) in keys.iter().enumerate() {
+                let sc = Scope::new("menu_act", scope_key, key);
+                let reject_rate = self
+                    .ledger
+                    .learned_specificity(&sc, key)
+                    .unwrap_or(0.0)
+                    .clamp(0.0, 1.0);
+                let base = self.ledger.baseline(&sc, "progress");
+                let seen_n = base.as_ref().map(|b| b.n).unwrap_or(0);
+                let mult = (1.0 - 0.92 * reject_rate).clamp(0.04, 1.0);
+                let friction = base
+                    .filter(|b| b.n >= 1 && b.mean < 0.25)
+                    .map(|b| 0.60 * (1.0 - b.mean))
+                    .unwrap_or(0.0);
+                let u = (priors[i] * mult - friction).clamp(-0.45, 1.0);
+                if !(seen_n >= 1 && u <= 0.15) {
+                    all_exhausted = false;
+                }
+                row.push(u);
+            }
+
+            if all_exhausted {
+                self.exhausted_stalls = self.exhausted_stalls.saturating_add(1);
+                if attempt == 0 && self.exhausted_stalls > 4 {
+                    // 4 consecutive probe steps failed to move (map, x, y): refresh trap epoch while preserving false_positive_scopes.
+                    self.ledger = Self::make_ledger();
+                    self.pending = None;
+                    self.visited_scopes_this_trap.clear();
+                    self.exhausted_stalls = 0;
+                    continue;
+                }
+                return None;
+            }
+
+            let solved = lapjv_max(&[row.clone()], -0.5);
+            let c_idx = solved
+                .row_to_col
+                .first()
+                .copied()
+                .flatten()
+                .filter(|&c| c < actions.len())
+                .or_else(|| {
+                    row.iter()
+                        .enumerate()
+                        .max_by(|a, b| a.1.total_cmp(b.1))
+                        .map(|(i, _)| i)
+                })?;
+
+            self.exhausted_stalls = 0;
+            self.visited_scopes_this_trap.insert(scope_key.to_string());
+            self.pending = Some((scope_key.to_string(), keys[c_idx].clone()));
+            return Some(actions[c_idx]);
+        }
+        None
+    }
 }
 
 /// Walkable connected-component ID anchored at `map.player` so split maps (`Route104`, gyms) isolate Ledger scopes.
@@ -167,6 +441,7 @@ enum CandKind {
         is_stationary_item: bool,
         is_trainer: bool,
         is_wandering: bool,
+        is_blocking_obj: bool,
     },
     HmObstacle,
     InteractWall,
@@ -186,7 +461,15 @@ enum CandKind {
         d_recovery: usize,
         d_macro: usize,
         d_grass: usize,
+        is_intra_map: bool,
+        comp_uses: u32,
+        dest_comp_unvisited: bool,
+        is_outside_exit: bool,
     },
+    FloorTrigger {
+        uses: u32,
+    },
+    InteriorSweep,
 }
 
 #[derive(Debug, Clone)]
@@ -205,7 +488,22 @@ fn enumerate_candidates(
     let mut cands = Vec::new();
     let eff_blk = graph.effective_blocked_tiles();
     let entry = graph.entry_tile.get(&map.map_key).copied();
-    let grind_mode = graph.any_arena_needs_grind(ctx.party_lv);
+    let raw_grind_mode = graph.any_arena_needs_grind(ctx.party_lv);
+    let cur_edges = graph.edges.get(&map.map_key).cloned().unwrap_or_default();
+    let cur_d_grass_pre = if raw_grind_mode {
+        graph.bfs_hops_to_pred(&map.map_key, |k| {
+            graph.grass_maps.contains(k) && !graph.arena_maps.contains(k)
+        })
+    } else {
+        99
+    };
+    let has_unvisited_border_pre = cur_edges.iter().any(|e| {
+        !graph.blocked_edges.contains(&e.edge_id)
+            && matches!(e.kind, DynamicEdgeKind::Border { .. })
+            && graph.visit_counts.get(&e.dest_key).copied().unwrap_or(0) == 0
+    });
+    let can_grind_now = cur_d_grass_pre < 99 || has_unvisited_border_pre;
+    let grind_mode = raw_grind_mode && can_grind_now;
 
     // 1. Heal counter attendant
     if map.is_ground_service_facility() && !graph.non_heal_hubs.contains(&map.map_key) {
@@ -307,11 +605,35 @@ fn enumerate_candidates(
         }
     }
 
-    // 3. Uninteracted objects (items, NPCs, trainers) — keep up to 8 closest
-    let solid_set: HashSet<(i32, i32)> = map.solid_obstacles().iter().map(|s| (s.x, s.y)).collect();
-    let mut obj_cands: Vec<(usize, SdsCand)> = Vec::new();
+    // 3. Uninteracted objects (items, NPCs, trainers) — always keep path-blocking objects first, up to 8 closest
+    let solid_set: HashSet<(i32, i32)> = map
+        .solid_obstacles()
+        .iter()
+        .map(|s| (s.x, s.y))
+        .filter(|&p| {
+            p != map.player
+                && graph
+                    .visit_heat
+                    .get(&(map.map_key.clone(), p.0, p.1))
+                    .copied()
+                    .unwrap_or(0.0)
+                    <= 0.0
+        })
+        .collect();
+    let mut obj_cands: Vec<(bool, usize, SdsCand)> = Vec::new();
     for o in map.real_objects() {
         if ctx.caps.is_some_and(|caps| caps.is_hm_obstacle_ready(o)) {
+            continue;
+        }
+        // Skip hidden Porymap templates whose tile has already been occupied/traversed in live RAM
+        let walked_on = (o.x, o.y) == map.player
+            || graph
+                .visit_heat
+                .get(&(map.map_key.clone(), o.x, o.y))
+                .copied()
+                .unwrap_or(0.0)
+                > 0.0;
+        if walked_on {
             continue;
         }
         let key = DynamicWorldGraph::obj_key(&map.map_key, o);
@@ -323,7 +645,8 @@ fn enumerate_candidates(
             || o.graphics_id.contains("BAG");
         let is_trainer = o.trainer_type != "TRAINER_TYPE_NONE" && !o.trainer_type.is_empty();
         let is_wandering = o.movement_type.contains("WANDER") || o.movement_type.contains("WALK");
-        let mut best_for_o: Option<(usize, SdsCand)> = None;
+        let is_blocking_obj = graph.blocked_obj_tiles.contains(&(map.map_key.clone(), o.x, o.y));
+        let mut best_for_o: Option<(bool, usize, SdsCand)> = None;
         for (dx, dy, face) in [(0, 1, Button::Up), (0, -1, Button::Down), (-1, 0, Button::Right), (1, 0, Button::Left)] {
             let (ax, ay) = (o.x + dx, o.y + dy);
             if solid_set.contains(&(ax, ay)) || !map.cell(ax, ay).is_some_and(LiveMapData::is_walkable_tile) {
@@ -338,8 +661,9 @@ fn enumerate_candidates(
                 Some(&graph.blocked_moves),
             ) {
                 let d = p.len();
-                if best_for_o.as_ref().is_none_or(|(bd, _)| d < *bd) {
+                if best_for_o.as_ref().is_none_or(|(_, bd, _)| d < *bd) {
                     best_for_o = Some((
+                        !is_blocking_obj,
                         d,
                         SdsCand {
                             key: key.clone(),
@@ -352,6 +676,7 @@ fn enumerate_candidates(
                                 is_stationary_item,
                                 is_trainer,
                                 is_wandering,
+                                is_blocking_obj,
                             },
                             path_len: d,
                         },
@@ -363,8 +688,8 @@ fn enumerate_candidates(
             obj_cands.push(hit);
         }
     }
-    obj_cands.sort_by_key(|(d, _)| *d);
-    cands.extend(obj_cands.into_iter().take(8).map(|(_, c)| c));
+    obj_cands.sort_by_key(|(not_blk, d, _)| (*not_blk, *d));
+    cands.extend(obj_cands.into_iter().take(8).map(|(_, _, c)| c));
 
     // 3b. HM-ready obstacles (Cuttable Trees, Breakable Rocks, Strength Boulders, Kecleon)
     if let Some(caps) = ctx.caps {
@@ -423,9 +748,12 @@ fn enumerate_candidates(
         let mut wall_cands: Vec<(usize, SdsCand)> = Vec::new();
         for y in 1..map.height {
             for x in 0..map.width {
+                let is_warp_tile = matches!(map.cell(x, y), Some('D' | 'S'))
+                    || map.warps.iter().any(|w| (w.x, w.y) == (x, y));
                 let is_north_wall = map.cell(x, y - 1) == Some('#')
                     || graph.virtual_obstacles.contains(&(map.map_key.clone(), x, y - 1));
-                if map.cell(x, y).is_some_and(LiveMapData::is_walkable_tile)
+                if !is_warp_tile
+                    && map.cell(x, y).is_some_and(LiveMapData::is_walkable_tile)
                     && !graph.virtual_obstacles.contains(&(map.map_key.clone(), x, y))
                     && is_north_wall
                 {
@@ -460,6 +788,62 @@ fn enumerate_candidates(
         }
         wall_cands.sort_by_key(|(d, _)| *d);
         cands.extend(wall_cands.into_iter().take(3).map(|(_, c)| c));
+    }
+
+    // 4b. Interior room sweep when a wandering/patrolling NPC wasn't at its static Porymap spawn
+    if graph.missing_npc_sweep_maps.contains(&map.map_key)
+        && map.connections.is_empty()
+        && !map.has_service_counter()
+        && (map.width * map.height) <= 150
+    {
+        let mut sweep_cands: Vec<(usize, (i32, i32))> = Vec::new();
+        for y in 1..map.height.saturating_sub(1) {
+            for x in 1..map.width.saturating_sub(1) {
+                let is_warp_tile = matches!(map.cell(x, y), Some('D' | 'S'))
+                    || map.warps.iter().any(|w| (w.x, w.y) == (x, y));
+                let unvisited_tile = graph
+                    .visit_heat
+                    .get(&(map.map_key.clone(), x, y))
+                    .copied()
+                    .unwrap_or(0.0)
+                    <= 0.0;
+                if (x, y) != map.player
+                    && !is_warp_tile
+                    && unvisited_tile
+                    && !eff_blk.contains(&(map.map_key.clone(), x, y))
+                    && !solid_set.contains(&(x, y))
+                    && map.cell(x, y).is_some_and(LiveMapData::is_walkable_tile)
+                {
+                    if let Some(p) = astar_exact_field(
+                        map,
+                        (x, y),
+                        &eff_blk,
+                        ctx.avoid_grass,
+                        Some(&graph.visit_heat),
+                        Some(&graph.blocked_moves),
+                    ) {
+                        sweep_cands.push((p.len(), (x, y)));
+                    }
+                }
+            }
+        }
+        sweep_cands.sort_by_key(|(d, xy)| (*d, *xy));
+        let mut chosen: Vec<(i32, i32)> = Vec::new();
+        for (plen, (x, y)) in sweep_cands {
+            if chosen.iter().any(|&(cx, cy)| (cx - x).abs() + (cy - y).abs() < 2) {
+                continue;
+            }
+            chosen.push((x, y));
+            cands.push(SdsCand {
+                key: format!("sweep:{}:{x},{y}", map.map_key),
+                goal: ExploreGoal::WalkTile { target: (x, y) },
+                kind: CandKind::InteriorSweep,
+                path_len: plen,
+            });
+            if chosen.len() >= 3 {
+                break;
+            }
+        }
     }
 
     // 5. Local tall-grass tiles when grinding
@@ -506,7 +890,50 @@ fn enumerate_candidates(
     }
 
     // 6. All reachable non-blocked outgoing portal edges
-    let cur_edges = graph.edges.get(&map.map_key).cloned().unwrap_or_default();
+    let comp_id_now = compute_component_id(map);
+    let indoor_nonservice = map.connections.is_empty() && !map.has_service_counter();
+    let leaving_non_arena = !map.is_trainer_arena()
+        && !map.has_puzzle_tiles
+        && ctx
+            .macro_target
+            .is_some_and(|t| !t.is_empty() && t != map.map_key.as_str());
+    if indoor_nonservice && !leaving_non_arena {
+        if let Some(tiles) = graph.coord_triggers.get(&map.map_key) {
+            let mut trig: Vec<(usize, u32, (i32, i32))> = Vec::new();
+            for &(tx, ty) in tiles {
+                if (tx, ty) == map.player || !map.cell(tx, ty).is_some_and(LiveMapData::is_walkable_tile) {
+                    continue;
+                }
+                let uses = graph
+                    .trigger_comp_uses
+                    .get(&(map.map_key.clone(), comp_id_now, tx, ty))
+                    .copied()
+                    .unwrap_or(0);
+                if !map.has_puzzle_tiles && !map.is_trainer_arena() && !map.warps.is_empty() && uses >= 1 {
+                    continue;
+                }
+                if let Some(p) = astar_exact_field(
+                    map,
+                    (tx, ty),
+                    &eff_blk,
+                    ctx.avoid_grass,
+                    Some(&graph.visit_heat),
+                    Some(&graph.blocked_moves),
+                ) {
+                    trig.push((p.len(), uses, (tx, ty)));
+                }
+            }
+            trig.sort();
+            for (plen, uses, (tx, ty)) in trig.into_iter().take(6) {
+                cands.push(SdsCand {
+                    key: format!("trig:{}:{tx},{ty}", map.map_key),
+                    goal: ExploreGoal::WalkTile { target: (tx, ty) },
+                    kind: CandKind::FloorTrigger { uses },
+                    path_len: plen,
+                });
+            }
+        }
+    }
     for e in cur_edges {
         if graph.blocked_edges.contains(&e.edge_id) {
             continue;
@@ -540,26 +967,26 @@ fn enumerate_candidates(
         let d_mart = graph.hops_to_mart_hub(dk);
         let d_unvis = graph.bfs_hops_to_pred(dk, |k| {
             graph.visit_counts.get(k).copied().unwrap_or(0) == 0
-                && !graph.arena_needs_grind(k, ctx.party_lv)
+                && !(can_grind_now && graph.arena_needs_grind(k, ctx.party_lv))
                 && !graph.completed_map_keys.contains(k)
                 && !graph.cleared_minor_rooms.contains(k)
                 && !graph.service_maps.contains(k)
         });
         let d_pend = graph.bfs_hops_to_pred(dk, |k| {
             graph.pending_object_maps.contains(k)
-                && !graph.arena_needs_grind(k, ctx.party_lv)
+                && !(can_grind_now && graph.arena_needs_grind(k, ctx.party_lv))
                 && !graph.service_maps.contains(k)
                 && !graph.cleared_minor_rooms.contains(k)
         });
         let d_ep = graph.bfs_hops_to_pred(dk, |k| {
             !graph.epoch_visited.contains(k)
-                && !graph.arena_needs_grind(k, ctx.party_lv)
+                && !(can_grind_now && graph.arena_needs_grind(k, ctx.party_lv))
                 && !graph.cleared_minor_rooms.contains(k)
         });
         let d_arena_retreat = graph.bfs_hops_to_pred(dk, |k| {
             graph.arena_retreat_maps.contains(k)
                 && !graph.completed_map_keys.contains(k)
-                && !graph.arena_needs_grind(k, ctx.party_lv)
+                && !(can_grind_now && graph.arena_needs_grind(k, ctx.party_lv))
         });
         let d_recovery = ctx
             .recovery_target
@@ -579,6 +1006,19 @@ fn enumerate_candidates(
             goal: g,
             kind: CandKind::Edge {
                 tile,
+                is_intra_map: e.dest_key == map.map_key,
+                comp_uses: graph
+                    .edge_comp_uses
+                    .get(&(map.map_key.clone(), comp_id_now, e.edge_id.clone()))
+                    .copied()
+                    .unwrap_or(0),
+                dest_comp_unvisited: graph
+                    .portal_dest_comp
+                    .get(&(map.map_key.clone(), comp_id_now, e.edge_id.clone()))
+                    .is_none_or(|dc| !graph.visited_components.contains(dc)),
+                is_outside_exit: e.dest_key != map.map_key
+                    && !graph.arena_maps.contains(&e.dest_key)
+                    && is_entry,
                 edge: e,
                 is_entry,
                 d_heal,
@@ -620,58 +1060,102 @@ pub fn select_goal_sds(
     let distinct_warps = cands
         .iter()
         .filter_map(|c| match &c.kind {
-            CandKind::Edge { edge, .. } if matches!(edge.kind, DynamicEdgeKind::Warp { .. }) => {
+            CandKind::Edge { edge, is_intra_map, .. }
+                if !*is_intra_map && matches!(edge.kind, DynamicEdgeKind::Warp { .. }) =>
+            {
                 Some(edge.dest_key.as_str())
             }
             _ => None,
         })
         .collect::<HashSet<_>>()
         .len();
-    let is_town_hub = !map.connections.is_empty() && distinct_warps >= 4;
+    let is_town_hub = distinct_warps >= 4;
     let in_service = map.has_service_counter();
     let in_arena = map.is_trainer_arena();
+    let indoor_ns = map.connections.is_empty() && !in_service;
+    let has_coord_trigs = graph
+        .coord_triggers
+        .get(&map.map_key)
+        .is_some_and(|v| !v.is_empty());
+    let has_intra_warps = cands
+        .iter()
+        .any(|c| matches!(&c.kind, CandKind::Edge { is_intra_map: true, .. }));
+    let duel_corridor_chamber = indoor_ns
+        && !is_town_hub
+        && (map.width * map.height) > 120
+        && (map.width * map.height) <= 350
+        && distinct_warps <= 2
+        && map.warps.len() >= 2
+        && map.warps.iter().any(|w| w.y >= map.height - 2)
+        && map.warps.iter().any(|w| w.y <= 3);
+    let arena_like = in_arena
+        || (indoor_ns
+            && (map.has_puzzle_tiles
+                || has_coord_trigs
+                || has_intra_warps
+                || duel_corridor_chamber
+                || cands.iter().any(|c| {
+                    matches!(&c.kind, CandKind::Edge { edge, is_intra_map, .. }
+                        if !*is_intra_map && graph.arena_maps.contains(&edge.dest_key))
+                })));
+    let arena_unfinished = arena_like && !graph.completed_map_keys.contains(&map.map_key);
     let is_leaf = map.connections.is_empty() || edge_count <= 1;
-    let is_passthrough_dungeon =
-        map.connections.is_empty() && (map.width * map.height) > 200 && !in_arena && !in_service;
-    let grind_mode = graph.any_arena_needs_grind(ctx.party_lv);
+    let area_excess = (((map.width * map.height) as f32) / 200.0 - 1.0).clamp(0.0, 2.0);
+    let extra_exits = edge_count.saturating_sub(1) as f32;
+    let passthrough_damp = if map.connections.is_empty() && !in_arena && !in_service {
+        1.0 / (1.0 + 2.8 * area_excess * extra_exits)
+    } else {
+        1.0
+    };
+    let raw_grind_mode = graph.any_arena_needs_grind(ctx.party_lv);
     let cur_heal_hops = graph.hops_to_heal_hub(&map.map_key);
     let cur_d_mart = graph.hops_to_mart_hub(&map.map_key);
     let cur_d_recovery = ctx
         .recovery_target
         .filter(|t| !t.is_empty())
         .map_or(99, |t| graph.bfs_hops_to_pred(&map.map_key, |k| k == t));
-    let cur_d_arena_retreat = graph.bfs_hops_to_pred(&map.map_key, |k| {
-        graph.arena_retreat_maps.contains(k)
-            && !graph.completed_map_keys.contains(k)
-            && !graph.arena_needs_grind(k, ctx.party_lv)
-    });
-    let cur_d_grass = if grind_mode {
+    let cur_d_grass = if raw_grind_mode {
         graph.bfs_hops_to_pred(&map.map_key, |k| {
             graph.grass_maps.contains(k) && !graph.arena_maps.contains(k)
         })
     } else {
         99
     };
+    let has_unvisited_border = cands.iter().any(|c| {
+        matches!(
+            &c.kind,
+            CandKind::Edge { edge, .. }
+                if matches!(edge.kind, DynamicEdgeKind::Border { .. })
+                    && graph.visit_counts.get(&edge.dest_key).copied().unwrap_or(0) == 0
+        )
+    });
+    let can_grind_now = cur_d_grass < 99 || has_unvisited_border;
+    let eff_grind_mode = raw_grind_mode && can_grind_now;
+    let cur_d_arena_retreat = graph.bfs_hops_to_pred(&map.map_key, |k| {
+        graph.arena_retreat_maps.contains(k)
+            && !graph.completed_map_keys.contains(k)
+            && !(can_grind_now && graph.arena_needs_grind(k, ctx.party_lv))
+    });
     let cur_d_macro = ctx
         .macro_target
         .filter(|t| !t.is_empty())
         .map_or(99, |t| graph.bfs_hops_to_pred(&map.map_key, |k| k == t));
     let cur_d_unvis = graph.bfs_hops_to_pred(&map.map_key, |k| {
         graph.visit_counts.get(k).copied().unwrap_or(0) == 0
-            && !graph.arena_needs_grind(k, ctx.party_lv)
+            && !(can_grind_now && graph.arena_needs_grind(k, ctx.party_lv))
             && !graph.completed_map_keys.contains(k)
             && !graph.cleared_minor_rooms.contains(k)
             && !graph.service_maps.contains(k)
     });
     let cur_d_pend = graph.bfs_hops_to_pred(&map.map_key, |k| {
         graph.pending_object_maps.contains(k)
-            && !graph.arena_needs_grind(k, ctx.party_lv)
+            && !(can_grind_now && graph.arena_needs_grind(k, ctx.party_lv))
             && !graph.service_maps.contains(k)
             && !graph.cleared_minor_rooms.contains(k)
     });
     let cur_d_ep = graph.bfs_hops_to_pred(&map.map_key, |k| {
         !graph.epoch_visited.contains(k)
-            && !graph.arena_needs_grind(k, ctx.party_lv)
+            && !(can_grind_now && graph.arena_needs_grind(k, ctx.party_lv))
             && !graph.cleared_minor_rooms.contains(k)
     });
     let (
@@ -711,7 +1195,7 @@ pub fn select_goal_sds(
         }
     }
     let valid_hop = |cur_d: usize, d: usize, min_d: usize| -> bool {
-        cur_d > 0 && d < 99 && (d < cur_d || (min_d == cur_d && d == cur_d))
+        cur_d > 0 && d < 99 && (d < cur_d || (min_d >= cur_d && d == min_d))
     };
     let has_valid_heal_hub = graph.has_valid_heal_hub();
     let entry = graph.entry_tile.get(&map.map_key).copied();
@@ -734,18 +1218,33 @@ pub fn select_goal_sds(
     };
     let eff_hu = hu.max(inside_topup);
     let eff_su = (su * (1.0 - eff_hu)).clamp(0.0, 1.0);
+    let arena_inside = arena_unfinished && !eff_grind_mode && eff_hu < 0.50;
+    let arena_in_f = arena_inside as u8 as f32;
+    let has_interior_action = arena_inside
+        && cands.iter().any(|c| match &c.kind {
+            CandKind::FloorTrigger { .. } | CandKind::InteractObj { .. } => true,
+            CandKind::Edge {
+                is_intra_map,
+                comp_uses,
+                dest_comp_unvisited,
+                is_outside_exit,
+                ..
+            } => !*is_outside_exit && (*is_intra_map || *dest_comp_unvisited || *comp_uses < 4),
+            _ => false,
+        });
     let service_interior_f = in_service as u8 as f32;
-    let arena_f = (grind_mode
+    let arena_f = (eff_grind_mode
         || ctx.recovery_target.is_some()
         || !graph.arena_retreat_maps.is_empty()
-        || (in_arena && !graph.completed_map_keys.contains(&map.map_key))) as u8 as f32;
+        || arena_unfinished) as u8 as f32;
     let has_macro_f = ctx
         .macro_target
         .is_some_and(|t| !t.is_empty() && t != map.map_key.as_str()) as u8 as f32;
     let macro_is_arena_f = ctx
         .macro_target
         .is_some_and(|t| graph.arena_maps.contains(t)) as u8 as f32;
-    let arena_macro_damp = 1.0 - 0.55 * arena_f * (1.0 - macro_is_arena_f);
+    let arena_macro_damp = (1.0 - 0.55 * arena_f * (1.0 - macro_is_arena_f))
+        * (1.0 - 0.85 * (has_interior_action as u8 as f32) * (1.0 - macro_is_arena_f));
     let svc_exit_boost = service_interior_f * (1.0 - eff_hu) * (1.0 - eff_su);
 
     let row_weights = [
@@ -762,17 +1261,25 @@ pub fn select_goal_sds(
     for (c_idx, cand) in cands.iter().enumerate() {
         // Row 0: Heal
         if row_weights[0] >= TAU_ACTIVE {
+            let no_reachable_heal_hub = !has_valid_heal_hub || cur_heal_hops >= 99;
+            let indoor_heal_retreat = in_arena || (indoor_ns && !is_town_hub && distinct_warps <= 2);
             let v0 = match &cand.kind {
                 CandKind::HealCounter => 1.00,
                 CandKind::Edge {
                     edge,
                     is_entry,
                     d_heal,
+                    is_intra_map,
                     ..
                 } => {
                     let is_border_f = matches!(edge.kind, DynamicEdgeKind::Border { .. }) as u8 as f32;
                     let vc = graph.visit_counts.get(&edge.dest_key).copied().unwrap_or(0);
-                    let open_f = (!graph.cleared_minor_rooms.contains(&edge.dest_key)) as u8 as f32;
+                    let heal_discoverable_f = (!graph.cleared_minor_rooms.contains(&edge.dest_key)
+                        && !graph.arena_maps.contains(&edge.dest_key)
+                        && !graph.arena_retreat_maps.contains(&edge.dest_key)
+                        && !graph.non_heal_hubs.contains(&edge.dest_key)
+                        && (!graph.mart_hubs.contains(&edge.dest_key)
+                            || graph.heal_hubs.contains(&edge.dest_key))) as u8 as f32;
                     let is_entry_f = (*is_entry) as u8 as f32;
                     let unvis_strict = 1.0 / (1.0 + 12.0 * vc as f32);
                     let far_hub_f = ((cur_heal_hops.min(4) as f32 - 1.0) / 2.0).clamp(0.0, 1.0);
@@ -782,15 +1289,34 @@ pub fn select_goal_sds(
                     let f_town_discover = (is_town_hub as u8 as f32)
                         * (1.0 - is_border_f)
                         * unvis_strict
-                        * open_f
+                        * heal_discoverable_f
                         * 0.64
                         * (-(cand.path_len as f32) / 60.0).exp();
-                    let f_no_hub_discover = (!has_valid_heal_hub as u8 as f32)
+                    let f_no_hub_discover = (no_reachable_heal_hub as u8 as f32)
                         * (1.0 - is_border_f)
                         * unvis_strict
-                        * open_f
+                        * heal_discoverable_f
                         * 0.58
                         / (1.0 + 0.015 * cand.path_len as f32);
+                    let dest_edges = graph.edges.get(&edge.dest_key);
+                    let dest_has_border = dest_edges
+                        .is_some_and(|es| es.iter().any(|e| matches!(e.kind, DynamicEdgeKind::Border { .. })));
+                    let dest_edge_cnt = dest_edges.map_or(0, |es| es.len());
+                    let dest_is_hub_f = if dest_has_border || dest_edge_cnt >= 3 {
+                        1.0
+                    } else if dest_edge_cnt >= 2 {
+                        0.72
+                    } else {
+                        0.0
+                    };
+                    let f_indoor_heal_exit = (indoor_heal_retreat as u8 as f32)
+                        * (no_reachable_heal_hub as u8 as f32)
+                        * ((!*is_intra_map) as u8 as f32)
+                        * (1.0 - is_border_f)
+                        * heal_discoverable_f
+                        * dest_is_hub_f
+                        * 0.68
+                        / (1.0 + 0.012 * cand.path_len as f32);
                     let f_border_discover = is_border_f
                         * unvis_strict
                         * (1.0 - is_entry_f)
@@ -799,6 +1325,7 @@ pub fn select_goal_sds(
                     let s0 = f_known_heal
                         .max(f_town_discover)
                         .max(f_no_hub_discover)
+                        .max(f_indoor_heal_exit)
                         .max(f_border_discover);
                     if s0 > 0.10 { s0 } else { ABSENT }
                 }
@@ -821,11 +1348,15 @@ pub fn select_goal_sds(
         // Row 2: Arena retreat / Post-whiteout recovery / Grind
         if row_weights[2] >= TAU_ACTIVE {
             let v2 = match &cand.kind {
-                CandKind::GrassTile { heat } if grind_mode => {
+                CandKind::FloorTrigger { uses } => {
+                    (0.95 * arena_in_f + 0.45 * (1.0 - arena_in_f))
+                        / (1.0 + 0.02 * cand.path_len as f32 + 0.55 * *uses as f32)
+                }
+                CandKind::GrassTile { heat } if eff_grind_mode => {
                     0.95 / (1.0 + 0.025 * cand.path_len as f32 + 0.12 * heat)
                 }
                 CandKind::InteractObj { .. }
-                    if !grind_mode && in_arena && !graph.completed_map_keys.contains(&map.map_key) =>
+                    if !eff_grind_mode && arena_inside && !graph.completed_map_keys.contains(&map.map_key) =>
                 {
                     0.98 / (1.0 + 0.005 * cand.path_len as f32)
                 }
@@ -834,12 +1365,15 @@ pub fn select_goal_sds(
                     d_recovery,
                     d_arena_retreat,
                     d_grass,
+                    comp_uses,
+                    dest_comp_unvisited,
+                    is_outside_exit,
                     ..
                 } => {
-                    let suppressed = graph.arena_needs_grind(&edge.dest_key, ctx.party_lv);
+                    let suppressed = can_grind_now && graph.arena_needs_grind(&edge.dest_key, ctx.party_lv);
                     if suppressed {
                         ABSENT
-                    } else if grind_mode {
+                    } else if eff_grind_mode {
                         let vc = graph.visit_counts.get(&edge.dest_key).copied().unwrap_or(0);
                         let is_border_f = matches!(edge.kind, DynamicEdgeKind::Border { .. }) as u8 as f32;
                         let f_grass_hop = (valid_hop(cur_d_grass, *d_grass, min_d_grass) as u8 as f32)
@@ -855,7 +1389,12 @@ pub fn select_goal_sds(
                         let f_ret = (valid_hop(cur_d_arena_retreat, *d_arena_retreat, min_d_arena_retreat) as u8 as f32)
                             * 0.97
                             / (1.0 + 0.03 * (*d_arena_retreat) as f32);
-                        let s2 = f_rec.max(f_ret);
+                        let unvis_f = (*dest_comp_unvisited) as u8 as f32;
+                        let f_prog = arena_in_f
+                            * ((!*is_outside_exit) as u8 as f32)
+                            * (0.94 * unvis_f + 0.46 * (1.0 - unvis_f))
+                            / (1.0 + 0.015 * cand.path_len as f32 + 0.65 * *comp_uses as f32);
+                        let s2 = f_rec.max(f_ret).max(f_prog);
                         if s2 > 0.01 { s2 } else { ABSENT }
                     }
                 }
@@ -878,17 +1417,22 @@ pub fn select_goal_sds(
                     is_stationary_item,
                     is_trainer,
                     is_wandering,
+                    is_blocking_obj,
                 } => {
                     let pen = 0.35 * (*is_wandering as u8 as f32)
                         + 0.20 * ((!in_arena && ctx.avoid_grass && *is_trainer) as u8 as f32);
                     let f_near_item = ((*is_stationary_item && cand.path_len <= 5) as u8 as f32)
                         * 0.96
                         / (1.0 + 0.03 * cand.path_len as f32);
-                    let sweep_room_f = (is_leaf && !is_passthrough_dungeon) as u8 as f32;
+                    let f_blocker = (*is_blocking_obj as u8 as f32)
+                        * 0.98
+                        / (1.0 + 0.04 * cand.path_len as f32);
+                    let sweep_room_f = (is_leaf as u8 as f32) * passthrough_damp;
                     let base_obj = 0.08 + 0.80 * sweep_room_f;
                     let f_obj = base_obj / (1.0 + 0.02 * cand.path_len as f32 + pen);
-                    f_near_item.max(f_obj)
+                    f_near_item.max(f_blocker).max(f_obj)
                 }
+                CandKind::InteriorSweep => 0.78 / (1.0 + 0.02 * cand.path_len as f32),
                 _ => ABSENT,
             };
         }
@@ -902,6 +1446,13 @@ pub fn select_goal_sds(
                 d_unvis,
                 d_pend,
                 d_ep,
+                d_recovery,
+                d_arena_retreat,
+                d_macro,
+                is_intra_map,
+                comp_uses,
+                dest_comp_unvisited,
+                is_outside_exit,
                 ..
             } = &cand.kind
             {
@@ -927,7 +1478,7 @@ pub fn select_goal_sds(
                     && is_cleared_f < 0.5;
                 let eff_vc = if is_untried_distinct_door { 0 } else { vc };
 
-                let sup_f = (!graph.arena_needs_grind(&edge.dest_key, ctx.party_lv)) as u8 as f32;
+                let sup_f = (!(can_grind_now && graph.arena_needs_grind(&edge.dest_key, ctx.party_lv))) as u8 as f32;
                 let svc_int_exit_f = service_interior_f * (1.0 - eff_hu) * (1.0 - eff_su);
                 let bottom_warp_f = match edge.kind {
                     DynamicEdgeKind::Warp { y, .. } if y >= map.height - 2 => 1.0,
@@ -958,6 +1509,7 @@ pub fn select_goal_sds(
                     * (1.0 - is_cleared_f)
                     * 0.76
                     / (1.0 + 0.004 * cand.path_len as f32);
+                let macro_yield = 1.0 - 0.58 * has_macro_f * (ctx.row_boost[5] / 0.25).clamp(0.0, 1.0);
                 let u_novel = novelty_f
                     * f_town_bldg
                         .max(f_border)
@@ -966,31 +1518,38 @@ pub fn select_goal_sds(
                         .max(0.28)
                     * svc_suppress
                     * cleared_suppress
-                    * entry_factor;
+                    * entry_factor
+                    * macro_yield;
 
                 let vc_decay = 1.0 + 0.04 * vc.min(6).saturating_sub(1) as f32;
                 let m_base = 0.26 / (1.0 + 0.40 * (vc.min(5) + door_vc.min(4)) as f32);
                 let m_unvis = (valid_hop(cur_d_unvis, *d_unvis, min_d_unvis) as u8 as f32)
-                    * 0.75
-                    / (1.0 + 0.08 * (*d_unvis + 1) as f32);
+                    * 0.78
+                    / (1.0 + 0.035 * (*d_unvis + 1) as f32);
                 let m_pend = ((is_svc_f < 0.5 && valid_hop(cur_d_pend, *d_pend, min_d_pend)) as u8 as f32)
-                    * 0.60
-                    / (1.0 + 0.12 * (*d_pend + 1) as f32)
-                    / vc_decay;
+                    * 0.55
+                    / (1.0 + 0.15 * (*d_pend + 1) as f32)
+                    / (1.0 + 0.18 * vc.min(8) as f32);
                 let m_ep = ((is_cleared_f < 0.5 && valid_hop(cur_d_ep, *d_ep, min_d_ep)) as u8 as f32)
                     * 0.54
                     / (1.0 + 0.12 * (*d_ep + 1) as f32)
                     / vc_decay;
+                let prev_door_damp = if edge.dest_key == graph.prev_map && vc >= 2 && *d_unvis > 1 {
+                    1.0 / (1.0 + 0.35 * door_vc.min(6) as f32)
+                } else {
+                    1.0
+                };
                 let m_frontier = m_unvis.max(m_pend) * (1.0 - 0.10 * is_entry_f);
                 let m_revisit = m_base.max(m_ep) * (1.0 - 0.45 * is_entry_f);
                 let u_mhop = revisit_f
                     * m_frontier.max(m_revisit)
+                    * prev_door_damp
                     * (1.0 - 0.65 * is_svc_f.max(is_cleared_f));
 
                 let d_ent_f = entry
                     .map_or(0, |ep| (ep.0 - tile.0).abs() + (ep.1 - tile.1).abs()) as f32;
                 let far_exit_f = (d_ent_f >= 10.0) as u8 as f32;
-                let u_passthrough = (is_passthrough_dungeon as u8 as f32)
+                let u_passthrough = (1.0 - passthrough_damp)
                     * (1.0 - eff_hu)
                     * (1.0 - is_svc_f)
                     * (1.0 - is_cleared_f)
@@ -999,11 +1558,25 @@ pub fn select_goal_sds(
                     / (1.0 + 0.25 * door_vc as f32)
                     / (1.0 + 0.004 * cand.path_len as f32);
 
+                let north_goal_f = (valid_hop(cur_d_recovery, *d_recovery, min_d_recovery)
+                    || valid_hop(cur_d_arena_retreat, *d_arena_retreat, min_d_arena_retreat)
+                    || valid_hop(cur_d_macro, *d_macro, min_d_macro)
+                    || valid_hop(cur_d_unvis, *d_unvis, min_d_unvis)) as u8 as f32;
+                let north_prog_f = (1.0 - bottom_warp_f) * (1.0 - is_entry_f) * novelty_f.max(north_goal_f);
                 let u_svc_exit = svc_int_exit_f
-                    * (0.96 * bottom_warp_f + 0.80 * (1.0 - bottom_warp_f) * is_entry_f);
-                let v4 = u_svc_exit.max(
+                    * (0.98 * north_prog_f)
+                        .max(0.92 * bottom_warp_f + 0.80 * (1.0 - bottom_warp_f) * is_entry_f);
+                let v4_base = u_svc_exit.max(
                     (1.0 - service_interior_f) * sup_f * u_novel.max(u_mhop).max(u_passthrough),
                 );
+                let arena_portal_f = (*is_intra_map || (arena_inside && !*is_outside_exit)) as u8 as f32;
+                let unvis_comp_f = (*dest_comp_unvisited) as u8 as f32;
+                let u_arena_portal = (1.0 - service_interior_f)
+                    * (0.86 * unvis_comp_f + 0.36 * (1.0 - unvis_comp_f))
+                    / (1.0 + 0.015 * cand.path_len as f32 + 0.55 * *comp_uses as f32);
+                let outside_damp =
+                    1.0 - 0.88 * (has_interior_action as u8 as f32) * (*is_outside_exit as u8 as f32);
+                let v4 = ((1.0 - arena_portal_f) * v4_base + arena_portal_f * u_arena_portal) * outside_damp;
                 if v4 > 0.01 {
                     raw[4][c_idx] = v4;
                 }
@@ -1012,9 +1585,27 @@ pub fn select_goal_sds(
 
         // Row 5: L3 JEV / Capability Macro Directive
         if row_weights[5] >= TAU_ACTIVE {
-            if let CandKind::Edge { d_macro, .. } = &cand.kind {
-                if valid_hop(cur_d_macro, *d_macro, min_d_macro) {
-                    raw[5][c_idx] = 0.94 / (1.0 + 0.08 * (*d_macro + 1) as f32);
+            if let CandKind::Edge {
+                edge,
+                is_entry,
+                d_macro,
+                is_intra_map,
+                is_outside_exit,
+                ..
+            } = &cand.kind
+            {
+                if !*is_intra_map && valid_hop(cur_d_macro, *d_macro, min_d_macro) {
+                    let bridge_damp = if min_d_macro >= cur_d_macro {
+                        let entry_d = 1.0 - 0.18 * (*is_entry as u8 as f32);
+                        let prev_d = 1.0 - 0.12 * ((edge.dest_key == graph.prev_map) as u8 as f32);
+                        entry_d * prev_d
+                    } else {
+                        1.0
+                    };
+                    let outside_damp =
+                        1.0 - 0.88 * (has_interior_action as u8 as f32) * (*is_outside_exit as u8 as f32);
+                    raw[5][c_idx] = (0.94 * bridge_damp * outside_damp)
+                        / (1.0 + 0.08 * (*d_macro + 1) as f32 + 0.004 * cand.path_len as f32);
                 }
             }
         }
@@ -1049,8 +1640,23 @@ pub fn select_goal_sds(
         if let Some(c_idx) = opt_c {
             let cent_sc = centered[ai][c_idx];
             if cent_sc.is_finite() && cent_sc > -0.5 {
-                let r_orig = active_row_ids[ai];
-                let comb = active_mat[ai][c_idx] + 0.15 * cent_sc;
+                let (best_ai, best_raw) = active_mat
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(ri, row)| {
+                        let v = row[c_idx];
+                        (v.is_finite() && v >= 0.0).then_some((ri, v))
+                    })
+                    .max_by(|a, b| a.1.total_cmp(&b.1))
+                    .unwrap_or((ai, active_mat[ai][c_idx]));
+                let r_orig = active_row_ids[best_ai];
+                let best_cent = centered[best_ai][c_idx];
+                let cent_bonus = if best_cent.is_finite() {
+                    best_cent.clamp(-0.30, 0.30)
+                } else {
+                    0.0
+                };
+                let comb = best_raw + 0.12 * cent_bonus;
                 if chosen_pair.as_ref().is_none_or(|(_, _, bc)| comb > *bc) {
                     chosen_pair = Some((r_orig, c_idx, comb));
                 }
@@ -1115,7 +1721,7 @@ mod tests {
     use super::*;
     use crate::world_nav::{ObjInfo, WarpInfo};
 
-    fn mk_basic_map(name: &str, rows: &[&str], player: (i32, i32), conns: Vec<&str>) -> LiveMapData {
+    pub(super) fn mk_basic_map(name: &str, rows: &[&str], player: (i32, i32), conns: Vec<&str>) -> LiveMapData {
         use crate::world_nav::ConnInfo;
         let grid: Vec<Vec<char>> = rows.iter().map(|r| r.chars().collect()).collect();
         let height = grid.len() as i32;
@@ -1136,6 +1742,7 @@ mod tests {
                     map: format!("DEST_{}", d.to_uppercase()),
                 })
                 .collect(),
+            has_puzzle_tiles: false,
         }
     }
 
@@ -1797,5 +2404,939 @@ mod tests {
             }
             other => panic!("expected RUSTBOROCITYGYM, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn continuous_passthrough_attenuation_and_blocking_obj_utility() {
+        let mut g = DynamicWorldGraph::new();
+        let mut rows = vec!["####################".to_string()];
+        for _ in 1..20 {
+            rows.push("#..................#".to_string());
+        }
+        rows.push("####################".to_string());
+        let refs: Vec<&str> = rows.iter().map(|s| s.as_str()).collect();
+        let mut dung = mk_basic_map("CAVE_DEADEND", &refs, (4, 5), vec![]);
+        dung.warps = vec![WarpInfo { x: 4, y: 18, dest_map: "OUT_BACK".into() }];
+        dung.objects = vec![ObjInfo {
+            x: 10,
+            y: 5,
+            graphics_id: "OBJ_EVENT_GFX_AQUA".into(),
+            movement_type: "MOVEMENT_TYPE_FACE_LEFT".into(),
+            range_x: 0,
+            range_y: 0,
+            trainer_type: "TRAINER_TYPE_NONE".into(),
+        }];
+        g.observe_map(&dung, 29);
+        g.visit_counts.insert("OUT_BACK".into(), 1);
+        let mut sds = SdsNavState::new();
+        let ctx = SdsDecisionCtx {
+            avoid_grass: false,
+            heal_urgency: 0.0,
+            shop_urgency: 0.0,
+            row_boost: [0.0; 6],
+            hp_ratio: 1.0,
+            recovery_target: None,
+            macro_target: None,
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 22,
+            caps: None,
+        };
+        // (a) Single-exit large cave keeps passthrough_damp == 1.0 so NPC sweep beats backtracking
+        let (goal_deadend, _, _, _) = select_goal_sds(&g, &mut sds, &dung, &ctx).unwrap();
+        assert!(matches!(goal_deadend, ExploreGoal::Interact { .. }), "dead-end cave must sweep NPC, got {goal_deadend:?}");
+
+        // Blocking-object collision signal ensures SDS picks Interact even on a multi-exit cave
+        dung.warps.push(WarpInfo { x: 18, y: 18, dest_map: "OUT_FAR".into() });
+        g.visit_counts.insert("OUT_FAR".into(), 0);
+        g.mark_blocked_obj("CAVE_DEADEND", 10, 5);
+        let (goal_blk, _, _, _) = select_goal_sds(&g, &mut sds, &dung, &ctx).unwrap();
+        assert!(matches!(goal_blk, ExploreGoal::Interact { .. }), "blocking object must win via SDS Row 3, got {goal_blk:?}");
+    }
+
+    #[test]
+    fn menu_arbiter_discounts_rejected_cancel_and_discovers_required_slot() {
+        let mut arb = SdsMenuArbiter::new();
+        arb.on_overworld_frame("RUSTBOROCITY", Some((11, 17)), true);
+        let scope = "RUSTBOROCITY@11,17#start_menu#modal_cancel_no#l2";
+        assert_eq!(arb.select_action(scope, 4), Some(MenuAction::CancelB));
+        assert_eq!(arb.select_action(scope, 4), Some(MenuAction::Slot(0)));
+        assert_eq!(arb.select_action(scope, 4), Some(MenuAction::ConfirmBurst));
+        assert_eq!(arb.select_action(scope, 4), Some(MenuAction::Slot(1)));
+        assert_eq!(arb.select_action(scope, 4), Some(MenuAction::Slot(2)));
+        assert_eq!(arb.select_action(scope, 4), Some(MenuAction::Slot(3)));
+        assert_eq!(arb.select_action(scope, 4), Some(MenuAction::WrapUp));
+
+        // Once RAM coordinates advance (menu succeeded and player walked away), pending clears cleanly
+        arb.on_overworld_frame("RUSTBOROCITY", Some((11, 18)), true);
+        let fresh_scope = "RUSTBOROCITY@11,18#start_menu#modal_cancel_no#l2";
+        assert_eq!(arb.select_action(fresh_scope, 4), Some(MenuAction::CancelB));
+
+        // Vision false-positive exhaustion: returns None for 4 probe frames after all candidates fail
+        let mut fp = SdsMenuArbiter::new();
+        let fp_scope = "PETALBURGCITYMART@1,5#start_menu#modal_cancel_no#l2";
+        assert_eq!(fp.select_action(fp_scope, 2), Some(MenuAction::CancelB));
+        assert_eq!(fp.select_action(fp_scope, 2), Some(MenuAction::Slot(0)));
+        assert_eq!(fp.select_action(fp_scope, 2), Some(MenuAction::ConfirmBurst));
+        assert_eq!(fp.select_action(fp_scope, 2), Some(MenuAction::Slot(1)));
+        assert_eq!(fp.select_action(fp_scope, 2), Some(MenuAction::WrapUp));
+        assert_eq!(fp.select_action(fp_scope, 2), None);
+    }
+
+    #[test]
+    fn menu_arbiter_refreshes_epoch_after_stalled_exhaustion_to_retry_unlocked_cancel() {
+        let mut arb = SdsMenuArbiter::new();
+        let trap_sc = "RUSTBOROCITY@11,17#start_menu#modal_cancel_no#l2";
+        let fp_sc = "RUSTBOROCITY@12,17#start_menu#modal_cancel_no#l2";
+        arb.false_positive_scopes.insert(fp_sc.to_string());
+
+        assert_eq!(arb.select_action(trap_sc, 2), Some(MenuAction::CancelB));
+        assert_eq!(arb.select_action(trap_sc, 2), Some(MenuAction::Slot(0)));
+        assert_eq!(arb.select_action(trap_sc, 2), Some(MenuAction::ConfirmBurst));
+        assert_eq!(arb.select_action(trap_sc, 2), Some(MenuAction::Slot(1)));
+        assert_eq!(arb.select_action(trap_sc, 2), Some(MenuAction::WrapUp));
+
+        for _ in 0..4 {
+            assert_eq!(arb.select_action(trap_sc, 2), None);
+        }
+        assert_eq!(arb.select_action(trap_sc, 2), Some(MenuAction::CancelB));
+        assert_eq!(arb.select_action(fp_sc, 2), None);
+    }
+
+    #[test]
+    fn row5_macro_prefers_closer_reachable_warp_to_same_destination() {
+        let mut g = DynamicWorldGraph::new();
+        let rows = [
+            "########################",
+            "#......................#",
+            "#......................#",
+            "########################",
+        ];
+        let mut tunnel = mk_basic_map("RUSTURF_TUNNEL", &rows, (4, 1), vec![]);
+        tunnel.warps = vec![
+            WarpInfo { x: 20, y: 2, dest_map: "ROUTE_116".into() },
+            WarpInfo { x: 3, y: 2, dest_map: "ROUTE_116".into() },
+        ];
+        g.observe_map(&tunnel, 30);
+        g.visit_counts.insert("ROUTE116".into(), 2);
+
+        let mut sds = SdsNavState::new();
+        let mut row_boost = [0.0f32; 6];
+        row_boost[5] = 0.25;
+        let ctx = SdsDecisionCtx {
+            avoid_grass: true,
+            heal_urgency: 0.0,
+            shop_urgency: 0.0,
+            row_boost,
+            hp_ratio: 1.0,
+            recovery_target: None,
+            macro_target: Some("ROUTE116"),
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 23,
+            caps: None,
+        };
+        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &tunnel, &ctx).unwrap();
+        match goal {
+            ExploreGoal::TraverseEdge { tile, .. } => {
+                assert_eq!(tile, (3, 2), "must pick closer warp (3,2) over distant warp (20,2)");
+            }
+            other => panic!("expected TraverseEdge, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn split_map_bridges_through_dungeon_and_global_unvis_beats_visited_pend() {
+        // (a) Split ROUTE104 South (separated from North by '#') bridges through PETALBURGWOODS toward macro_target ROUTE116
+        let mut g = DynamicWorldGraph::new();
+        let rows = [
+            "##.##",
+            "#...#",
+            "#...#",
+            "#####",
+            "#...#",
+            "#...#",
+            "##.##",
+        ];
+        let mut r_south = mk_basic_map("ROUTE104", &rows, (2, 5), vec!["up", "down"]);
+        r_south.warps = vec![WarpInfo { x: 2, y: 4, dest_map: "PETALBURGWOODS".into() }];
+        r_south.connections = vec![
+            crate::world_nav::ConnInfo { direction: "up".into(), map: "RUSTBOROCITY".into() },
+            crate::world_nav::ConnInfo { direction: "down".into(), map: "PETALBURGCITY".into() },
+        ];
+        let mut r_north = r_south.clone();
+        r_north.player = (2, 1);
+        g.observe_map(&r_north, 29);
+        g.observe_map(&r_south, 29);
+        // Simulate arriving at ROUTE104 South from PETALBURGCITY at south border (2, 6)
+        g.prev_map = "PETALBURGCITY".into();
+        g.entry_tile.insert("ROUTE104".into(), (2, 6));
+        let w = |from: &str, to: &str| DynamicEdge {
+            edge_id: format!("{from}->{to}"),
+            dest_key: to.into(),
+            kind: DynamicEdgeKind::Warp { x: 2, y: 2 },
+        };
+        g.edges.insert("RUSTBOROCITY".into(), vec![w("RUSTBOROCITY", "ROUTE116")]);
+        g.edges.insert("PETALBURGWOODS".into(), vec![w("PETALBURGWOODS", "ROUTE104")]);
+        g.edges.insert("PETALBURGCITY".into(), vec![w("PETALBURGCITY", "ROUTE104")]);
+        g.visit_counts.insert("ROUTE104".into(), 2);
+        g.visit_counts.insert("PETALBURGCITY".into(), 3);
+        g.visit_counts.insert("PETALBURGWOODS".into(), 2);
+        g.visit_counts.insert("RUSTBOROCITY".into(), 2);
+
+        let mut sds = SdsNavState::new();
+        let mut rb = [0.0f32; 6];
+        rb[5] = 0.25;
+        let ctx_split = SdsDecisionCtx {
+            avoid_grass: true,
+            heal_urgency: 0.0,
+            shop_urgency: 0.0,
+            row_boost: rb,
+            hp_ratio: 1.0,
+            recovery_target: None,
+            macro_target: Some("ROUTE116"),
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 22,
+            caps: None,
+        };
+        let (goal_split, _, _, _) = select_goal_sds(&g, &mut sds, &r_south, &ctx_split).unwrap();
+        match goal_split {
+            ExploreGoal::TraverseEdge { dest_key, .. } => {
+                assert_eq!(dest_key, "PETALBURGWOODS", "split ROUTE104 South must bridge forward via PETALBURGWOODS, not U-turn");
+            }
+            other => panic!("expected PETALBURGWOODS, got {other:?}"),
+        }
+
+        // (b) Global unvisited frontier (8 hops) beats repeatedly visited dead-end pending room (vc=4)
+        let mut g2 = DynamicWorldGraph::new();
+        let house_rows = [
+            "#######",
+            "#.....#",
+            "#.....#",
+            "#######",
+        ];
+        let mut h1 = mk_basic_map("MAYSHOUSE1F", &house_rows, (2, 2), vec![]);
+        h1.warps = vec![
+            WarpInfo { x: 2, y: 1, dest_map: "MAYSHOUSE2F".into() },
+            WarpInfo { x: 1, y: 2, dest_map: "LITTLEROOTTOWN".into() },
+        ];
+        g2.observe_map(&h1, 29);
+        g2.pending_object_maps.insert("MAYSHOUSE2F".into());
+        g2.visit_counts.insert("MAYSHOUSE2F".into(), 4);
+        g2.visit_counts.insert("LITTLEROOTTOWN".into(), 2);
+        let chain = ["LITTLEROOTTOWN", "H1", "H2", "H3", "H4", "H5", "H6", "ROUTE116"];
+        for pair in chain.windows(2) {
+            g2.edges.insert(pair[0].into(), vec![w(pair[0], pair[1])]);
+            g2.visit_counts.insert(pair[0].into(), 2);
+        }
+        let mut sds2 = SdsNavState::new();
+        let ctx_unvis = SdsDecisionCtx {
+            avoid_grass: true,
+            heal_urgency: 0.0,
+            shop_urgency: 0.0,
+            row_boost: [0.0; 6],
+            hp_ratio: 1.0,
+            recovery_target: None,
+            macro_target: None,
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 22,
+            caps: None,
+        };
+        let (goal_unvis, _, _, _) = select_goal_sds(&g2, &mut sds2, &h1, &ctx_unvis).unwrap();
+        match goal_unvis {
+            ExploreGoal::TraverseEdge { dest_key, .. } => {
+                assert_eq!(dest_key, "LITTLEROOTTOWN", "8-hop unvisited frontier must beat vc=4 pending room MAYSHOUSE2F");
+            }
+            other => panic!("expected LITTLEROOTTOWN, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn wall_sweep_skips_warp_tiles_and_post_starter_house_returns_none() {
+        let mut g = DynamicWorldGraph::new();
+        let rows = [
+            "#########",
+            "##D......",
+            ".........",
+            ".........",
+            "#DD######",
+        ];
+        let mut m = mk_basic_map("LITTLEROOT_TOWN_MAYS_HOUSE_1F", &rows, (2, 2), vec![]);
+        m.warps = vec![
+            WarpInfo { x: 2, y: 1, dest_map: "MAYS_HOUSE_2F".into() },
+            WarpInfo { x: 1, y: 4, dest_map: "LITTLEROOT_TOWN".into() },
+            WarpInfo { x: 2, y: 4, dest_map: "LITTLEROOT_TOWN".into() },
+        ];
+        // Leave walls walkable at (3..8, 1) except focus on (2,1) warp below '#' at (2,0)
+        // Mark (3..8, 1) as walls in interacted_keys so ONLY (2,1) could ever look uninteracted
+        for x in 3..9 {
+            g.interacted_keys.insert(format!("wall:{}:{x},1", m.map_key));
+        }
+        g.observe_map(&m, 29);
+        let mut sds = SdsNavState::new();
+        let ctx = SdsDecisionCtx {
+            avoid_grass: true,
+            heal_urgency: 0.0,
+            shop_urgency: 0.0,
+            row_boost: [0.0; 6],
+            hp_ratio: 1.0,
+            recovery_target: None,
+            macro_target: None,
+            room_exit_blocked: true,
+            allow_wall_sweep: true,
+            party_lv: 22,
+            caps: None,
+        };
+        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &m, &ctx).unwrap();
+        assert!(
+            !matches!(goal, ExploreGoal::Interact { target: (2, 1), .. }),
+            "wall sweep must never target warp tile (2,1) directly under north '#': got {goal:?}"
+        );
+
+        let caps0 = crate::macro_planner::PlayerCapabilities::default();
+        assert_eq!(crate::macro_planner::MacroPlanner::room_pending_kind(&g, &m, &caps0), "wall");
+        let caps1 = crate::macro_planner::PlayerCapabilities { party_size: 1, party_lv: 22, badges: 1, ..Default::default() };
+        assert_eq!(crate::macro_planner::MacroPlanner::room_pending_kind(&g, &m, &caps1), "none");
+    }
+
+    #[test]
+    fn large_enclosed_hub_skips_room_sweep_and_row5_macro_yields_row4() {
+        let mut g = DynamicWorldGraph::new();
+        let row_wall = "####################".to_string();
+        let row_open = "#..................#".to_string();
+        let mut grid_rows = Vec::with_capacity(20);
+        grid_rows.push(row_wall.as_str());
+        for _ in 1..19 {
+            grid_rows.push(row_open.as_str());
+        }
+        grid_rows.push(row_wall.as_str());
+
+        let mut hub = mk_basic_map("ENCLOSED_HUB", &grid_rows, (10, 10), vec![]);
+        hub.warps = vec![
+            WarpInfo { x: 2, y: 2, dest_map: "SIDE_A".into() },
+            WarpInfo { x: 4, y: 2, dest_map: "SIDE_B".into() },
+            WarpInfo { x: 6, y: 2, dest_map: "SIDE_C".into() },
+            WarpInfo { x: 8, y: 2, dest_map: "SIDE_D".into() },
+            WarpInfo { x: 16, y: 16, dest_map: "MACRO_GOAL".into() },
+        ];
+        hub.objects.push(ObjInfo {
+            x: 11,
+            y: 10,
+            graphics_id: "OBJ_EVENT_GFX_MAN_1".into(),
+            movement_type: "MOVEMENT_TYPE_LOOK_AROUND".into(),
+            trainer_type: "TRAINER_TYPE_NONE".into(),
+            range_x: 0,
+            range_y: 0,
+        });
+        g.observe_map(&hub, 1);
+
+        let caps = crate::macro_planner::PlayerCapabilities { party_size: 2, party_lv: 50, badges: 7, ..Default::default() };
+        assert_eq!(
+            crate::macro_planner::MacroPlanner::room_pending_kind(&g, &hub, &caps),
+            "none",
+            "large enclosed multi-warp hub must not trigger small-room object sweep"
+        );
+
+        let mut sds = SdsNavState::new();
+        let mut boost = [0.0f32; 6];
+        boost[5] = 0.24;
+        let ctx = SdsDecisionCtx {
+            avoid_grass: true,
+            heal_urgency: 0.0,
+            shop_urgency: 0.0,
+            row_boost: boost,
+            hp_ratio: 1.0,
+            recovery_target: None,
+            macro_target: Some("MACROGOAL"),
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 50,
+            caps: Some(&caps),
+        };
+        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &hub, &ctx).unwrap();
+        assert!(
+            matches!(goal, ExploreGoal::TraverseEdge { ref dest_key, .. } if dest_key == "MACROGOAL"),
+            "confident Row 5 macro_target should beat closer unvisited side doors in Row 4, got {goal:?}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod axis1_arena_tests {
+    use super::*;
+    use crate::world_nav::{ObjInfo, WarpInfo};
+
+    fn arena(rows: &[&str], player: (i32, i32), warps: Vec<WarpInfo>) -> LiveMapData {
+        let grid: Vec<Vec<char>> = rows.iter().map(|r| r.chars().collect()).collect();
+        let trainer = |x: i32, y: i32| ObjInfo {
+            x,
+            y,
+            graphics_id: "OBJ_EVENT_GFX_MAN".into(),
+            movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(),
+            trainer_type: "TRAINER_TYPE_NORMAL".into(),
+            range_x: 0,
+            range_y: 0,
+        };
+        LiveMapData {
+            location: "ARENA".into(),
+            map_key: "ARENA".into(),
+            player,
+            width: grid[0].len() as i32,
+            height: grid.len() as i32,
+            grid,
+            warps,
+            objects: vec![trainer(2, 1), trainer(6, 1)],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        }
+    }
+
+    fn ctx() -> SdsDecisionCtx<'static> {
+        SdsDecisionCtx {
+            avoid_grass: false,
+            heal_urgency: 0.0,
+            shop_urgency: 0.0,
+            row_boost: [0.0; 6],
+            hp_ratio: 1.0,
+            recovery_target: None,
+            macro_target: None,
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 30,
+            caps: None,
+        }
+    }
+
+    #[test]
+    fn sds_arena_prefers_floor_trigger_over_outside_exit() {
+        let rows = ["#########", "#.......#", "#.......#", "#.......#", "#.......#", "####D####"];
+        let m = arena(&rows, (4, 4), vec![WarpInfo { x: 4, y: 5, dest_map: "OUTSIDE".into() }]);
+        let mut g = DynamicWorldGraph::new();
+        g.coord_triggers.insert("ARENA".into(), vec![(7, 3)]);
+        g.observe_map(&m, 5);
+        g.interacted_keys.insert("obj:ARENA:2,1".into());
+        g.interacted_keys.insert("obj:ARENA:6,1".into());
+        let mut sds = SdsNavState::new();
+        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &m, &ctx()).expect("goal");
+        match goal {
+            ExploreGoal::WalkTile { target } => assert_eq!(target, (7, 3)),
+            other => panic!("expected floor trigger walk, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn sds_arena_prefers_unvisited_component_portal_over_revisited_portal() {
+        let rows = ["#########", "#.......#", "#.......#", "#.......#", "#########"];
+        let m = arena(
+            &rows,
+            (4, 3),
+            vec![
+                WarpInfo { x: 2, y: 2, dest_map: "ARENA".into() },
+                WarpInfo { x: 6, y: 2, dest_map: "ARENA".into() },
+            ],
+        );
+        let mut g = DynamicWorldGraph::new();
+        g.observe_map(&m, 5);
+        g.interacted_keys.insert("obj:ARENA:2,1".into());
+        g.interacted_keys.insert("obj:ARENA:6,1".into());
+        let comp = compute_component_id(&m);
+        let edges = g.edges.get("ARENA").cloned().unwrap_or_default();
+        let revisit = edges
+            .iter()
+            .find(|e| matches!(e.kind, DynamicEdgeKind::Warp { x: 6, .. }))
+            .expect("east portal")
+            .edge_id
+            .clone();
+        g.portal_dest_comp
+            .insert(("ARENA".into(), comp, revisit.clone()), ("ARENA".into(), 9999));
+        g.visited_components.insert(("ARENA".into(), 9999));
+        let mut sds = SdsNavState::new();
+        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &m, &ctx()).expect("goal");
+        match goal {
+            ExploreGoal::TraverseEdge { edge_id, .. } => {
+                assert_ne!(edge_id, revisit, "must prefer the portal leading to an unvisited component")
+            }
+            other => panic!("expected portal traversal, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn sds_floor_trigger_never_drops_to_none_after_many_uses() {
+        let rows = ["#######", "#.....#", "#.....#", "#######"];
+        let mut m = arena(&rows, (1, 1), vec![]);
+        m.objects.clear();
+        let mut g = DynamicWorldGraph::new();
+        g.coord_triggers.insert("ARENA".into(), vec![(5, 2)]);
+        g.observe_map(&m, 5);
+        let comp = compute_component_id(&m);
+        g.trigger_comp_uses.insert(("ARENA".into(), comp, 5, 2), 5);
+        let mut sds = SdsNavState::new();
+        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &m, &ctx()).expect("must never return None");
+        match goal {
+            ExploreGoal::WalkTile { target } => assert_eq!(target, (5, 2)),
+            other => panic!("expected FloorTrigger WalkTile even after 5 uses, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn sds_service_facility_prefers_unvisited_north_door_over_south_exit() {
+        let rows = [
+            "#####D###", "#.......#", "####.....", "#.......#", "#.......#", "#.......#", "#####D###",
+        ];
+        let grid: Vec<Vec<char>> = rows.iter().map(|r| r.chars().collect()).collect();
+        let nurse = ObjInfo {
+            x: 2,
+            y: 1,
+            graphics_id: "OBJ_EVENT_GFX_WOMAN_1".into(),
+            movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(),
+            trainer_type: "TRAINER_TYPE_NONE".into(),
+            range_x: 0,
+            range_y: 0,
+        };
+        let svc = LiveMapData {
+            location: "SVC".into(),
+            map_key: "SVC".into(),
+            player: (5, 4),
+            width: grid[0].len() as i32,
+            height: grid.len() as i32,
+            grid,
+            warps: vec![
+                WarpInfo { x: 5, y: 6, dest_map: "CITY".into() },
+                WarpInfo { x: 5, y: 0, dest_map: "HALL".into() },
+            ],
+            objects: vec![nurse],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        assert!(svc.is_ground_service_facility());
+        let mut g = DynamicWorldGraph::new();
+        g.observe_map(&svc, 5);
+        g.entry_tile.insert("SVC".into(), (5, 5));
+        let mut sds = SdsNavState::new();
+        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &svc, &ctx()).expect("goal");
+        match goal {
+            ExploreGoal::TraverseEdge { dest_key, .. } => {
+                assert_eq!(dest_key, "HALL", "healthy service hall must prioritize unvisited north progression door");
+            }
+            other => panic!("expected north progression door, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn sds_arena_ignores_external_macro_and_ghost_object_at_player() {
+        let rows = ["#########", "#.......#", "#.......#", "#.......#", "####D####"];
+        let mut m = arena(
+            &rows,
+            (4, 3),
+            vec![
+                WarpInfo { x: 4, y: 4, dest_map: "OUTSIDE".into() },
+                WarpInfo { x: 2, y: 1, dest_map: "ARENA".into() },
+            ],
+        );
+        // Ghost template object on the exact player entry tile
+        m.objects.push(ObjInfo {
+            x: 4,
+            y: 3,
+            graphics_id: "OBJ_EVENT_GFX_BOY_1".into(),
+            movement_type: "MOVEMENT_TYPE_NONE".into(),
+            trainer_type: "TRAINER_TYPE_NONE".into(),
+            range_x: 0,
+            range_y: 0,
+        });
+        let mut g = DynamicWorldGraph::new();
+        g.edges.insert(
+            "OUTSIDE".into(),
+            vec![DynamicEdge {
+                edge_id: "OUTSIDE->EXT".into(),
+                dest_key: "EXTERIOR".into(),
+                kind: DynamicEdgeKind::Border { dir: "right".into() },
+            }],
+        );
+        g.observe_map(&m, 5);
+        g.entry_tile.insert("ARENA".into(), (4, 3));
+        g.interacted_keys.insert("obj:ARENA:2,1".into());
+        g.interacted_keys.insert("obj:ARENA:6,1".into());
+        let mut c = ctx();
+        c.macro_target = Some("EXTERIOR");
+        c.row_boost[5] = 0.25;
+        let mut sds = SdsNavState::new();
+        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &m, &c).expect("goal");
+        match goal {
+            ExploreGoal::TraverseEdge { dest_key, .. } => {
+                assert_eq!(dest_key, "ARENA", "must stay inside unfinished arena rather than exit to external macro");
+            }
+            other => panic!("expected intra-arena portal instead of outside exit or ghost object, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn sds_interfloor_arena_portal_switches_away_from_revisited_portal() {
+        let rows = ["#########", "#.......#", "#.......#", "#.......#", "#########"];
+        let m = arena(
+            &rows,
+            (4, 2),
+            vec![
+                WarpInfo { x: 2, y: 2, dest_map: "SUBFLOOR".into() },
+                WarpInfo { x: 6, y: 2, dest_map: "SUBFLOOR".into() },
+            ],
+        );
+        let mut g = DynamicWorldGraph::new();
+        g.arena_maps.insert("SUBFLOOR".into());
+        g.observe_map(&m, 5);
+        g.interacted_keys.insert("obj:ARENA:2,1".into());
+        g.interacted_keys.insert("obj:ARENA:6,1".into());
+        let comp = compute_component_id(&m);
+        let edges = g.edges.get("ARENA").cloned().unwrap_or_default();
+        let rev_edge = edges
+            .iter()
+            .find(|e| matches!(e.kind, DynamicEdgeKind::Warp { x: 2, .. }))
+            .unwrap()
+            .edge_id
+            .clone();
+        g.portal_dest_comp
+            .insert(("ARENA".into(), comp, rev_edge.clone()), ("SUBFLOOR".into(), 100));
+        g.visited_components.insert(("SUBFLOOR".into(), 100));
+        g.edge_comp_uses.insert(("ARENA".into(), comp, rev_edge.clone()), 1);
+        let mut sds = SdsNavState::new();
+        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &m, &ctx()).expect("goal");
+        match goal {
+            ExploreGoal::TraverseEdge { edge_id, .. } => {
+                assert_ne!(edge_id, rev_edge, "must explore alternative inter-floor portal");
+            }
+            other => panic!("expected alternative inter-floor portal, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn sds_puzzle_tiles_keeps_player_inside_zero_trainer_room() {
+        let rows = [
+            "#########", "#.......#", "#.......#", "#.......#", "#.......#", "#.......#", "####D####",
+        ];
+        let mut m = arena(
+            &rows,
+            (4, 5),
+            vec![
+                WarpInfo { x: 4, y: 6, dest_map: "OUTSIDE".into() },
+                WarpInfo { x: 7, y: 4, dest_map: "SUBROOM".into() },
+            ],
+        );
+        m.objects.clear();
+        m.objects.push(ObjInfo {
+            x: 4,
+            y: 1,
+            graphics_id: "OBJ_EVENT_GFX_MAN_1".into(),
+            movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(),
+            trainer_type: "TRAINER_TYPE_NONE".into(),
+            range_x: 0,
+            range_y: 0,
+        });
+        m.has_puzzle_tiles = true;
+        let mut g = DynamicWorldGraph::new();
+        g.observe_map(&m, 5);
+        g.entry_tile.insert("ARENA".into(), (4, 5));
+        let mut sds = SdsNavState::new();
+        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &m, &ctx()).expect("goal");
+        match goal {
+            ExploreGoal::TraverseEdge { dest_key, .. } => {
+                assert_ne!(dest_key, "OUTSIDE", "puzzle tiles must keep player inside rather than exiting south")
+            }
+            ExploreGoal::Interact { .. } => {}
+            other => panic!("expected interior action, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn sds_bipartite_displacement_never_picks_strictly_dominated_column() {
+        // Mirror healthy service hall with macro_target=Some("HALL") where HALL wins both Row 4 and Row 5
+        // while CITY only competes in Row 4: Row 5 LAPJV displacement onto CITY must NEVER pick CITY.
+        let rows = [
+            "#####D###", "#.......#", "####.....", "#.......#", "#.......#", "#.......#", "#####D###",
+        ];
+        let grid: Vec<Vec<char>> = rows.iter().map(|r| r.chars().collect()).collect();
+        let nurse = ObjInfo {
+            x: 2,
+            y: 1,
+            graphics_id: "OBJ_EVENT_GFX_WOMAN_1".into(),
+            movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(),
+            trainer_type: "TRAINER_TYPE_NONE".into(),
+            range_x: 0,
+            range_y: 0,
+        };
+        let svc = LiveMapData {
+            location: "SVC".into(),
+            map_key: "SVC".into(),
+            player: (5, 4),
+            width: grid[0].len() as i32,
+            height: grid.len() as i32,
+            grid,
+            warps: vec![
+                WarpInfo { x: 5, y: 6, dest_map: "CITY".into() },
+                WarpInfo { x: 5, y: 0, dest_map: "HALL".into() },
+            ],
+            objects: vec![nurse],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        let mut g = DynamicWorldGraph::new();
+        g.observe_map(&svc, 5);
+        g.entry_tile.insert("SVC".into(), (5, 5));
+        let mut sds = SdsNavState::new();
+        let mut c = ctx();
+        c.macro_target = Some("HALL");
+        c.row_boost[5] = 0.25;
+        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &svc, &c).expect("goal");
+        match goal {
+            ExploreGoal::TraverseEdge { dest_key, .. } => {
+                assert_eq!(dest_key, "HALL", "must pick HALL rather than LAPJV-displaced CITY");
+            }
+            other => panic!("expected HALL, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn sds_service_facility_prefers_visited_north_door_when_forward_goal_exists() {
+        let rows = [
+            "#####D###", "#.......#", "####.....", "#.......#", "#.......#", "#.......#", "#####D###",
+        ];
+        let grid: Vec<Vec<char>> = rows.iter().map(|r| r.chars().collect()).collect();
+        let nurse = ObjInfo {
+            x: 2,
+            y: 1,
+            graphics_id: "OBJ_EVENT_GFX_WOMAN_1".into(),
+            movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(),
+            trainer_type: "TRAINER_TYPE_NONE".into(),
+            range_x: 0,
+            range_y: 0,
+        };
+        let svc = LiveMapData {
+            location: "SVC".into(),
+            map_key: "SVC".into(),
+            player: (5, 5),
+            width: grid[0].len() as i32,
+            height: grid.len() as i32,
+            grid,
+            warps: vec![
+                WarpInfo { x: 5, y: 6, dest_map: "CITY".into() },
+                WarpInfo { x: 5, y: 0, dest_map: "HALL".into() },
+            ],
+            objects: vec![nurse],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        let mut g = DynamicWorldGraph::new();
+        g.observe_map(&svc, 5);
+        g.entry_tile.insert("SVC".into(), (5, 5));
+        g.visit_counts.insert("HALL".into(), 1);
+        g.visit_counts.insert("CITY".into(), 1);
+        g.epoch_visited.insert("HALL".into());
+        g.epoch_visited.insert("CITY".into());
+
+        // Forward macro target must override south exit even when HALL already visited
+        let mut sds = SdsNavState::new();
+        let mut c = ctx();
+        c.macro_target = Some("HALL");
+        c.row_boost[5] = 0.25;
+        match select_goal_sds(&g, &mut sds, &svc, &c).expect("goal with macro").0 {
+            ExploreGoal::TraverseEdge { dest_key, .. } => {
+                assert_eq!(dest_key, "HALL", "visited north progression door toward macro_target must beat bottom exit");
+            }
+            other => panic!("expected HALL, got {other:?}"),
+        }
+
+        // Normal Pokecenter with NO forward goal exits south cleanly
+        let mut sds2 = SdsNavState::new();
+        match select_goal_sds(&g, &mut sds2, &svc, &ctx()).expect("goal without macro").0 {
+            ExploreGoal::TraverseEdge { dest_key, .. } => {
+                assert_eq!(dest_key, "CITY", "normal healthy center with no forward goal must still exit south");
+            }
+            other => panic!("expected CITY exit, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn menu_arbiter_rejects_same_map_walk_false_positive() {
+        let mut arb = SdsMenuArbiter::new();
+        let fp_scope = "RUSTBOROCITY@23,12#bag_menu#bag_use_ball#l3#w1";
+        arb.on_overworld_frame("RUSTBOROCITY", Some((23, 12)), false);
+        assert_eq!(arb.select_action(fp_scope, 4), Some(MenuAction::CancelB));
+        // CancelB -> Slot(0) -> ConfirmBurst -> Slot(1)
+        assert_eq!(arb.select_action(fp_scope, 4), Some(MenuAction::Slot(0)));
+        assert_eq!(arb.select_action(fp_scope, 4), Some(MenuAction::ConfirmBurst));
+        assert_eq!(arb.select_action(fp_scope, 4), Some(MenuAction::Slot(1)));
+        // Player moves on same map after Down+A -> must quarantine fp_scope immediately
+        arb.on_overworld_frame("RUSTBOROCITY", Some((23, 13)), false);
+        assert_eq!(arb.select_action(fp_scope, 4), None);
+        // Transitioning to a new map clears false_positive_scopes
+        arb.on_overworld_frame("ROUTE116", Some((0, 11)), true);
+        assert!(arb.select_action(fp_scope, 4).is_some());
+    }
+
+    #[test]
+    fn menu_arbiter_breaks_nested_menu_cycle_and_resets_after_dialog() {
+        let mut arb = SdsMenuArbiter::new();
+        let start_sc = "RUSTBOROCITY@12,17#start_menu#modal_cancel_no#l3#w1";
+        let nav_sc = "RUSTBOROCITY@12,17#start_menu#modal_cancel_no#l3#w2";
+        // Open PokéNav via Slot(3) from forced start menu (after CancelB, Slot(0..2) tried)
+        arb.pending = Some((start_sc.to_string(), "slot_3".to_string()));
+        arb.visited_scopes_this_trap.insert(start_sc.to_string());
+        // Entering nav_sc picks CancelB first, which returns to visited start_sc -> menu_cycle rejects CancelB on nav_sc
+        assert_eq!(arb.select_action(nav_sc, 4), Some(MenuAction::CancelB));
+        let back = arb.select_action(start_sc, 4);
+        assert!(back.is_some());
+        // Re-entering nav_sc must explore a slot instead of looping CancelB forever
+        let act2 = arb.select_action(nav_sc, 4);
+        assert_ne!(act2, Some(MenuAction::CancelB), "must explore submenu slots after CancelB cycled back to visited start_sc");
+        // After a new script dialog triggers inside nested submenu, arbiter resets so CancelB is freshly tried first
+        arb.on_dialog_event("MR. STONE: Glad you got POKéNAV!");
+        assert_eq!(arb.select_action(nav_sc, 4), Some(MenuAction::CancelB));
+    }
+
+    #[test]
+    fn menu_sds_on_dialog_completed_re_enables_cancel_b() {
+        let mut arb = SdsMenuArbiter::new();
+        let start_sc = "RUSTBOROCITY@11,17#start_menu#l2#p00ff";
+        let nav_sc = "RUSTBOROCITY@11,17#start_menu#l3#p0f0f";
+        arb.pending = Some((start_sc.to_string(), "slot_3".to_string()));
+        arb.visited_scopes_this_trap.insert(start_sc.to_string());
+        assert_eq!(arb.select_action(nav_sc, 4), Some(MenuAction::CancelB));
+        assert!(arb.select_action(start_sc, 4).is_some());
+        assert_ne!(arb.select_action(nav_sc, 4), Some(MenuAction::CancelB));
+        // Even under --no-ocr (empty dialog_text), dialog completion resets cycle memory
+        arb.on_dialog_completed();
+        assert_eq!(arb.select_action(nav_sc, 4), Some(MenuAction::CancelB));
+    }
+
+    #[test]
+    fn sds_does_not_suppress_arena_when_no_grass_reachable() {
+        let rows = ["#########", "#.......#", "#.......#", "####D####"];
+        let mut island = super::tests::mk_basic_map("ISLANDTOWN", &rows, (4, 2), vec![]);
+        island.warps = vec![
+            WarpInfo { x: 4, y: 3, dest_map: "ISLANDGYM".into() },
+            WarpInfo { x: 2, y: 1, dest_map: "HOUSE".into() },
+        ];
+        let mut gym = super::tests::mk_basic_map("ISLANDGYM", &rows, (4, 2), vec![]);
+        gym.warps = vec![WarpInfo { x: 4, y: 3, dest_map: "ISLANDTOWN".into() }];
+        let mut g = DynamicWorldGraph::new();
+        g.observe_map(&island, 5);
+        g.observe_map(&gym, 5);
+        g.arena_maps.insert("ISLANDGYM".into());
+        g.arena_retreat_maps.insert("ISLANDGYM".into());
+        g.record_arena_whiteout("ISLANDGYM", 50);
+        g.record_arena_whiteout("ISLANDGYM", 50);
+        g.visit_counts.insert("HOUSE".into(), 1);
+        g.epoch_visited.insert("HOUSE".into());
+        g.cleared_minor_rooms.insert("HOUSE".into());
+        g.visit_counts.remove("ISLANDGYM");
+
+        let c = SdsDecisionCtx {
+            avoid_grass: true,
+            heal_urgency: 0.0,
+            shop_urgency: 0.0,
+            row_boost: [0.0; 6],
+            hp_ratio: 1.0,
+            recovery_target: None,
+            macro_target: Some("ISLANDGYM"),
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 50,
+            caps: None,
+        };
+        let mut sds = SdsNavState::new();
+        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &island, &c).expect("goal");
+        assert!(
+            matches!(goal, ExploreGoal::TraverseEdge { ref dest_key, .. } if dest_key == "ISLANDGYM"),
+            "with zero reachable grass or unvisited land borders, must still enter ISLANDGYM instead of wandering HOUSE: {goal:?}"
+        );
+    }
+
+    #[test]
+    fn row0_heal_discover_skips_retreated_arena_and_picks_unvisited_town_door() {
+        let mut g = DynamicWorldGraph::new();
+        g.heal_hubs.insert("MAINLANDCENTER".into());
+        g.arena_maps.insert("ISLANDGYM".into());
+        g.arena_retreat_maps.insert("ISLANDGYM".into());
+        g.visit_counts.insert("ISLANDHOUSE1".into(), 1);
+        g.visit_counts.insert("ISLANDHALL".into(), 1);
+
+        let rows = [
+            "###############",
+            "#..D....D....D#",
+            "#.............#",
+            "#..D..........#",
+            "#.............#",
+            "###############",
+        ];
+        let mut town = super::tests::mk_basic_map("ISLANDTOWN", &rows, (3, 4), vec![]);
+        town.warps = vec![
+            WarpInfo { x: 3, y: 3, dest_map: "ISLANDGYM".into() },
+            WarpInfo { x: 3, y: 1, dest_map: "ISLANDHOUSE1".into() },
+            WarpInfo { x: 8, y: 1, dest_map: "ISLANDHALL".into() },
+            WarpInfo { x: 13, y: 1, dest_map: "ISLANDCENTER".into() },
+        ];
+        g.observe_map(&town, 5);
+        g.visit_counts.insert("ISLANDTOWN".into(), 2);
+
+        let mut c = SdsDecisionCtx {
+            avoid_grass: true,
+            heal_urgency: 0.9,
+            shop_urgency: 0.0,
+            row_boost: [0.0; 6],
+            hp_ratio: 0.3,
+            recovery_target: None,
+            macro_target: None,
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 22,
+            caps: None,
+        };
+        c.row_boost[0] = 0.25;
+        let mut sds = SdsNavState::new();
+        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &town, &c).expect("row0 discover");
+        assert!(
+            matches!(goal, ExploreGoal::TraverseEdge { ref dest_key, .. } if dest_key == "ISLANDCENTER"),
+            "Row 0 heal must skip retreated ISLANDGYM and pick unvisited ISLANDCENTER: {goal:?}"
+        );
+    }
+
+    #[test]
+    fn non_puzzle_floor_trigger_capped_after_first_use() {
+        let rows = ["#######", "#.....#", "#.....#", "###D###"];
+        let mut cave = super::tests::mk_basic_map("CAVE", &rows, (2, 1), vec![]);
+        cave.warps = vec![WarpInfo { x: 3, y: 3, dest_map: "OUTSIDE".into() }];
+        let mut g = DynamicWorldGraph::new();
+        g.coord_triggers.insert("CAVE".into(), vec![(5, 1)]);
+        g.observe_map(&cave, 5);
+        let comp = compute_component_id(&cave);
+        g.trigger_comp_uses.insert(("CAVE".into(), comp, 5, 1), 1);
+
+        let c = SdsDecisionCtx {
+            avoid_grass: true,
+            heal_urgency: 0.0,
+            shop_urgency: 0.0,
+            row_boost: [0.0; 6],
+            hp_ratio: 1.0,
+            recovery_target: None,
+            macro_target: None,
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 22,
+            caps: None,
+        };
+        let mut sds = SdsNavState::new();
+        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &cave, &c).expect("goal");
+        assert!(
+            matches!(goal, ExploreGoal::TraverseEdge { ref dest_key, .. } if dest_key == "OUTSIDE"),
+            "non-puzzle cave with warp must exit instead of repeating used FloorTrigger: {goal:?}"
+        );
+    }
+
+    #[test]
+    fn menu_sds_start_confirm_follows_cancel_b_when_allowed() {
+        let mut arb = SdsMenuArbiter::new();
+        let sc = "TESTROOM@8,4#modal_confirm#l3#p1234";
+        assert_eq!(arb.select_action_with_start(sc, 4, true), Some(MenuAction::CancelB));
+        assert_eq!(arb.select_action_with_start(sc, 4, true), Some(MenuAction::StartConfirm));
     }
 }

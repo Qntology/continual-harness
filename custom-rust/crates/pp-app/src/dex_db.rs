@@ -19,10 +19,20 @@ pub enum ItemKind {
     Other,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MoveTarget {
+    #[default]
+    Single,
+    BothFoes,
+    FoesAndAlly,
+    SelfOrOther,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Gen3DexDb {
     species: HashMap<String, (PType, Option<PType>)>,
     moves: HashMap<String, (PType, f32, bool)>,
+    move_targets: HashMap<String, MoveTarget>,
     items: HashMap<String, ItemKind>,
 }
 
@@ -104,6 +114,13 @@ impl Gen3DexDb {
                     key.as_str(),
                     "ABSORB" | "MEGA DRAIN" | "GIGA DRAIN" | "LEECH LIFE"
                 );
+                let target = match mv["target"].as_str().unwrap_or("") {
+                    "BOTH_FOES" => MoveTarget::BothFoes,
+                    "FOES_AND_ALLY" => MoveTarget::FoesAndAlly,
+                    "USER" | "OPPONENTS_FIELD" => MoveTarget::SelfOrOther,
+                    _ => MoveTarget::Single,
+                };
+                db.move_targets.insert(key.clone(), target);
                 db.moves.insert(key, (t, pw, is_drain));
             }
         }
@@ -166,6 +183,11 @@ impl Gen3DexDb {
         self.moves.get(&k).copied().unwrap_or((PType::Normal, 30.0, false))
     }
 
+    pub fn move_target(&self, name: &str) -> MoveTarget {
+        let k = norm_key(name);
+        self.move_targets.get(&k).copied().unwrap_or(MoveTarget::Single)
+    }
+
     pub fn item_kind(&self, name: &str) -> ItemKind {
         let k = norm_key(name);
         self.items.get(&k).copied().unwrap_or(ItemKind::Other)
@@ -185,5 +207,7 @@ mod tests {
         assert_eq!(db.item_kind("MACH BIKE"), ItemKind::KeyItem);
         assert_eq!(db.item_kind("POTION"), ItemKind::HealHp);
         assert_eq!(db.item_kind("POKE BALL"), ItemKind::PokeBall);
+        assert_eq!(db.move_target("EARTHQUAKE"), MoveTarget::FoesAndAlly);
+        assert_eq!(db.move_target("SURF"), MoveTarget::BothFoes);
     }
 }

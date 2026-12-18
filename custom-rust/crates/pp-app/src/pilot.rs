@@ -15,6 +15,7 @@ use crate::world_nav::{astar_path_field, DynamicWorldGraph, ExploreGoal, LiveMap
 use anyhow::{Context, Result};
 use pp_bridge::ContinualHarnessClient;
 use pp_model::{
+    GpuIndoorPolicy,
     hash_obs_prompt_2048, select_best_device, GpuDensePatchHead, GpuJevStudent, GpuMetricHead,
     GpuPokeVisionStudent, GpuRaonVisionBridge, GpuTextTapStudent, DIM,
 };
@@ -28,7 +29,7 @@ use pp_shard::{gdt1_from_bytes, Gdt1Bank};
 use pp_types::{ActionSlotPlan, Button, GameTitle, Polarity, Rect, ResolvedPlane, Ruleset, ScreenKind};
 use pp_vision::{luma_from_rgb, surface_signature};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::time::Instant;
 
@@ -81,6 +82,8 @@ pub struct PilotModels {
     pub dex: Gen3DexDb,
     pub jev_student: Option<GpuJevStudent>,
     pub native_jev: Option<RaonVulkanJevEngine>,
+    pub indoor_policy: Option<GpuIndoorPolicy>,
+    pub coord_triggers: HashMap<String, Vec<(i32, i32)>>,
 }
 
 #[allow(dead_code)]
@@ -156,6 +159,8 @@ impl PilotModels {
 
         let (gpu_dev, gpu_label) = if let Some(ref nj) = native_jev {
             (nj.device().clone(), nj.device_desc.clone())
+        } else if vram_mode == VramMode::JevOnly {
+            (candle_core::Device::Cpu, "Cpu(SharedJevClient)".to_string())
         } else {
             select_best_device()
         };
@@ -205,8 +210,23 @@ impl PilotModels {
         } else {
             None
         };
-        let jev_mb = native_jev.as_ref().map(|n| n.weights_vram_mb).unwrap_or(4.5);
+        let jev_mb = native_jev.as_ref().map(|n| n.weights_vram_mb).unwrap_or(
+            if matches!(gpu_dev, candle_core::Device::Cpu) { 0.0 } else { 4.5 },
+        );
         let aux_vram_mb = if vram_mode == VramMode::JevOnly { 0.0 } else { 70.0 };
+        let indoor_path = custom.join("models").join("raon_indoor_policy.safetensors");
+        let indoor_policy = if indoor_path.exists() {
+            match GpuIndoorPolicy::load(&indoor_path) {
+                Ok(p) => Some(p),
+                Err(e) => {
+                    eprintln!("[INDOOR_POLICY] load failed: {e:#}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let coord_triggers = LiveMapData::load_all_coord_events(repo);
         let free_mb = pp_model::gpu_mem_info_mb(&gpu_dev).map(|(f, _)| f).unwrap_or(0.0);
         eprintln!(
             "[VRAM_OPT mode={:?} jev_dev={} jev_weights_mb={:.1} aux_dev={} aux_vram_mb={:.1} vram_free_mb={:.1}]",
@@ -225,6 +245,8 @@ impl PilotModels {
             dex,
             jev_student,
             native_jev,
+            indoor_policy,
+            coord_triggers,
         })
     }
 
@@ -233,10 +255,10 @@ impl PilotModels {
             "battle_moves"
         } else if proto.starts_with("battle_party") {
             "party_menu"
+        } else if proto == "battle_bag_heal" || proto.starts_with("bag_") {
+            "bag_menu"
         } else if proto.starts_with("battle_") {
             "battle_root"
-        } else if proto.starts_with("bag_") {
-            "bag_menu"
         } else if proto.starts_with("pc_") {
             "pc_menu"
         } else if proto == "modal_cancel_no" {
@@ -384,12 +406,7 @@ impl PilotModels {
         let z_surprisal = (best_score - mean_f) / var_f.sqrt().max(1e-4);
         let max_trap = scores.iter().skip(28).copied().fold(f32::NEG_INFINITY, f32::max);
         let is_trap = max_trap >= 0.65 && max_trap > best_score + 0.12 && z_surprisal < 1.8;
-        let luma = luma_from_rgb(rgb);
-        let mean_luma = if luma.is_empty() {
-            1.0
-        } else {
-            luma.iter().map(|&v| v as f32 / 255.0).sum::<f32>() / luma.len() as f32
-        };
+        let (luma, mean_luma, center_luma) = frame_luma_stats(rgb, w, h);
         let top_luma = if luma.is_empty() {
             1.0
         } else {
@@ -397,22 +414,6 @@ impl PilotModels {
             luma[..half.max(1)].iter().map(|&v| v as f32 / 255.0).sum::<f32>() / half.max(1) as f32
         };
         let (wu, hu) = (w as usize, h as usize);
-        let center_luma = if luma.len() == wu * hu && wu >= 8 && hu >= 8 {
-            let (cy0, cy1) = ((3 * hu) / 8, (5 * hu) / 8);
-            let (cx0, cx1) = ((3 * wu) / 8, (5 * wu) / 8);
-            let mut c_sum = 0.0f32;
-            let mut c_cnt = 0usize;
-            for y in cy0..cy1 {
-                let row = &luma[y * wu..(y + 1) * wu];
-                for x in cx0..cx1 {
-                    c_sum += row[x] as f32 / 255.0;
-                    c_cnt += 1;
-                }
-            }
-            if c_cnt > 0 { c_sum / c_cnt as f32 } else { mean_luma }
-        } else {
-            mean_luma
-        };
         let sig = surface_signature(&luma, w, h, ScreenKind::FieldOverworld);
         let (mut bl_sum, mut bl_cnt, mut br_sum, mut br_cnt) = (0.0f32, 0usize, 0.0f32, 0usize);
         if luma.len() == wu * hu && wu >= 20 && hu >= 20 {
@@ -751,12 +752,129 @@ impl PilotModels {
 }
 
 // ------------------------------------------------------------------ CaptureGuard Helper
+fn frame_luma_stats(rgb: &[u8], w: u32, h: u32) -> (Vec<u8>, f32, f32) {
+    let luma = luma_from_rgb(rgb);
+    let mean_luma = if luma.is_empty() {
+        1.0
+    } else {
+        luma.iter().map(|&v| v as f32 / 255.0).sum::<f32>() / luma.len() as f32
+    };
+    let (wu, hu) = (w as usize, h as usize);
+    let center_luma = if luma.len() == wu * hu && wu >= 8 && hu >= 8 {
+        let (cy0, cy1) = ((3 * hu) / 8, (5 * hu) / 8);
+        let (cx0, cx1) = ((3 * wu) / 8, (5 * wu) / 8);
+        let mut c_sum = 0.0f32;
+        let mut c_cnt = 0usize;
+        for y in cy0..cy1 {
+            let row = &luma[y * wu..(y + 1) * wu];
+            for x in cx0..cx1 {
+                c_sum += row[x] as f32 / 255.0;
+                c_cnt += 1;
+            }
+        }
+        if c_cnt > 0 { c_sum / c_cnt as f32 } else { mean_luma }
+    } else {
+        mean_luma
+    };
+    (luma, mean_luma, center_luma)
+}
+
 pub fn capture_guard_blocks(mean_luma: f32, center_luma: f32) -> bool {
     mean_luma < 0.03 && center_luma < 0.03
 }
 
-// ------------------------------------------------------------------ Gen3 Tactical Battle Engine (via pp-nms + Gen3DexDb)
-fn best_move_slot(state: &Value, dex: &Gen3DexDb, battle_turn: u32, is_arena_or_must_fight: bool) -> usize {
+pub fn frame_phash16(rgb: &[u8], w: u32, h: u32) -> u16 {
+    let (wu, hu) = (w as usize, h as usize);
+    if wu < 4 || hu < 4 || rgb.len() < wu * hu * 3 {
+        return 0;
+    }
+    let mut cells = [0.0f32; 16];
+    let mut total = 0.0f32;
+    for cy in 0..4usize {
+        let y0 = (cy * hu) / 4;
+        let y1 = ((cy + 1) * hu) / 4;
+        for cx in 0..4usize {
+            let x0 = (cx * wu) / 4;
+            let x1 = ((cx + 1) * wu) / 4;
+            let mut sum = 0.0f32;
+            let mut cnt = 0u32;
+            let sy_step = ((y1 - y0) / 8).max(1);
+            let sx_step = ((x1 - x0) / 8).max(1);
+            let mut y = y0;
+            while y < y1 {
+                let mut x = x0;
+                while x < x1 {
+                    let i = (y * wu + x) * 3;
+                    let l = 0.299 * rgb[i] as f32 + 0.587 * rgb[i + 1] as f32 + 0.114 * rgb[i + 2] as f32;
+                    sum += l;
+                    cnt += 1;
+                    x += sx_step;
+                }
+                y += sy_step;
+            }
+            let mean = if cnt > 0 { sum / cnt as f32 } else { 0.0 };
+            cells[cy * 4 + cx] = mean;
+            total += mean;
+        }
+    }
+    let avg = total / 16.0;
+    let mut bits = 0u16;
+    for (i, &v) in cells.iter().enumerate() {
+        if v >= avg {
+            bits |= 1u16 << i;
+        }
+    }
+    bits
+}
+
+/// Visual HUD detector for Gen 3 2v2 double battles (samples the 2 player & 2 foe HUD regions
+/// when RAM `is_double_battle`/`battle_type_flags` omits the flag).
+fn detect_visual_double_battle(rgb: &[u8], w: usize, h: usize) -> (bool, bool) {
+    if w < 120 || h < 80 || rgb.len() < w * h * 3 {
+        return (false, false);
+    }
+    let count_hp_badge = |x0: usize, x1: usize, y0: usize, y1: usize| -> usize {
+        let sx0 = (x0 * w) / 240;
+        let sx1 = ((x1 * w) / 240).min(w);
+        let sy0 = (y0 * h) / 160;
+        let sy1 = ((y1 * h) / 160).min(h);
+        let mut c = 0usize;
+        for y in sy0..sy1 {
+            for x in sx0..sx1 {
+                let i = (y * w + x) * 3;
+                let (r, b) = (rgb[i], rgb[i + 2]);
+                if r >= 180 && b <= 110 && r.saturating_sub(b) >= 80 {
+                    c += 1;
+                }
+            }
+        }
+        c
+    };
+    let count_cream = |x0: usize, x1: usize, y0: usize, y1: usize| -> usize {
+        let sx0 = (x0 * w) / 240;
+        let sx1 = ((x1 * w) / 240).min(w);
+        let sy0 = (y0 * h) / 160;
+        let sy1 = ((y1 * h) / 160).min(h);
+        let mut c = 0usize;
+        for y in sy0..sy1 {
+            for x in sx0..sx1 {
+                let i = (y * w + x) * 3;
+                let (r, g, b) = (rgb[i], rgb[i + 1], rgb[i + 2]);
+                if r >= 230 && g >= 230 && b >= 195 && r.saturating_sub(b) <= 45 {
+                    c += 1;
+                }
+            }
+        }
+        c
+    };
+    let e1_ok = count_hp_badge(28, 60, 18, 28) >= 4 && count_cream(16, 100, 8, 18) >= 180;
+    let e2_ok = count_hp_badge(16, 48, 43, 53) >= 4 && count_cream(4, 88, 33, 43) >= 180;
+    let p1_ok = count_hp_badge(152, 184, 76, 86) >= 4 && count_cream(140, 224, 66, 76) >= 180;
+    let p2_ok = count_hp_badge(164, 196, 101, 111) >= 4 && count_cream(152, 236, 91, 101) >= 180;
+    (p1_ok && p2_ok, e1_ok && e2_ok)
+}
+
+fn select_battler_mon<'a>(state: &'a Value, active_battler_slot: usize) -> Option<&'a Value> {
     let party = state["player"]["party"]
         .as_array()
         .or_else(|| state["game"]["party"].as_array());
@@ -768,14 +886,97 @@ fn best_move_slot(state: &Value, dex: &Gen3DexDb, battle_turn: u32, is_arena_or_
             m["current_hp"].as_u64().unwrap_or(0) > 0
                 && m["moves"].as_array().is_some_and(|a| !a.is_empty())
         });
-    let Some(lead) = active_mon
-        .or_else(|| party.and_then(|p| p.iter().find(|m| m["current_hp"].as_u64().unwrap_or(0) > 0)))
-        .or_else(|| party.and_then(|p| p.first()))
-    else {
-        return 0;
+    if active_battler_slot == 0 {
+        return active_mon
+            .or_else(|| party.and_then(|p| p.iter().find(|m| m["current_hp"].as_u64().unwrap_or(0) > 0)))
+            .or_else(|| party.and_then(|p| p.first()));
+    }
+    let alive: Vec<&Value> = party
+        .into_iter()
+        .flatten()
+        .filter(|m| m["current_hp"].as_u64().unwrap_or(0) > 0)
+        .collect();
+    if alive.is_empty() {
+        return active_mon.or_else(|| party.and_then(|p| p.first()));
+    }
+    let am_idx = active_mon.and_then(|am| {
+        let am_sp = am["species_name"]
+            .as_str()
+            .or_else(|| am["species"].as_str())
+            .unwrap_or("");
+        let am_hp = am["current_hp"].as_u64();
+        let am_max = am["max_hp"].as_u64();
+        alive.iter().position(|m| {
+            let sp = m["species_name"]
+                .as_str()
+                .or_else(|| m["species"].as_str())
+                .unwrap_or("");
+            sp.eq_ignore_ascii_case(am_sp) && m["current_hp"].as_u64() == am_hp && m["max_hp"].as_u64() == am_max
+        })
+    });
+    if let Some(skip_idx) = am_idx {
+        if let Some(&picked) = alive
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| i != skip_idx)
+            .map(|(_, m)| m)
+            .nth(active_battler_slot.saturating_sub(1))
+        {
+            return Some(picked);
+        }
+    }
+    alive
+        .get(active_battler_slot)
+        .copied()
+        .or(active_mon)
+        .or_else(|| alive.first().copied())
+}
+
+// ------------------------------------------------------------------ Gen3 Tactical Battle Engine (via pp-nms + Gen3DexDb)
+#[allow(dead_code)]
+fn best_move_slot(
+    state: &Value,
+    dex: &Gen3DexDb,
+    battle_turn: u32,
+    is_arena_or_must_fight: bool,
+    blocked_slot: Option<usize>,
+) -> usize {
+    best_move_slot_with_target(
+        state,
+        dex,
+        battle_turn,
+        is_arena_or_must_fight,
+        blocked_slot,
+        false,
+        0,
+    )
+    .0
+}
+
+fn best_move_slot_with_target(
+    state: &Value,
+    dex: &Gen3DexDb,
+    battle_turn: u32,
+    is_arena_or_must_fight: bool,
+    blocked_slot: Option<usize>,
+    is_double_battle_vis: bool,
+    active_battler_slot: usize,
+) -> (usize, crate::dex_db::MoveTarget) {
+    let party = state["player"]["party"]
+        .as_array()
+        .or_else(|| state["game"]["party"].as_array());
+    let Some(lead) = select_battler_mon(state, active_battler_slot) else {
+        return (0, crate::dex_db::MoveTarget::Single);
     };
     let moves = lead["moves"].as_array();
     let pps = lead["move_pp"].as_array();
+    let ret_target = |slot: usize| -> crate::dex_db::MoveTarget {
+        moves
+            .and_then(|a| a.get(slot))
+            .and_then(|v| v.as_str())
+            .map(|mv| dex.move_target(mv.trim()))
+            .unwrap_or(crate::dex_db::MoveTarget::Single)
+    };
     let sp = lead["species_name"]
         .as_str()
         .or_else(|| lead["species"].as_str())
@@ -811,6 +1012,15 @@ fn best_move_slot(state: &Value, dex: &Gen3DexDb, battle_turn: u32, is_arena_or_
         || !state["game"]["battle_info"]["can_escape"]
             .as_bool()
             .unwrap_or(true);
+    let ram_is_double = state["game"]["battle_info"]["is_double_battle"]
+        .as_bool()
+        .unwrap_or(false)
+        || (state["game"]["battle_info"]["battle_type_flags"].as_u64().unwrap_or(0) & 0x02) != 0;
+    let is_double_battle = is_double_battle_vis || ram_is_double;
+    let alive_party_count = party
+        .map(|p| p.iter().filter(|m| m["current_hp"].as_u64().unwrap_or(0) > 0).count())
+        .unwrap_or(1);
+    let has_ally_on_field = is_double_battle && alive_party_count >= 2;
     let mut raw_scores = vec![vec![-1.0f32; 4]; 2]; // Format Gate: PP=0 stays -1.0 (ABSENT)
     if let Some(mvs) = moves {
         for (i, mv_v) in mvs.iter().take(4).enumerate() {
@@ -838,6 +1048,20 @@ fn best_move_slot(state: &Value, dex: &Gen3DexDb, battle_turn: u32, is_arena_or_
                     sc *= 1.3;
                 }
             }
+            if is_double_battle {
+                match dex.move_target(mv) {
+                    crate::dex_db::MoveTarget::FoesAndAlly if has_ally_on_field => {
+                        sc *= 0.12;
+                    }
+                    crate::dex_db::MoveTarget::BothFoes if pw > 0.0 => {
+                        sc *= 1.35;
+                    }
+                    _ => {}
+                }
+            }
+            if blocked_slot == Some(i) {
+                sc *= 0.05;
+            }
             raw_scores[0][i] = sc.max(0.01);
             raw_scores[1][i] = if pw == 0.0 { 0.05 } else { 0.01 };
         }
@@ -845,9 +1069,23 @@ fn best_move_slot(state: &Value, dex: &Gen3DexDb, battle_turn: u32, is_arena_or_
     let centered = double_center(&raw_scores);
     let assign = exclusive_assign_by_score(&centered, -0.5);
     if let Some(Some((slot, _, _))) = assign.first() {
-        return *slot;
+        if raw_scores[0][*slot] > 0.0 {
+            return (*slot, ret_target(*slot));
+        }
     }
-    0
+    if let Some(Some((slot, _, _))) = assign.get(1) {
+        if raw_scores[0][*slot] > 0.0 {
+            return (*slot, ret_target(*slot));
+        }
+    }
+    if let Some((slot, _)) = (0..4)
+        .filter(|&i| raw_scores[0][i] > 0.0)
+        .map(|i| (i, raw_scores[0][i].max(raw_scores[1][i])))
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+    {
+        return (slot, ret_target(slot));
+    }
+    (0, ret_target(0))
 }
 
 fn move_dirs(idx: usize) -> (Button, Button) {
@@ -908,6 +1146,17 @@ pub struct RustPilot<'a> {
     heal_interact_tries: u32,
     last_dir: Button,
     last_action_was_move: bool,
+    indoor_policy_recent: Vec<(String, (i32, i32), Button)>,
+    indoor_mem_map: String,
+    indoor_mem_last_xy: Option<(i32, i32)>,
+    indoor_prev_act: char,
+    indoor_hist: VecDeque<char>,
+    indoor_tile_visits: HashMap<(i32, i32), u8>,
+    indoor_pending_turn: Option<(String, (i32, i32), char)>,
+    recent_trainer_drain_ema: f32,
+    recent_foe_lv: u32,
+    bag_cursor_remembered: bool,
+    bag_fail_streak: u8,
     interact_attempts: HashMap<String, u8>,
     last_edge_goal: Option<(String, String)>,
     edge_ui_interrupts: HashMap<String, u32>,
@@ -931,8 +1180,12 @@ pub struct RustPilot<'a> {
     switch_phase: u8,
     edge_moved_since_ui: bool,
     gym_badges_at_entry: u32,
+    arena_battles_at_entry: u64,
     last_battle_pp_sum: u32,
     stale_move_turns: u32,
+    last_move_slot: Option<usize>,
+    battle_is_double: bool,
+    battle_2v2_pick_slot: u8,
     fainted_streak: u32,
     whiteout_target_map: Option<String>,
     shop_cooldown_until: u64,
@@ -946,6 +1199,18 @@ pub struct RustPilot<'a> {
     last_party_lv: u32,
     evo_protect_until: u64,
     last_dlg_text: String,
+    progress_epoch_bonus: usize,
+    last_seen_badges: u32,
+    last_seen_hms: usize,
+    last_seen_key_items: Vec<String>,
+    seen_ever_key_items: HashSet<String>,
+    last_is_champion: bool,
+    progress_initialized: bool,
+    arena_entered_from_outside: bool,
+    steps_since_progress: u32,
+    last_unbox_reset: Option<(String, (i32, i32))>,
+    bump_interact_tried: HashSet<(String, i32, i32)>,
+    menu_sds: crate::sds_nav::SdsMenuArbiter,
     pub macro_planner: MacroPlanner,
     pub cognitive: CognitiveManager,
     pub journal: crate::cognitive::EpisodeJournal,
@@ -999,6 +1264,17 @@ impl<'a> RustPilot<'a> {
             heal_interact_tries: 0,
             last_dir: Button::Up,
             last_action_was_move: false,
+            indoor_policy_recent: Vec::new(),
+            indoor_mem_map: String::new(),
+            indoor_mem_last_xy: None,
+            indoor_prev_act: 'n',
+            indoor_hist: VecDeque::from(['n', 'n', 'n']),
+            indoor_tile_visits: HashMap::new(),
+            indoor_pending_turn: None,
+            recent_trainer_drain_ema: 0.0,
+            recent_foe_lv: 0,
+            bag_cursor_remembered: false,
+            bag_fail_streak: 0,
             interact_attempts: HashMap::new(),
             last_edge_goal: None,
             edge_ui_interrupts: HashMap::new(),
@@ -1022,8 +1298,12 @@ impl<'a> RustPilot<'a> {
             switch_phase: 0,
             edge_moved_since_ui: false,
             gym_badges_at_entry: 0,
+            arena_battles_at_entry: 0,
             last_battle_pp_sum: 0,
             stale_move_turns: 0,
+            last_move_slot: None,
+            battle_is_double: false,
+            battle_2v2_pick_slot: 0,
             fainted_streak: 0,
             whiteout_target_map: None,
             shop_cooldown_until: 0,
@@ -1037,6 +1317,18 @@ impl<'a> RustPilot<'a> {
             last_party_lv: 0,
             evo_protect_until: 0,
             last_dlg_text: String::new(),
+            progress_epoch_bonus: 0,
+            last_seen_badges: 0,
+            last_seen_hms: 0,
+            last_seen_key_items: Vec::new(),
+            seen_ever_key_items: HashSet::new(),
+            last_is_champion: false,
+            progress_initialized: false,
+            arena_entered_from_outside: false,
+            steps_since_progress: 0,
+            last_unbox_reset: None,
+            bump_interact_tried: HashSet::new(),
+            menu_sds: crate::sds_nav::SdsMenuArbiter::new(),
             macro_planner: MacroPlanner::new(),
             cognitive: CognitiveManager::new(cognitive_url),
             journal: crate::cognitive::EpisodeJournal::default(),
@@ -1063,6 +1355,82 @@ impl<'a> RustPilot<'a> {
         self.total_gba_frames += expected_frames;
         self.client.wait_queue_empty_hint(45_000, expected_frames)?;
         Ok(())
+    }
+
+    /// Coarse visual+location scope key for `SdsMenuArbiter`, separating Start/PokéNav/MatchCall/Bag/PC/Mart.
+    fn menu_scope_key(cur_loc_key: &str, rx: i32, ry: i32, vis: &VisionEval, phash: u16) -> String {
+        let luma_bin = (vis.mean_luma * 4.0).floor() as i32;
+        let wf_bin = (vis.bottom_white_frac * 4.0).floor() as i32;
+        let bl_bin = (vis.bottom_left_luma * 4.0).floor() as i32;
+        let br_bin = (vis.bottom_right_luma * 4.0).floor() as i32;
+        let cen_bin = (vis.center_luma * 4.0).floor() as i32;
+        format!(
+            "{cur_loc_key}@{rx},{ry}#{}#{}#{}#l{luma_bin}#w{wf_bin}#bl{bl_bin}#br{br_bin}#c{cen_bin}#p{phash:04x}",
+            vis.screen_family, vis.proto_name, vis.bottom_arena_family
+        )
+    }
+
+    fn exec_menu_action(&mut self, act: crate::sds_nav::MenuAction, tag_prefix: &str) -> Result<()> {
+        match act {
+            crate::sds_nav::MenuAction::CancelB => {
+                self.send_and_wait(&[Button::B; 3], Some(4), Some(20), &format!("{tag_prefix}_cancel_b"))
+            }
+            crate::sds_nav::MenuAction::StartConfirm => {
+                self.send_and_wait(
+                    &[Button::Start, Button::A, Button::A],
+                    Some(6),
+                    Some(20),
+                    &format!("{tag_prefix}_start_confirm"),
+                )
+            }
+            crate::sds_nav::MenuAction::ConfirmBurst => {
+                self.send_and_wait(&[Button::A; 4], Some(4), Some(16), &format!("{tag_prefix}_confirm_burst"))
+            }
+            crate::sds_nav::MenuAction::WrapUp => {
+                self.send_and_wait(&[Button::Up, Button::A], Some(4), Some(10), &format!("{tag_prefix}_wrap_up"))
+            }
+            crate::sds_nav::MenuAction::Slot(k) => {
+                if k > 0 {
+                    let moves = vec![Button::Down; k];
+                    self.send_and_wait(&moves, Some(4), Some(8), &format!("{tag_prefix}_slot_{k}_move"))?;
+                }
+                self.send_and_wait(&[Button::A], Some(5), Some(24), &format!("{tag_prefix}_slot_{k}_ok"))
+            }
+        }
+    }
+
+    fn advance_or_escape_dialog(
+        &mut self,
+        party_size: usize,
+        has_map: bool,
+        in_heal_center: bool,
+        need_heal_flag: bool,
+        lvup_active: bool,
+    ) -> Result<()> {
+        let esc_turns = if party_size == 0 {
+            25
+        } else if in_heal_center && need_heal_flag {
+            45
+        } else {
+            18
+        };
+        let stuck_in_ui = self.same_pos_dialog_turns >= esc_turns
+            || (party_size > 0 && !(in_heal_center && need_heal_flag) && self.ui_streak >= 55);
+        if !lvup_active
+            && party_size > 0
+            && self.same_pos_dialog_turns >= 24
+            && self.same_pos_dialog_turns % 6 == 0
+        {
+            self.send_and_wait(&[Button::Start, Button::A], Some(5), Some(10), "model_modal_start_escape")
+        } else if !lvup_active
+            && (party_size > 0 || has_map)
+            && stuck_in_ui
+            && (self.same_pos_dialog_turns % 2 == 0 || self.ui_streak % 2 == 0)
+        {
+            self.send_and_wait(&[Button::B; 4], Some(4), Some(4), "model_dialog_b_escape")
+        } else {
+            self.send_and_wait(&[Button::A], Some(4), Some(3), "model_dialog_a")
+        }
     }
 
     fn advance_battle_nonmenu(&mut self) -> Result<()> {
@@ -1160,16 +1528,18 @@ impl<'a> RustPilot<'a> {
             .unwrap_or(0) as u32
     }
 
-    /// Returns `(total_potions, first_potion_slot, bag_items_slots, has_sellable_loot)`.
-    fn inventory_summary(state: &Value, dex: &Gen3DexDb) -> (u32, Option<usize>, usize, bool) {
+    /// Returns `(total_potions, first_potion_slot, total_revives, first_revive_slot, bag_items_slots, has_sellable_loot)`.
+    fn inventory_summary(state: &Value, dex: &Gen3DexDb) -> (u32, Option<usize>, u32, Option<usize>, usize, bool) {
         let items = state["player"]["inventory"]["items"]
             .as_array()
             .or_else(|| state["game"]["items"].as_array());
         let Some(items) = items else {
-            return (0, None, 0, false);
+            return (0, None, 0, None, 0, false);
         };
         let mut total_potions = 0u32;
-        let mut first_slot = None;
+        let mut first_potion_slot = None;
+        let mut total_revives = 0u32;
+        let mut first_revive_slot = None;
         let mut has_loot = false;
         for (idx, it) in items.iter().enumerate() {
             let nm = it["name"].as_str().or_else(|| it["item"].as_str()).unwrap_or("");
@@ -1177,15 +1547,558 @@ impl<'a> RustPilot<'a> {
             match dex.item_kind(nm) {
                 ItemKind::HealHp => {
                     total_potions += qty;
-                    if first_slot.is_none() {
-                        first_slot = Some(idx);
+                    if first_potion_slot.is_none() {
+                        first_potion_slot = Some(idx);
+                    }
+                }
+                ItemKind::Revive => {
+                    total_revives += qty;
+                    if first_revive_slot.is_none() {
+                        first_revive_slot = Some(idx);
                     }
                 }
                 ItemKind::SellLoot => has_loot = true,
                 _ => {}
             }
         }
-        (total_potions, first_slot, items.len(), has_loot)
+        (total_potions, first_potion_slot, total_revives, first_revive_slot, items.len(), has_loot)
+    }
+
+    /// Returns `(active_hp_ratio, lowest_alive_ratio, first_fainted_idx, lowest_alive_idx)` across party slots.
+    fn party_heal_targets(state: &Value) -> (f32, f32, Option<usize>, Option<usize>) {
+        let party = state["player"]["party"]
+            .as_array()
+            .or_else(|| state["game"]["party"].as_array());
+        let mut lowest_alive_ratio = 1.0f32;
+        let mut first_alive_ratio: Option<f32> = None;
+        let mut first_fainted_idx = None;
+        let mut lowest_alive_idx = None;
+        if let Some(arr) = party {
+            for (idx, m) in arr.iter().enumerate() {
+                let hp = m["current_hp"].as_f64().unwrap_or(0.0).max(0.0) as f32;
+                let mx = (m["max_hp"].as_f64().unwrap_or(1.0) as f32).max(1.0);
+                if hp <= 0.0 {
+                    if first_fainted_idx.is_none() {
+                        first_fainted_idx = Some(idx);
+                    }
+                } else {
+                    let r = (hp / mx).clamp(0.0, 1.0);
+                    if first_alive_ratio.is_none() {
+                        first_alive_ratio = Some(r);
+                    }
+                    if hp < mx && (lowest_alive_idx.is_none() || r < lowest_alive_ratio) {
+                        lowest_alive_ratio = r;
+                        lowest_alive_idx = Some(idx);
+                    }
+                }
+            }
+        }
+        let active_hp_ratio = state
+            .get("game")
+            .and_then(|g| g.get("battle_info"))
+            .and_then(|b| b.get("player_pokemon"))
+            .and_then(|m| {
+                let mx = m["max_hp"].as_f64()?;
+                let hp = m["current_hp"].as_f64().unwrap_or(0.0);
+                if mx <= 0.0 || hp <= 0.0 {
+                    return None;
+                }
+                Some((hp / mx) as f32)
+            })
+            .unwrap_or_else(|| first_alive_ratio.unwrap_or(0.0))
+            .clamp(0.0, 1.0);
+        (active_hp_ratio, lowest_alive_ratio, first_fainted_idx, lowest_alive_idx)
+    }
+
+    fn advance_indoor_memory_state(
+        mem_map: &mut String,
+        last_xy: &mut Option<(i32, i32)>,
+        prev_act: &mut char,
+        hist: &mut VecDeque<char>,
+        tile_visits: &mut HashMap<(i32, i32), u8>,
+        recent: &mut Vec<(String, (i32, i32), Button)>,
+        map_key: &str,
+        pos: (i32, i32),
+        last_dir: Button,
+    ) -> (char, u8, String) {
+        let jumped = last_xy.is_some_and(|(lx, ly)| (lx - pos.0).abs() + (ly - pos.1).abs() >= 4);
+        if *mem_map != map_key || jumped {
+            *mem_map = map_key.to_string();
+            *prev_act = 'n';
+            *hist = VecDeque::from(['n', 'n', 'n']);
+            tile_visits.clear();
+            recent.clear();
+        } else if let Some((mut cx, mut cy)) = *last_xy {
+            // Step orthogonal components so the final step aligns with `last_dir` when both axes moved.
+            let axes: [(bool, i32); 2] = if matches!(last_dir, Button::Up | Button::Down) {
+                [(true, pos.0 - cx), (false, pos.1 - cy)]
+            } else {
+                [(false, pos.1 - cy), (true, pos.0 - cx)]
+            };
+            for (is_x, delta) in axes {
+                if delta == 0 {
+                    continue;
+                }
+                let (sdx, sdy, ch) = match (is_x, delta > 0) {
+                    (true, true) => (1, 0, 'r'),
+                    (true, false) => (-1, 0, 'l'),
+                    (false, true) => (0, 1, 'd'),
+                    (false, false) => (0, -1, 'u'),
+                };
+                for _ in 0..delta.abs() {
+                    let e = tile_visits.entry((cx, cy)).or_insert(0);
+                    *e = (*e).saturating_add(1).min(3);
+                    *prev_act = ch;
+                    if hist.len() >= 3 {
+                        hist.pop_front();
+                    }
+                    hist.push_back(ch);
+                    cx += sdx;
+                    cy += sdy;
+                }
+            }
+        }
+        *last_xy = Some(pos);
+        let vc = tile_visits.get(&pos).copied().unwrap_or(0).min(3);
+        let h3: String = hist.iter().collect();
+        (*prev_act, vc, h3)
+    }
+
+    fn consume_pending_indoor_turn(
+        mem_map: &str,
+        prev_act: &mut char,
+        hist: &mut VecDeque<char>,
+        tile_visits: &mut HashMap<(i32, i32), u8>,
+        pending_turn: &mut Option<(String, (i32, i32), char)>,
+        map_key: &str,
+        pos: (i32, i32),
+    ) -> Option<(char, u8, String)> {
+        let (pmap, ppos, pch) = pending_turn.take()?;
+        if pmap == map_key && ppos == pos && mem_map == map_key {
+            let entry = tile_visits.entry(pos).or_insert(0);
+            *entry = (*entry).saturating_add(1).min(3);
+            *prev_act = pch;
+            if hist.len() >= 3 {
+                hist.pop_front();
+            }
+            hist.push_back(pch);
+            let vc = *entry;
+            let h3: String = hist.iter().collect();
+            return Some((pch, vc, h3));
+        }
+        None
+    }
+
+    fn sync_indoor_memory(&mut self, map_key: &str, pos: (i32, i32)) -> (char, u8, String) {
+        let res = Self::advance_indoor_memory_state(
+            &mut self.indoor_mem_map,
+            &mut self.indoor_mem_last_xy,
+            &mut self.indoor_prev_act,
+            &mut self.indoor_hist,
+            &mut self.indoor_tile_visits,
+            &mut self.indoor_policy_recent,
+            map_key,
+            pos,
+            self.last_dir,
+        );
+        if let Some(updated) = Self::consume_pending_indoor_turn(
+            &self.indoor_mem_map,
+            &mut self.indoor_prev_act,
+            &mut self.indoor_hist,
+            &mut self.indoor_tile_visits,
+            &mut self.indoor_pending_turn,
+            map_key,
+            pos,
+        ) {
+            return updated;
+        }
+        res
+    }
+
+    fn record_indoor_action(&mut self, map_key: &str, pos: (i32, i32), ch: char) {
+        let _ = self.sync_indoor_memory(map_key, pos);
+        let entry = self.indoor_tile_visits.entry(pos).or_insert(0);
+        *entry = (*entry).saturating_add(1).min(3);
+        self.indoor_prev_act = ch;
+        if self.indoor_hist.len() >= 3 {
+            self.indoor_hist.pop_front();
+        }
+        self.indoor_hist.push_back(ch);
+    }
+
+    fn execute_battle_moves_turn(
+        &mut self,
+        st: &Value,
+        total_party_pp: u32,
+        in_arena_fight: bool,
+        reflex_label: Option<&str>,
+    ) -> Result<()> {
+        let alive_party_count = st["player"]["party"]
+            .as_array()
+            .or_else(|| st["game"]["party"].as_array())
+            .map(|p| p.iter().filter(|m| m["current_hp"].as_u64().unwrap_or(0) > 0).count())
+            .unwrap_or(1);
+        let in_2v2_pair = self.battle_is_double && alive_party_count >= 2;
+        if self.battle_move_turns > 0 && total_party_pp == self.last_battle_pp_sum {
+            self.stale_move_turns += 1;
+        } else {
+            self.stale_move_turns = 0;
+            self.last_move_slot = None;
+            self.battle_2v2_pick_slot = 0;
+        }
+        self.last_battle_pp_sum = total_party_pp;
+        let battler_slot = if in_2v2_pair && self.battle_2v2_pick_slot == 1 {
+            1
+        } else {
+            0
+        };
+        let battler_pp_sum: u32 = select_battler_mon(st, battler_slot)
+            .and_then(|m| m["move_pp"].as_array())
+            .map(|a| a.iter().filter_map(|v| v.as_u64()).map(|x| x as u32).sum())
+            .unwrap_or(total_party_pp);
+        if battler_pp_sum == 0 {
+            self.battle_move_turns += 1;
+            if in_2v2_pair {
+                self.battle_2v2_pick_slot = (self.battle_2v2_pick_slot + 1) % 2;
+            }
+            self.send_and_wait(&[Button::A, Button::A], Some(4), Some(8), "model_battle_struggle")?;
+            return Ok(());
+        }
+        let esc_lim = if in_2v2_pair { 4 } else { 3 };
+        if self.stale_move_turns >= esc_lim {
+            self.stale_move_turns = 0;
+            self.last_move_slot = None;
+            self.battle_2v2_pick_slot = 0;
+            self.send_and_wait(&[Button::B, Button::B, Button::B], Some(4), Some(6), "model_battle_submenu_escape")?;
+            return Ok(());
+        }
+        let blk_thresh = if in_2v2_pair { 2 } else { 1 };
+        let blocked_slot = (self.stale_move_turns >= blk_thresh)
+            .then_some(self.last_move_slot)
+            .flatten();
+        let (idx, mv_target) = best_move_slot_with_target(
+            st,
+            &self.models.dex,
+            self.battle_move_turns,
+            in_arena_fight,
+            blocked_slot,
+            self.battle_is_double,
+            battler_slot,
+        );
+        self.last_move_slot = Some(idx);
+        self.battle_move_turns += 1;
+        if in_2v2_pair {
+            self.battle_2v2_pick_slot = (self.battle_2v2_pick_slot + 1) % 2;
+        }
+        let (d1, d2) = move_dirs(idx);
+        if let Some(lbl) = reflex_label {
+            let rk = ReflexKey {
+                screen: ScreenKind::BattleMoves,
+                prototype_key_hash: idx as u64,
+                layout_variant: 0,
+                polarity: Polarity::Battle,
+                semantic_target: lbl.to_string(),
+            };
+            self.reflex.observe(&rk, &[d1, d2, Button::A], true, true);
+        }
+        if self.battle_is_double
+            && matches!(
+                mv_target,
+                crate::dex_db::MoveTarget::BothFoes
+                    | crate::dex_db::MoveTarget::FoesAndAlly
+                    | crate::dex_db::MoveTarget::SelfOrOther
+            )
+        {
+            self.send_and_wait(&[d1, d2, Button::A], Some(4), Some(14), "model_battle_move")
+        } else {
+            self.send_and_wait(&[d1, d2, Button::A, Button::A], Some(4), Some(8), "model_battle_move")
+        }
+    }
+
+    fn is_indoor_policy_room(m: &LiveMapData) -> bool {
+        m.connections.is_empty() && !m.has_service_counter() && (m.width * m.height) <= 1800
+    }
+
+    /// Normalizes the vision classifier's screen family against RAM battle/dialog ground truth.
+    fn effective_screen_family(
+        in_battle: bool,
+        is_battle_moves_menu: bool,
+        vis_family: &str,
+        has_dl: bool,
+        is_white_dialog_box: bool,
+    ) -> &str {
+        if in_battle {
+            if is_battle_moves_menu { "battle_moves" } else { "battle_root" }
+        } else if matches!(vis_family, "battle_root" | "battle_moves") {
+            if has_dl || is_white_dialog_box { "dialog" } else { "field_overworld" }
+        } else if vis_family == "field_overworld" && (has_dl || is_white_dialog_box) {
+            "dialog"
+        } else if vis_family == "shop_modal" {
+            "shop_modal_4depth"
+        } else {
+            vis_family
+        }
+    }
+
+    fn warp_settle_done(saw_dark: bool, stable_bright: u8) -> bool {
+        (saw_dark && stable_bright >= 2) || (!saw_dark && stable_bright >= 18)
+    }
+
+    fn pick_sidestep_button(&self, map: &LiveMapData, avoid_last_dir: bool) -> Option<Button> {
+        let cands = [
+            (0, -1, Button::Up),
+            (0, 1, Button::Down),
+            (-1, 0, Button::Left),
+            (1, 0, Button::Right),
+        ];
+        if avoid_last_dir {
+            if let Some((_, _, b)) = cands.iter().copied().find(|&(dx, dy, b)| {
+                b != self.last_dir
+                    && map
+                        .cell(map.player.0 + dx, map.player.1 + dy)
+                        .is_some_and(|c| LiveMapData::is_walkable_tile(c) && !matches!(c, 'D' | 'S'))
+            }) {
+                return Some(b);
+            }
+        }
+        cands
+            .iter()
+            .copied()
+            .find(|&(dx, dy, _)| {
+                map.cell(map.player.0 + dx, map.player.1 + dy)
+                    .is_some_and(|c| LiveMapData::is_walkable_tile(c) && !matches!(c, 'D' | 'S'))
+            })
+            .or_else(|| {
+                cands.iter().copied().find(|&(dx, dy, _)| {
+                    map.cell(map.player.0 + dx, map.player.1 + dy)
+                        .is_some_and(LiveMapData::is_walkable_tile)
+                })
+            })
+            .map(|(_, _, b)| b)
+    }
+
+    fn start_menu_bag_downs(bag_cursor_remembered: bool, has_pokedex: bool, bag_fail_streak: u8) -> usize {
+        if bag_cursor_remembered && bag_fail_streak == 0 {
+            0
+        } else if has_pokedex {
+            2
+        } else {
+            1
+        }
+    }
+
+    fn bag_heal_retry_cooldown(bag_fail_streak: u8) -> u64 {
+        if bag_fail_streak <= 6 { 2 } else { 120 }
+    }
+
+    fn is_map_pos_out_of_bounds(m: &LiveMapData) -> bool {
+        m.player.0 < 0 || m.player.0 >= m.width || m.player.1 < 0 || m.player.1 >= m.height
+    }
+
+    fn execute_battle_bag_heal(&mut self, potion_slot: usize) -> Result<bool> {
+        let (pre_pot, _, _, _, _, _) = self
+            .client
+            .get_state()
+            .map(|s| Self::inventory_summary(&s, &self.models.dex))
+            .unwrap_or((1, None, 0, None, 0, false));
+        self.send_and_wait(&[Button::Up, Button::Right], Some(4), Some(6), "model_battle_bag_nav")?;
+        self.send_and_wait(&[Button::A], Some(6), Some(75), "model_battle_bag")?;
+        for _ in 0..12 {
+            self.send_and_wait(&[Button::Up], Some(4), Some(6), "model_battle_bag_top")?;
+        }
+        for _ in 0..potion_slot.min(12) {
+            self.send_and_wait(&[Button::Down], Some(4), Some(10), "model_battle_bag_scroll")?;
+        }
+        self.send_and_wait(&[Button::A], Some(6), Some(22), "model_battle_bag_item")?;
+        self.send_and_wait(&[Button::A], Some(6), Some(75), "model_battle_bag_use")?;
+        self.send_and_wait(&[Button::Left], Some(4), Some(10), "model_battle_bag_party_reset")?;
+        self.send_and_wait(&[Button::A], Some(6), Some(55), "model_battle_bag_party")?;
+        let post_pot = self
+            .client
+            .get_state()
+            .map(|s| Self::inventory_summary(&s, &self.models.dex).0)
+            .unwrap_or(pre_pot);
+        if post_pot < pre_pot {
+            return Ok(true);
+        }
+        self.send_and_wait(&[Button::B; 6], Some(5), Some(16), "model_battle_bag_cleanup")?;
+        Ok(false)
+    }
+
+    fn execute_overworld_bag_heal(
+        &mut self,
+        item_slot: usize,
+        target_idx: usize,
+        has_pokedex: bool,
+    ) -> Result<bool> {
+        let (pre_pot, _, pre_rev, _, _, _) = self
+            .client
+            .get_state()
+            .map(|s| Self::inventory_summary(&s, &self.models.dex))
+            .unwrap_or((1, None, 0, None, 0, false));
+        let pre_total = pre_pot + pre_rev;
+        let downs = Self::start_menu_bag_downs(self.bag_cursor_remembered, has_pokedex, self.bag_fail_streak);
+        self.send_and_wait(&[Button::Start], Some(6), Some(25), "model_ow_start")?;
+        for _ in 0..downs {
+            self.send_and_wait(&[Button::Down], Some(4), Some(12), "model_ow_start_scroll")?;
+        }
+        self.send_and_wait(&[Button::A], Some(6), Some(90), "model_ow_bag")?;
+        let mut last_vis = self
+            .client
+            .frame_once()
+            .ok()
+            .and_then(|fr| self.models.eval_frame(&fr.rgb, fr.w, fr.h).ok());
+        let mut found_bag = false;
+        for attempt in 0..9 {
+            if last_vis.as_ref().is_some_and(|v| v.screen_family == "bag_menu") {
+                found_bag = true;
+                break;
+            }
+            if attempt == 8 {
+                break;
+            }
+            let mid_has_dlg = self
+                .client
+                .get_state()
+                .ok()
+                .is_some_and(|s| !s["game"]["dialog_text"].as_str().unwrap_or("").trim().is_empty());
+            if last_vis.as_ref().is_some_and(|v| v.screen_family == "field_overworld") && !mid_has_dlg {
+                self.send_and_wait(&[Button::Start], Some(6), Some(25), "model_ow_start_resync")?;
+                self.send_and_wait(&[Button::Down], Some(4), Some(12), "model_ow_bag_resync_down")?;
+                self.send_and_wait(&[Button::A], Some(6), Some(90), "model_ow_bag_resync_open")?;
+            } else {
+                self.send_and_wait(&[Button::B], Some(6), Some(95), "model_ow_bag_resync_back")?;
+                if mid_has_dlg {
+                    let still_dlg = self
+                        .client
+                        .get_state()
+                        .ok()
+                        .is_some_and(|s| !s["game"]["dialog_text"].as_str().unwrap_or("").trim().is_empty());
+                    if still_dlg {
+                        self.send_and_wait(&[Button::B], Some(6), Some(50), "model_ow_bag_resync_dlg_b")?;
+                    }
+                }
+                let after_back = self
+                    .client
+                    .frame_once()
+                    .ok()
+                    .and_then(|fr| self.models.eval_frame(&fr.rgb, fr.w, fr.h).ok());
+                if after_back.as_ref().is_some_and(|v| v.screen_family == "field_overworld") {
+                    self.send_and_wait(&[Button::Start], Some(6), Some(25), "model_ow_start_reopen")?;
+                }
+                self.send_and_wait(&[Button::Down], Some(4), Some(12), "model_ow_bag_resync_down")?;
+                self.send_and_wait(&[Button::A], Some(6), Some(90), "model_ow_bag_resync_open")?;
+            }
+            last_vis = self
+                .client
+                .frame_once()
+                .ok()
+                .and_then(|fr| self.models.eval_frame(&fr.rgb, fr.w, fr.h).ok());
+        }
+        if !found_bag {
+            self.bag_cursor_remembered = false;
+            self.bag_fail_streak = self.bag_fail_streak.saturating_add(1);
+            self.overworld_potion_cooldown_until =
+                self.steps + Self::bag_heal_retry_cooldown(self.bag_fail_streak);
+            eprintln!(
+                "[OW_BAG step={} slot={item_slot} tgt={target_idx} found=false vis={:?} fail_streak={}]",
+                self.steps,
+                last_vis.as_ref().map(|v| (v.screen_family, v.proto_name.as_str())),
+                self.bag_fail_streak,
+            );
+            let now_ow = self
+                .client
+                .frame_once()
+                .ok()
+                .and_then(|fr| self.models.eval_frame(&fr.rgb, fr.w, fr.h).ok())
+                .is_some_and(|v| v.screen_family == "field_overworld");
+            if !now_ow {
+                self.send_and_wait(&[Button::B], Some(6), Some(95), "model_ow_bag_recover_1")?;
+                self.send_and_wait(&[Button::B], Some(6), Some(60), "model_ow_bag_recover_2")?;
+                self.send_and_wait(&[Button::B], Some(4), Some(25), "model_ow_bag_recover_3")?;
+            }
+            return Ok(false);
+        }
+        let mut pocket_vis = last_vis;
+        let mut aligned_items = false;
+        for step in 0..5 {
+            if step > 0 {
+                pocket_vis = self
+                    .client
+                    .frame_once()
+                    .ok()
+                    .and_then(|fr| self.models.eval_frame(&fr.rgb, fr.w, fr.h).ok());
+            }
+            if pocket_vis.as_ref().is_some_and(|v| {
+                v.screen_family == "bag_menu"
+                    && matches!(v.proto_name.as_str(), "bag_use_potion" | "battle_bag_heal")
+            }) {
+                aligned_items = true;
+                break;
+            }
+            self.send_and_wait(&[Button::Right], Some(4), Some(25), "model_ow_bag_pocket_right")?;
+        }
+        if !aligned_items {
+            self.bag_fail_streak = self.bag_fail_streak.saturating_add(1);
+            self.overworld_potion_cooldown_until =
+                self.steps + Self::bag_heal_retry_cooldown(self.bag_fail_streak);
+            eprintln!(
+                "[OW_BAG step={} slot={item_slot} tgt={target_idx} found=true aligned=false vis={:?} fail_streak={}]",
+                self.steps,
+                pocket_vis.as_ref().map(|v| (v.screen_family, v.proto_name.as_str())),
+                self.bag_fail_streak,
+            );
+            self.send_and_wait(&[Button::B], Some(6), Some(95), "model_ow_bag_recover_1")?;
+            self.send_and_wait(&[Button::B], Some(6), Some(60), "model_ow_bag_recover_2")?;
+            self.send_and_wait(&[Button::B], Some(4), Some(25), "model_ow_bag_recover_3")?;
+            return Ok(false);
+        }
+        for _ in 0..24 {
+            self.send_and_wait(&[Button::Up], Some(4), Some(6), "model_ow_bag_top")?;
+        }
+        for _ in 0..item_slot.min(24) {
+            self.send_and_wait(&[Button::Down], Some(4), Some(10), "model_ow_bag_scroll")?;
+        }
+        self.send_and_wait(&[Button::A], Some(6), Some(22), "model_ow_bag_item")?;
+        self.send_and_wait(&[Button::A], Some(6), Some(80), "model_ow_bag_use")?;
+        self.send_and_wait(&[Button::Left], Some(4), Some(10), "model_ow_bag_party_reset")?;
+        for _ in 0..target_idx.min(5) {
+            self.send_and_wait(&[Button::Down], Some(4), Some(10), "model_ow_bag_party_scroll")?;
+        }
+        self.send_and_wait(&[Button::A], Some(6), Some(230), "model_ow_bag_apply")?;
+        self.send_and_wait(&[Button::A], Some(6), Some(80), "model_ow_bag_dismiss")?;
+        self.send_and_wait(&[Button::B], Some(6), Some(110), "model_ow_bag_close")?;
+        self.send_and_wait(&[Button::B], Some(6), Some(55), "model_ow_start_close")?;
+        self.send_and_wait(&[Button::B], Some(4), Some(20), "model_ow_start_close_guard")?;
+        let post_total = self
+            .client
+            .get_state()
+            .map(|s| {
+                let (p, _, r, _, _, _) = Self::inventory_summary(&s, &self.models.dex);
+                p + r
+            })
+            .unwrap_or(pre_total);
+        if post_total >= pre_total {
+            self.bag_cursor_remembered = true;
+            self.bag_fail_streak = self.bag_fail_streak.saturating_add(1);
+            self.overworld_potion_cooldown_until =
+                self.steps + Self::bag_heal_retry_cooldown(self.bag_fail_streak);
+            eprintln!(
+                "[OW_BAG step={} slot={item_slot} tgt={target_idx} found=true pre={pre_total} post={post_total} fail_streak={}]",
+                self.steps, self.bag_fail_streak,
+            );
+            self.send_and_wait(&[Button::B], Some(6), Some(95), "model_ow_bag_recover_1")?;
+            self.send_and_wait(&[Button::B], Some(6), Some(60), "model_ow_bag_recover_2")?;
+            self.send_and_wait(&[Button::B], Some(4), Some(25), "model_ow_bag_recover_3")?;
+            return Ok(false);
+        }
+        self.bag_cursor_remembered = true;
+        self.bag_fail_streak = 0;
+        eprintln!(
+            "[OW_BAG step={} slot={item_slot} tgt={target_idx} found=true pre={pre_total} post={post_total} fail_streak={}]",
+            self.steps, self.bag_fail_streak,
+        );
+        Ok(true)
     }
 
     /// Extract canonicalized Key Items and HMs owned by the player from RAM inventory pockets (zero hardcoding).
@@ -1316,7 +2229,7 @@ impl<'a> RustPilot<'a> {
         is_loop: u8,
         arena_wo: u32,
     ) -> String {
-        let hp_b = if hp_pct <= 25 { "crit" } else if hp_pct <= 48 { "low" } else if hp_pct <= 79 { "mid" } else { "high" };
+        let hp_b = if hp_pct <= 25 { "crit" } else if hp_pct <= 50 { "low" } else if hp_pct <= 79 { "mid" } else { "high" };
         let mg_b = if hp_margin < 1.10 { "danger" } else if hp_margin < 1.55 { "tight" } else { "safe" };
         let pp_b = if atk_pp <= 3 || low_stab_pp { "empty" } else if atk_pp <= 8 { "low" } else { "ok" };
         let pot_b = if potions == 0 { "none" } else if potions <= 2 { "few" } else { "stocked" };
@@ -1338,14 +2251,22 @@ impl<'a> RustPilot<'a> {
             .as_array()
             .or_else(|| state["game"]["party"].as_array());
         let psize = party.map(|p| p.len()).unwrap_or(0);
-        let Some(lead) = party.and_then(|p| p.first()) else {
+        let Some(arr) = party.filter(|p| !p.is_empty()) else {
             return (0, 0, 1.0, "NONE".into());
         };
-        let lv = lead["level"].as_u64().unwrap_or(0) as u32;
-        let hp = lead["current_hp"].as_f64().unwrap_or(1.0) as f32;
-        let max_hp = (lead["max_hp"].as_f64().unwrap_or(1.0) as f32).max(1.0);
-        let sp = lead["species_name"].as_str().unwrap_or("TREECKO").to_string();
-        (psize, lv, (hp / max_hp).clamp(0.0, 1.0), sp)
+        let mut sum_hp = 0.0f32;
+        let mut sum_max = 0.0f32;
+        for m in arr {
+            sum_hp += m["current_hp"].as_f64().unwrap_or(0.0).max(0.0) as f32;
+            sum_max += (m["max_hp"].as_f64().unwrap_or(1.0) as f32).max(1.0);
+        }
+        let active = arr
+            .iter()
+            .find(|m| m["current_hp"].as_f64().unwrap_or(0.0) > 0.0)
+            .unwrap_or(&arr[0]);
+        let lv = active["level"].as_u64().unwrap_or(0) as u32;
+        let sp = active["species_name"].as_str().unwrap_or("TREECKO").to_string();
+        (psize, lv, (sum_hp / sum_max.max(1.0)).clamp(0.0, 1.0), sp)
     }
 
     fn record_cp(&mut self, stage: &str, tag: &str, prompt: &str, intent: &str, expected_proto: &str) {
@@ -1395,16 +2316,18 @@ impl<'a> RustPilot<'a> {
     pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
         if milestone_epoch > self.last_milestone_epoch {
             self.last_milestone_epoch = milestone_epoch;
+            self.steps_since_progress = 0;
             self.interact_attempts.clear();
             self.edge_ui_interrupts.clear();
             self.last_edge_goal = None;
             self.edge_moved_since_ui = false;
             self.shop_buys_this_visit = 0;
+            self.menu_sds.reset();
             if self.cognitive.active.as_ref().is_some_and(|sg| sg.goal_type != "YES_OR_NO") {
                 self.cognitive.active = None;
             }
         }
-        let st = self.client.get_state()?;
+        let mut st = self.client.get_state()?;
         let (fw, fh, frgb) = if let Some(b64) = st["visual"]["screenshot_base64"].as_str().filter(|s| !s.is_empty()) {
             match pp_bridge::decode_b64_png(b64) {
                 Ok(decoded) => decoded,
@@ -1418,7 +2341,7 @@ impl<'a> RustPilot<'a> {
             (fr.w, fr.h, fr.rgb)
         };
         let t0 = Instant::now();
-        let vis = self.models.eval_frame(&frgb, fw, fh)?;
+        let mut vis = self.models.eval_frame(&frgb, fw, fh)?;
         self.gpu_infer_ms_total += t0.elapsed().as_secs_f64() * 1000.0;
         self.vision_steps += 1;
 
@@ -1433,7 +2356,7 @@ impl<'a> RustPilot<'a> {
         }
         self.graph.tick_temp_obstacles();
         let in_battle = st["game"]["is_in_battle"].as_bool().unwrap_or(false);
-        let dlg_txt = st["game"]["dialog_text"].as_str().unwrap_or("");
+        let dlg_txt = st["game"]["dialog_text"].as_str().unwrap_or("").to_string();
         if !dlg_txt.trim().is_empty() {
             self.last_dlg_text = dlg_txt.trim().chars().take(120).collect();
         }
@@ -1444,6 +2367,7 @@ impl<'a> RustPilot<'a> {
         let battle_type_flags = st["game"]["battle_info"]["battle_type_flags"].as_u64().unwrap_or(0);
         let must_fight = is_trainer || ((battle_type_flags & 0x2000) != 0) || !can_escape;
         let (party_size, party_lv, hp_ratio, _sp) = Self::party_stats(&st);
+        let (active_hp_ratio, lowest_alive_ratio, first_fainted_idx, lowest_alive_idx) = Self::party_heal_targets(&st);
         if party_lv > self.last_party_lv && self.last_party_lv > 0 {
             self.evo_protect_until = self.steps + 180;
             self.graph.on_party_level_up(party_lv);
@@ -1466,7 +2390,8 @@ impl<'a> RustPilot<'a> {
         }
         let lvup_active = !in_battle && self.steps < self.evo_protect_until;
         let (atk_pp, has_drain_move, low_stab_pp) = Self::party_atk_pp_and_drain(&st, &self.models.dex);
-        let (potions, first_potion_slot, _bag_slots, _has_loot) = Self::inventory_summary(&st, &self.models.dex);
+        let (potions, first_potion_slot, revives, first_revive_slot, _bag_slots, _has_loot) =
+            Self::inventory_summary(&st, &self.models.dex);
         let caps = Self::extract_capabilities(&st, &self.models.dex);
         let cap_changed = self.macro_planner.on_capability_change(&mut self.graph, &caps);
         if cap_changed && self.cognitive.active.as_ref().is_some_and(|sg| sg.goal_type != "YES_OR_NO") {
@@ -1476,6 +2401,36 @@ impl<'a> RustPilot<'a> {
         let badges = Self::badges_from_state(&st);
         let (ki_list, hm_list) = Self::inventory_key_items_and_hms(&st, &self.models.dex);
         self.journal.sync_inventory_and_badges(&self.graph.current_map, &ki_list, &hm_list, badges);
+        self.last_is_champion = st["game"]["progress_context"]["is_champion"]
+            .as_bool()
+            .unwrap_or(false);
+        let mut key_state_changed = false;
+        if !self.progress_initialized {
+            self.last_seen_badges = badges;
+            self.last_seen_hms = hm_list.len();
+            self.seen_ever_key_items.extend(ki_list.iter().cloned());
+            self.last_seen_key_items = ki_list;
+            self.progress_initialized = true;
+        } else {
+            let has_brand_new_ki = ki_list.iter().any(|k| !self.seen_ever_key_items.contains(k));
+            if badges > self.last_seen_badges
+                || hm_list.len() > self.last_seen_hms
+                || has_brand_new_ki
+            {
+                self.progress_epoch_bonus += 1;
+                self.steps_since_progress = 0;
+                self.last_seen_badges = badges;
+                self.last_seen_hms = hm_list.len();
+                self.seen_ever_key_items.extend(ki_list.iter().cloned());
+                self.last_seen_key_items = ki_list;
+                key_state_changed = true;
+            } else {
+                self.last_seen_key_items = ki_list;
+            }
+        }
+        if !in_battle {
+            self.steps_since_progress = self.steps_since_progress.saturating_add(1);
+        }
         if badges > self.gym_badges_at_entry && self.graph.arena_maps.contains(&self.graph.current_map) {
             self.graph.completed_map_keys.insert(self.graph.current_map.clone());
             self.graph.arena_whiteouts.remove(&self.graph.current_map);
@@ -1486,6 +2441,25 @@ impl<'a> RustPilot<'a> {
             .as_array()
             .map(|a| a.iter().filter_map(|v| v.as_u64()).map(|x| x as u32).sum())
             .unwrap_or(atk_pp);
+        let total_party_pp: u32 = st["player"]["party"]
+            .as_array()
+            .or_else(|| st["game"]["party"].as_array())
+            .map(|p| {
+                p.iter()
+                    .filter(|m| m["current_hp"].as_u64().unwrap_or(0) > 0)
+                    .filter_map(|m| m["move_pp"].as_array())
+                    .flatten()
+                    .filter_map(|v| v.as_u64())
+                    .map(|x| x as u32)
+                    .sum()
+            })
+            .unwrap_or(active_pp_sum);
+        if in_battle {
+            let (vis_two_player_huds, vis_two_foe_huds) = detect_visual_double_battle(&frgb, fw as usize, fh as usize);
+            if vis_two_player_huds || vis_two_foe_huds {
+                self.battle_is_double = true;
+            }
+        }
         let grind_mode = self.graph.any_arena_needs_grind(party_lv);
         let foe_lv_cur = st["game"]["battle_info"]["opponent_pokemon"]["level"].as_u64().unwrap_or(0) as u32;
         let max_run_tries: u32 = if grind_mode || party_lv < 6 || (foe_lv_cur > 0 && party_lv < foe_lv_cur + 2) {
@@ -1505,13 +2479,15 @@ impl<'a> RustPilot<'a> {
             .is_some_and(|p| p.iter().any(|m| m["current_hp"].as_u64().unwrap_or(0) > 0));
         let is_battle_action_menu_vis =
             in_battle && vis.bottom_left_luma < 0.62 && vis.bottom_right_luma >= 0.62;
-        if active_fainted && has_alive_backup && !is_battle_action_menu_vis {
+        let vis_battle_party =
+            in_battle && vis.screen_family == "party_menu" && has_alive_backup && !is_battle_action_menu_vis;
+        if (active_fainted || vis_battle_party) && has_alive_backup && !is_battle_action_menu_vis {
             self.fainted_streak += 1;
         } else {
             self.fainted_streak = 0;
         }
-        let is_forced_party_switch = self.fainted_streak >= 2;
-        if !is_forced_party_switch {
+        let is_forced_party_switch = self.fainted_streak >= 2 || vis_battle_party;
+        if !in_battle || is_battle_action_menu_vis {
             self.switch_phase = 0;
         }
         let in_arena_fight = must_fight || self.graph.arena_maps.contains(&self.graph.current_map);
@@ -1521,6 +2497,8 @@ impl<'a> RustPilot<'a> {
             && vis.bottom_right_luma >= 0.62;
         let is_battle_moves_menu = in_battle
             && !is_forced_party_switch
+            && self.switch_phase == 0
+            && vis.screen_family != "party_menu"
             && vis.bottom_left_luma >= 0.62
             && vis.bottom_right_luma >= 0.62;
         let is_white_dialog_box = !in_battle
@@ -1532,6 +2510,27 @@ impl<'a> RustPilot<'a> {
         // Honest independent Vision Confusion Telemetry (truth NEVER reads vis.screen_family)
         let gs = st["game"]["game_state"].as_str().unwrap_or("");
         let loc_raw = st["player"]["location"].as_str().unwrap_or("").trim();
+        let mut cur_loc_key = LiveMapData::canonical_key(loc_raw);
+        let mut px_opt = st["player"]["position"]["x"].as_i64().map(|v| v as i32);
+        let mut py_opt = st["player"]["position"]["y"].as_i64().map(|v| v as i32);
+        let mut ram_xy = px_opt.zip(py_opt);
+        self.menu_sds.on_overworld_frame(
+            &cur_loc_key,
+            ram_xy,
+            !in_battle && !has_dl && !is_white_dialog_box && vis.screen_family == "field_overworld" && self.stuck < 2,
+        );
+        if !in_battle {
+            if has_dl && !dlg_txt.trim().is_empty() {
+                self.menu_sds.on_dialog_event(&dlg_txt);
+            } else if is_white_dialog_box && self.dialog_streak >= 3 {
+                let vis_sig = format!("vis_dlg:{:016x}", vis.surface_sig);
+                self.menu_sds.on_dialog_event(&vis_sig);
+            }
+        }
+        let luma_bin = (vis.mean_luma * 4.0).floor() as i32;
+        let (rx, ry) = ram_xy.unwrap_or((-1, -1));
+        let phash = frame_phash16(&frgb, fw, fh);
+        let menu_scope = Self::menu_scope_key(&cur_loc_key, rx, ry, &vis, phash);
         let has_vm = st["map"]["visual_map"].as_str().is_some_and(|s| s.contains('P'));
         let player_name_empty = st["player"]["name"].as_str().unwrap_or("").trim().is_empty();
         let truth_family = if in_battle {
@@ -1640,13 +2639,17 @@ impl<'a> RustPilot<'a> {
                     self.graph.blocked_edges.clear();
                     self.graph.blocked_border_tiles.clear();
                     self.graph.virtual_obstacles.clear();
+                    self.graph.blocked_obj_tiles.clear();
                     self.graph.blocked_moves.clear();
+                    self.menu_sds.reset();
                     self.interact_attempts.clear();
                     self.edge_ui_interrupts.clear();
                     self.edge_moved_since_ui = false;
                     self.heal_committed = false;
                     self.cached_map = None;
                     self.graph.wall_swept_maps.clear();
+                    self.graph.missing_npc_sweep_maps.clear();
+                    self.bump_interact_tried.clear();
                     self.visit_objects.0.clear();
                     self.visit_objects.1.clear();
                     if self.graph.arena_maps.contains(&self.pre_battle_map) {
@@ -1679,6 +2682,12 @@ impl<'a> RustPilot<'a> {
                         };
                         hz.trainer_battles += 1;
                         hz.trainer_max_lv = hz.trainer_max_lv.max(self.pre_battle_foe_lv);
+                        self.recent_trainer_drain_ema = if self.recent_trainer_drain_ema <= 0.0 {
+                            drain.max(0.18)
+                        } else {
+                            0.65 * self.recent_trainer_drain_ema + 0.35 * drain.max(0.18)
+                        };
+                        self.recent_foe_lv = self.recent_foe_lv.max(self.pre_battle_foe_lv);
                     } else {
                         hz.wild_hp_drain_ema = if hz.wild_battles == 0 {
                             drain
@@ -1689,12 +2698,20 @@ impl<'a> RustPilot<'a> {
                         hz.wild_max_lv = hz.wild_max_lv.max(self.pre_battle_foe_lv);
                     }
                 }
+                if !whited_out && self.pre_battle_is_trainer && !self.pre_battle_map.is_empty() {
+                    // Defeating a trainer can open previously gated doors: re-evaluate this map's blocked exits.
+                    let prefix = format!("{}->", self.pre_battle_map);
+                    self.graph.blocked_edges.retain(|e| !e.starts_with(&prefix));
+                    self.edge_ui_interrupts.retain(|k, _| !k.starts_with(&prefix));
+                    self.room_exit_blocked = false;
+                }
                 self.pre_battle_is_trainer = false;
                 self.pre_battle_foe_lv = 0;
                 self.graph.active_goal = None;
                 self.near_edge = None;
                 self.prev_was_ui = false;
                 self.ui_streak = 0;
+                self.indoor_policy_recent.clear();
             }
             self.was_in_battle = false;
             self.pre_battle_hp = hp_ratio;
@@ -1706,6 +2723,9 @@ impl<'a> RustPilot<'a> {
             self.battle_potion_tries = 0;
             self.last_battle_pp_sum = 0;
             self.stale_move_turns = 0;
+            self.last_move_slot = None;
+            self.battle_is_double = false;
+            self.battle_2v2_pick_slot = 0;
             self.fainted_streak = 0;
         } else {
             self.same_pos_dialog_turns = 0;
@@ -1723,6 +2743,7 @@ impl<'a> RustPilot<'a> {
             self.min_battle_hp = self.min_battle_hp.min(hp_ratio);
             self.near_edge = None;
             self.ui_streak = 0;
+            self.indoor_pending_turn = None;
             if self.last_xy.is_some() {
                 self.battles_seen += 1;
                 self.last_xy = None;
@@ -1778,9 +2799,11 @@ impl<'a> RustPilot<'a> {
                 .or_else(|| ((is_small_room || escorted_back) && self.ui_streak >= 2).then(|| self.last_edge_goal.clone()).flatten());
             if self.ui_streak >= 2 {
                 self.stuck = 0;
+                self.menu_sds.on_dialog_completed();
                 if !cur_loc.is_empty() {
                     self.graph.virtual_obstacles.retain(|(m, _, _)| m != &cur_loc);
                     self.graph.blocked_moves.retain(|(m, _, _, _, _)| m != &cur_loc);
+                    self.graph.missing_npc_sweep_maps.remove(&cur_loc);
                 }
                 if let Some(wm) = self.last_wall_interact_map.take() {
                     if !cur_loc.is_empty() && cur_loc == wm {
@@ -1796,8 +2819,11 @@ impl<'a> RustPilot<'a> {
                             }
                             let cnt = self.edge_ui_interrupts.entry(eid.clone()).or_insert(0);
                             *cnt += 1;
+                            let is_intra_e = eid.contains(&format!("->{em}@"));
                             let threshold = if eid.contains("->border:") {
                                 3
+                            } else if is_intra_e {
+                                5
                             } else if self.ui_streak >= 3 {
                                 2
                             } else {
@@ -1849,13 +2875,11 @@ impl<'a> RustPilot<'a> {
         let mut front_blocked = 0u8;
         let mut need_heal_flag = false;
         let mut heal_urgency_cur = 0.0f32;
-        let mut hp_margin = 2.0f32;
+        let mut exp_total_drain_cur = 0.32f32;
+        let mut heal_hops_cur = 99usize;
         let mut heal_dist = 20usize;
         let mut mart_dist = 99usize;
         if !in_battle && !has_dl && !is_white_dialog_box && !loc_raw.is_empty() {
-            let cur_loc_key = LiveMapData::canonical_key(loc_raw);
-            let px_opt = st["player"]["position"]["x"].as_i64().map(|v| v as i32);
-            let py_opt = st["player"]["position"]["y"].as_i64().map(|v| v as i32);
             let mut from_vm = false;
             let is_valid_map_pos = |m: &LiveMapData| -> bool {
                 m.player.0 >= 0
@@ -1895,7 +2919,130 @@ impl<'a> RustPilot<'a> {
                     m.player = (w.x, w.y);
                 }
             };
-            let is_transition = !cur_loc_key.is_empty() && cur_loc_key != self.graph.current_map;
+            let mut is_transition = !cur_loc_key.is_empty() && cur_loc_key != self.graph.current_map;
+            let is_seamless_border = self.cached_map.as_ref().is_some_and(|cm| {
+                cm.map_key == prev_map_key
+                    && cm
+                        .connections
+                        .iter()
+                        .any(|c| LiveMapData::canonical_key(&c.map) == cur_loc_key)
+            });
+            if is_transition && !prev_map_key.is_empty() && party_size > 0 && !is_seamless_border {
+                let mut last_settle_pos = (cur_loc_key.clone(), px_opt, py_opt);
+                let mut saw_dark = vis.mean_luma < 0.12 && vis.center_luma < 0.12;
+                let mut stable_bright = if saw_dark { 0u8 } else { 1u8 };
+                let mut settled_fr = None;
+                for _ in 0..36 {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    let fresh_fr = self.client.frame_once().ok();
+                    let (fluma, fcenter) = if let Some(ref f) = fresh_fr {
+                        let (_, ml, cl) = frame_luma_stats(&f.rgb, f.w, f.h);
+                        (ml, cl)
+                    } else {
+                        (1.0, 1.0)
+                    };
+                    if fluma < 0.12 && fcenter < 0.12 {
+                        saw_dark = true;
+                        stable_bright = 0;
+                        continue;
+                    }
+                    let Ok(fresh_st) = self.client.get_state() else {
+                        continue;
+                    };
+                    if fresh_st["game"]["is_in_battle"].as_bool().unwrap_or(false) {
+                        return Ok(());
+                    }
+                    let floc = LiveMapData::canonical_key(
+                        fresh_st["player"]["location"].as_str().unwrap_or("").trim(),
+                    );
+                    let fpx = fresh_st["player"]["position"]["x"].as_i64().map(|v| v as i32);
+                    let fpy = fresh_st["player"]["position"]["y"].as_i64().map(|v| v as i32);
+                    let fpos = (floc, fpx, fpy);
+                    if fpos == last_settle_pos {
+                        stable_bright = stable_bright.saturating_add(1);
+                    } else {
+                        stable_bright = 1;
+                    }
+                    last_settle_pos = fpos;
+                    st = fresh_st;
+                    if let Some(f) = fresh_fr {
+                        settled_fr = Some(f);
+                    }
+                    if Self::warp_settle_done(saw_dark, stable_bright) {
+                        break;
+                    }
+                }
+                if let Some(fr2) = settled_fr {
+                    if let Ok(v2) = self.models.eval_frame(&fr2.rgb, fr2.w, fr2.h) {
+                        vis = v2;
+                    }
+                }
+                cur_loc_key = LiveMapData::canonical_key(
+                    st["player"]["location"].as_str().unwrap_or("").trim(),
+                );
+                px_opt = st["player"]["position"]["x"].as_i64().map(|v| v as i32);
+                py_opt = st["player"]["position"]["y"].as_i64().map(|v| v as i32);
+                ram_xy = px_opt.zip(py_opt);
+                is_transition = !cur_loc_key.is_empty() && cur_loc_key != self.graph.current_map;
+                let now_in_battle = st["game"]["is_in_battle"].as_bool().unwrap_or(false);
+                let now_dlg = !st["game"]["dialog_text"].as_str().unwrap_or("").trim().is_empty()
+                    || st["game"]["dialogue_detected"]["has_dialogue"].as_bool().unwrap_or(false);
+                if now_in_battle || now_dlg {
+                    return Ok(());
+                }
+            }
+            let intra_jump = !is_transition
+                && !cur_loc_key.is_empty()
+                && party_size > 0
+                && self
+                    .last_xy
+                    .zip(ram_xy)
+                    .is_some_and(|((lx, ly), (nx, ny))| (lx - nx).abs() + (ly - ny).abs() >= 4);
+            if intra_jump {
+                let mut stable_clear = 0u8;
+                let mut settled_fr = None;
+                for _ in 0..12 {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    let fresh_fr = self.client.frame_once().ok();
+                    let (fluma, fcenter) = if let Some(ref f) = fresh_fr {
+                        let (_, ml, cl) = frame_luma_stats(&f.rgb, f.w, f.h);
+                        (ml, cl)
+                    } else {
+                        (1.0, 1.0)
+                    };
+                    if (fluma < 0.12 && fcenter < 0.12) || fluma > 0.92 {
+                        stable_clear = 0;
+                        continue;
+                    }
+                    stable_clear = stable_clear.saturating_add(1);
+                    if let Some(f) = fresh_fr {
+                        settled_fr = Some(f);
+                    }
+                    if stable_clear >= 2 {
+                        break;
+                    }
+                }
+                if let Ok(fresh_st) = self.client.get_state() {
+                    st = fresh_st;
+                    cur_loc_key = LiveMapData::canonical_key(
+                        st["player"]["location"].as_str().unwrap_or("").trim(),
+                    );
+                    px_opt = st["player"]["position"]["x"].as_i64().map(|v| v as i32);
+                    py_opt = st["player"]["position"]["y"].as_i64().map(|v| v as i32);
+                    ram_xy = px_opt.zip(py_opt);
+                }
+                if let Some(fr2) = settled_fr {
+                    if let Ok(v2) = self.models.eval_frame(&fr2.rgb, fr2.w, fr2.h) {
+                        vis = v2;
+                    }
+                }
+                let now_in_battle = st["game"]["is_in_battle"].as_bool().unwrap_or(false);
+                let now_dlg = !st["game"]["dialog_text"].as_str().unwrap_or("").trim().is_empty()
+                    || st["game"]["dialogue_detected"]["has_dialogue"].as_bool().unwrap_or(false);
+                if now_in_battle || now_dlg {
+                    return Ok(());
+                }
+            }
             let cached_xy = px_opt.zip(py_opt).map(|(px, py)| {
                 let (ox, oy) = self.subgrid_origin.get(&cur_loc_key).copied().unwrap_or((0, 0));
                 (px - ox, py - oy)
@@ -1919,40 +3066,60 @@ impl<'a> RustPilot<'a> {
                 self.map_cache_age += 1;
                 Some(m)
             } else {
+                let is_stale_raw = |m: &LiveMapData| -> bool {
+                    if !is_transition || prev_map_key.is_empty() {
+                        return false;
+                    }
+                    let has_return_warp = m
+                        .warps
+                        .iter()
+                        .any(|w| LiveMapData::canonical_key(&w.dest_map) == prev_map_key);
+                    if !has_return_warp {
+                        return false;
+                    }
+                    let near_return_warp = m.warps.iter().any(|w| {
+                        LiveMapData::canonical_key(&w.dest_map) == prev_map_key
+                            && (w.x - m.player.0).abs() + (w.y - m.player.1).abs() <= 3
+                    });
+                    if near_return_warp {
+                        return false;
+                    }
+                    let out_of_bounds = Self::is_map_pos_out_of_bounds(m);
+                    let near_prev_xy = self
+                        .last_xy
+                        .is_some_and(|(lx, ly)| (m.player.0 - lx).abs() + (m.player.1 - ly).abs() <= 2);
+                    out_of_bounds || near_prev_xy
+                };
                 let mut m_raw = self.client.mcp_get_map_data().ok().and_then(|raw| LiveMapData::from_json(&raw));
+                if is_transition && party_size > 0 {
+                    for _ in 0..6 {
+                        if !m_raw.as_ref().is_some_and(&is_stale_raw) {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(40));
+                        m_raw = self.client.mcp_get_map_data().ok().and_then(|raw| LiveMapData::from_json(&raw));
+                    }
+                    if m_raw.as_ref().is_some_and(Self::is_map_pos_out_of_bounds) {
+                        std::thread::sleep(std::time::Duration::from_millis(40));
+                        return Ok(());
+                    }
+                    if m_raw.is_none() {
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                        m_raw = self.client.mcp_get_map_data().ok().and_then(|raw| LiveMapData::from_json(&raw));
+                    }
+                }
                 if let Some(ref mut m) = m_raw {
                     rebase_subgrid(m, &mut self.subgrid_origin);
                 }
-                let is_stale_warp_pos = |m: &LiveMapData| -> bool {
-                    self.last_xy == Some(m.player)
-                        && !m.warps.iter().any(|w| {
-                            LiveMapData::canonical_key(&w.dest_map) == prev_map_key
-                                && (w.x - m.player.0).abs() + (w.y - m.player.1).abs() <= 3
-                        })
-                };
-                if is_transition && party_size > 0 {
-                    if let Some(ref m) = m_raw {
-                        if !is_valid_map_pos(m) || is_stale_warp_pos(m) {
-                            for _ in 0..8 {
-                                std::thread::sleep(std::time::Duration::from_millis(20));
-                                m_raw = self.client.mcp_get_map_data().ok().and_then(|raw| LiveMapData::from_json(&raw));
-                                if let Some(ref mut m2) = m_raw {
-                                    rebase_subgrid(m2, &mut self.subgrid_origin);
-                                }
-                                if m_raw.as_ref().is_some_and(|mm| is_valid_map_pos(mm) && !is_stale_warp_pos(mm)) {
-                                    break;
-                                }
-                            }
-                            if m_raw.as_ref().is_some_and(&is_stale_warp_pos) {
-                                std::thread::sleep(std::time::Duration::from_millis(20));
-                                return Ok(());
-                            }
-                        }
-                    } else {
+                if is_transition && party_size > 0 && m_raw.as_ref().is_some_and(|m| !is_valid_map_pos(m)) {
+                    for _ in 0..4 {
                         std::thread::sleep(std::time::Duration::from_millis(20));
                         m_raw = self.client.mcp_get_map_data().ok().and_then(|raw| LiveMapData::from_json(&raw));
                         if let Some(ref mut m2) = m_raw {
                             rebase_subgrid(m2, &mut self.subgrid_origin);
+                        }
+                        if m_raw.as_ref().is_some_and(&is_valid_map_pos) {
+                            break;
                         }
                     }
                 }
@@ -1984,6 +3151,9 @@ impl<'a> RustPilot<'a> {
                 other => other,
             };
             if let Some(mut map) = parsed_map {
+                if self.graph.coord_triggers.is_empty() && !self.models.coord_triggers.is_empty() {
+                    self.graph.coord_triggers = self.models.coord_triggers.clone();
+                }
                 if !from_vm {
                     if self.visit_objects.0 != map.map_key {
                         self.visit_objects = (map.map_key.clone(), map.objects.clone());
@@ -2015,6 +3185,35 @@ impl<'a> RustPilot<'a> {
                     self.cached_map = Some(map.clone());
                     self.map_cache_age = 0;
                 }
+                if !from_vm {
+                    let (ox, oy) = self.subgrid_origin.get(&map.map_key).copied().unwrap_or((0, 0));
+                    let st_matches = |s: &Value| -> bool {
+                        let lk = LiveMapData::canonical_key(s["player"]["location"].as_str().unwrap_or(""));
+                        let xy_ok = s["player"]["position"]["x"]
+                            .as_i64()
+                            .zip(s["player"]["position"]["y"].as_i64())
+                            .is_some_and(|(sx, sy)| (sx as i32 - ox, sy as i32 - oy) == map.player);
+                        lk == map.map_key && xy_ok
+                    };
+                    if !st_matches(&st) {
+                        let mut synced = false;
+                        for _ in 0..5 {
+                            std::thread::sleep(std::time::Duration::from_millis(40));
+                            if let Ok(fresh) = self.client.get_state() {
+                                if st_matches(&fresh) {
+                                    st = fresh;
+                                    synced = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if !synced {
+                            std::thread::sleep(std::time::Duration::from_millis(40));
+                            return Ok(());
+                        }
+                    }
+                    let _ = map.apply_live_ram_overlay(&st);
+                }
                     let invalid_00 = map.player == (0, 0)
                         && [(1, 0), (0, 1), (-1, 0), (0, -1)]
                             .into_iter()
@@ -2026,31 +3225,61 @@ impl<'a> RustPilot<'a> {
                         && map.player.1 < map.height
                     {
                         let prev_map = self.graph.current_map.clone();
-                        let eff_epoch = milestone_epoch.max(self.last_completed.len());
+                        let eff_epoch = milestone_epoch.max(self.last_completed.len()) + self.progress_epoch_bonus;
                         let pre_obs_epoch = self.graph.epoch;
                         self.graph.observe_map(&map, eff_epoch);
+                        let (_comp_id, comp_is_new) = self.graph.observe_component(&map);
                         self.graph.record_visit(&map.map_key, map.player.0, map.player.1);
+                        if Self::is_indoor_policy_room(&map) {
+                            let ram_pos = (
+                                st["player"]["position"]["x"].as_i64().unwrap_or(map.player.0 as i64) as i32,
+                                st["player"]["position"]["y"].as_i64().unwrap_or(map.player.1 as i64) as i32,
+                            );
+                            let _ = self.sync_indoor_memory(&map.map_key, ram_pos);
+                        }
                         if prev_map != map.map_key {
                             eprintln!(
-                                "[TRACE {stage} step={}] {} -> {} pos=({},{}) vm={} lv={party_lv} hp={hp_pct}% epoch={milestone_epoch}",
+                                "[TRACE {stage} step={}] {} -> {} pos=({},{}) vm={} lv={party_lv} hp={hp_pct}% epoch={eff_epoch}",
                                 self.steps, prev_map, map.map_key, map.player.0, map.player.1, from_vm as u8
                             );
                             self.journal.clear_blocked_hint(&map.map_key);
                             self.last_dlg_text.clear();
+                            if self.bag_fail_streak > 0 || self.overworld_potion_cooldown_until > self.steps {
+                                self.bag_fail_streak = 0;
+                                self.overworld_potion_cooldown_until = 0;
+                            }
                             let cur_badges = Self::badges_from_state(&st);
                             let vc_now = self.graph.visit_counts.get(&map.map_key).copied().unwrap_or(0);
-                            let progressed = vc_now <= 1
-                                || self.graph.epoch > pre_obs_epoch
-                                || cur_badges > self.gym_badges_at_entry
-                                || self.graph.service_maps.contains(&prev_map);
+                            if self.graph.epoch > pre_obs_epoch || cur_badges > self.gym_badges_at_entry {
+                                self.steps_since_progress = 0;
+                            }
+                            let in_arena_pair = self.graph.arena_maps.contains(&prev_map) || map.is_trainer_arena();
+                            let progressed = if in_arena_pair {
+                                comp_is_new
+                                    || cur_badges > self.gym_badges_at_entry
+                                    || self.graph.epoch > pre_obs_epoch
+                            } else {
+                                vc_now <= 1
+                                    || self.graph.epoch > pre_obs_epoch
+                                    || cur_badges > self.gym_badges_at_entry
+                                    || self.graph.service_maps.contains(&prev_map)
+                            };
                             self.graph.sds.observe_outcome(progressed, &prev_map, &map.map_key);
-                            if self.graph.arena_maps.contains(&prev_map) && cur_badges > self.gym_badges_at_entry {
+                            let arena_swept_clean = self.arena_entered_from_outside
+                                && cur_badges == self.gym_badges_at_entry
+                                && self.battles_seen == self.arena_battles_at_entry
+                                && !self.heal_committed
+                                && !self.graph.pending_object_maps.contains(&prev_map);
+                            if self.graph.arena_maps.contains(&prev_map)
+                                && (cur_badges > self.gym_badges_at_entry || arena_swept_clean)
+                            {
                                 self.graph.completed_map_keys.insert(prev_map.clone());
                                 self.graph.arena_whiteouts.remove(&prev_map);
                                 self.graph.arena_retreat_maps.remove(&prev_map);
                                 self.journal.push_event(format!("cleared:{prev_map}"));
                             }
                             if self.graph.arena_maps.contains(&prev_map)
+                                && self.arena_entered_from_outside
                                 && cur_badges <= self.gym_badges_at_entry
                                 && (self.heal_committed || self.graph.pending_object_maps.contains(&prev_map))
                             {
@@ -2068,7 +3297,9 @@ impl<'a> RustPilot<'a> {
                             }
                             if map.is_trainer_arena() {
                                 self.gym_badges_at_entry = cur_badges;
+                                self.arena_battles_at_entry = self.battles_seen;
                             }
+                            self.arena_entered_from_outside = !prev_map.is_empty() && map.is_trainer_arena();
                             self.room_exit_blocked = false;
                             let near_e = self.near_edge.take();
                             self.graph.record_warp_departure(
@@ -2087,6 +3318,7 @@ impl<'a> RustPilot<'a> {
                             self.edge_moved_since_ui = false;
                             self.ui_streak = 0;
                             self.stuck = 0;
+                            self.bump_interact_tried.clear();
                             self.heal_interact_tries = 0;
                             self.same_pos_dialog_turns = 0;
                             self.last_wall_interact_map = None;
@@ -2094,7 +3326,8 @@ impl<'a> RustPilot<'a> {
                         } else {
                             self.same_map_iters += 1;
                         }
-                        if is_real_ui && self.last_xy == Some(map.player) {
+                        let obs_xy = if from_vm { ram_xy.unwrap_or(map.player) } else { map.player };
+                        if is_real_ui && self.last_xy == Some(obs_xy) {
                             self.same_pos_dialog_turns += 1;
                         } else {
                             self.same_pos_dialog_turns = 0;
@@ -2105,15 +3338,48 @@ impl<'a> RustPilot<'a> {
                             self.graph.confirmed_heal_hubs.insert(map.map_key.clone());
                             self.graph.non_heal_hubs.remove(&map.map_key);
                             self.graph.sds.observe_outcome(true, &map.map_key, &map.map_key);
+                            self.recent_trainer_drain_ema = 0.0;
+                            self.recent_foe_lv = 0;
                         }
                         self.last_hp_ratio = hp_ratio;
                         self.last_atk_pp = atk_pp;
                         if hp_ratio >= 0.95 && !low_stab_pp {
                             self.heal_interact_tries = 0;
                         }
-                        if self.last_xy == Some(map.player) {
+                        if self.last_xy == Some(obs_xy) {
                             if !is_real_ui || self.last_action_was_move {
                                 self.stuck += 1;
+                            }
+                            if (self.stuck == 1 || self.stuck == 2)
+                                && self.last_action_was_move
+                                && self.prev_move_dir == Some(self.last_dir)
+                                && !has_dl
+                                && !is_white_dialog_box
+                                && !from_vm
+                                && map.connections.is_empty()
+                                && !map.has_service_counter()
+                            {
+                                let (dx, dy) = match self.last_dir {
+                                    Button::Up => (0, -1),
+                                    Button::Down => (0, 1),
+                                    Button::Left => (-1, 0),
+                                    Button::Right => (1, 0),
+                                    _ => (0, 0),
+                                };
+                                let (nx, ny) = (map.player.0 + dx, map.player.1 + dy);
+                                let is_walkable_floor =
+                                    map.cell(nx, ny).is_some_and(LiveMapData::is_walkable_tile);
+                                let is_static_blocker = map.solid_obstacles().iter().any(|o| {
+                                    (o.x, o.y) == (nx, ny) && LiveMapData::is_hm_or_static_blocker(o)
+                                });
+                                if is_walkable_floor
+                                    && !is_static_blocker
+                                    && self.bump_interact_tried.insert((map.map_key.clone(), nx, ny))
+                                {
+                                    self.last_xy = Some(obs_xy);
+                                    self.send_and_wait(&[Button::A], Some(6), Some(16), "model_bump_npc_interact")?;
+                                    return Ok(());
+                                }
                             }
                             if self.stuck >= 18 {
                                 self.stuck = 0;
@@ -2124,35 +3390,48 @@ impl<'a> RustPilot<'a> {
                                 && !has_dl
                                 && !is_white_dialog_box
                             {
-                                // Blocked cell in front (invisible barrier / dynamic NPC): register virtual obstacle & replan
-                                let (dx, dy) = match self.last_dir {
-                                    Button::Up => (0, -1),
-                                    Button::Down => (0, 1),
-                                    Button::Left => (-1, 0),
-                                    Button::Right => (1, 0),
-                                    _ => (0, 0),
-                                };
-                                let (nx, ny) = (map.player.0 + dx, map.player.1 + dy);
-                                if map.is_inside_wandering_npc_box(nx, ny) {
-                                    self.graph.mark_temp_dynamic_obstacle(&map.map_key, nx, ny, 6);
-                                } else {
-                                    self.graph.mark_virtual_obstacle(&map.map_key, nx, ny);
+                                if !from_vm {
+                                    // Collision observation: signal SDS on un-interacted blocking objects; otherwise mark virtual obstacle
+                                    let (dx, dy) = match self.last_dir {
+                                        Button::Up => (0, -1),
+                                        Button::Down => (0, 1),
+                                        Button::Left => (-1, 0),
+                                        Button::Right => (1, 0),
+                                        _ => (0, 0),
+                                    };
+                                    let (nx, ny) = (map.player.0 + dx, map.player.1 + dy);
+                                    let has_uninteracted_obj = map
+                                        .real_objects()
+                                        .iter()
+                                        .find(|o| o.x == nx && o.y == ny)
+                                        .map(|o| DynamicWorldGraph::obj_key(&map.map_key, o))
+                                        .is_some_and(|k| !self.graph.interacted_keys.contains(&k));
+                                    if has_uninteracted_obj {
+                                        self.graph.mark_blocked_obj(&map.map_key, nx, ny);
+                                    } else if map.is_inside_wandering_npc_box(nx, ny) {
+                                        self.graph.mark_temp_dynamic_obstacle(&map.map_key, nx, ny, 6);
+                                    } else {
+                                        self.graph.mark_virtual_obstacle(&map.map_key, nx, ny);
+                                    }
+                                    self.graph.mark_blocked_move(
+                                        &map.map_key,
+                                        map.player.0,
+                                        map.player.1,
+                                        map.player.0 + dx,
+                                        map.player.1 + dy,
+                                    );
                                 }
-                                self.graph.mark_blocked_move(
-                                    &map.map_key,
-                                    map.player.0,
-                                    map.player.1,
-                                    map.player.0 + dx,
-                                    map.player.1 + dy,
-                                );
                                 self.graph.active_goal = None;
                                 front_blocked = 1;
                             }
                         } else {
                             self.stuck = 0;
                             self.edge_moved_since_ui = true;
+                            if from_vm {
+                                self.graph.active_goal = None;
+                            }
                         }
-                        self.last_xy = Some(map.player);
+                        self.last_xy = Some(obs_xy);
                         let can_run_wild = party_lv >= 7;
                         let hz = self.map_hazards.get(&map.map_key);
                         let exp_wild_per_fight = if let Some(h) = hz.filter(|h| h.wild_battles > 0) {
@@ -2172,28 +3451,39 @@ impl<'a> RustPilot<'a> {
                         } else {
                             0.0
                         };
-                        let est_foe_lv = hz.map(|h| h.trainer_max_lv.max(h.wild_max_lv + 2)).unwrap_or(5).max(5);
+                        let heal_hops = self.graph.hops_to_heal_hub(&map.map_key);
+                        heal_hops_cur = heal_hops;
+                        let inside_heal = map.is_ground_service_facility()
+                            && !self.graph.non_heal_hubs.contains(&map.map_key);
+                        let carry_hazard = !inside_heal && heal_hops >= 3;
+                        let est_foe_lv = hz
+                            .map(|h| h.trainer_max_lv.max(h.wild_max_lv + 2))
+                            .or_else(|| (carry_hazard && self.recent_foe_lv > 0).then_some(self.recent_foe_lv))
+                            .unwrap_or(5)
+                            .max(5);
                         let lv_ratio = (est_foe_lv as f32 + 2.0) / (party_lv.max(1) as f32 + 2.0);
                         let exp_npc_drain = {
                             let base = hz
                                 .filter(|h| h.trainer_battles > 0)
                                 .map(|h| h.trainer_hp_drain_ema)
+                                .or_else(|| {
+                                    (carry_hazard && self.recent_trainer_drain_ema > 0.0)
+                                        .then_some(self.recent_trainer_drain_ema)
+                                })
                                 .unwrap_or((0.32 * lv_ratio * lv_ratio).clamp(0.10, 0.65));
                             if has_drain_move { base * 0.78 } else { base }
                         };
                         let exp_total_drain = (exp_grass_drain + exp_npc_drain).clamp(0.12, 0.75);
-                        hp_margin = (hp_ratio / exp_total_drain).clamp(0.0, 9.9);
-                        heal_dist = (self.graph.hops_to_heal_hub(&map.map_key) * 14).min(99);
+                        exp_total_drain_cur = exp_total_drain;
+                        heal_dist = (heal_hops * 14).min(99);
                         mart_dist = (self.graph.hops_to_mart_hub(&map.map_key) * 14).min(99);
                         if self.whiteout_target_map.as_deref() == Some(map.map_key.as_str()) {
                             self.whiteout_target_map = None;
                         }
-                        let inside_heal = map.is_ground_service_facility()
-                            && !self.graph.non_heal_hubs.contains(&map.map_key);
                         let dynamic_thresh = (1.35 * exp_total_drain)
                             .clamp(0.38, if party_lv <= 5 { 0.78 } else { 0.65 });
                         let can_heal_somewhere =
-                            self.graph.has_valid_heal_hub() || self.graph.has_town_with_unvisited_warps();
+                            heal_hops < 99 || self.graph.has_town_with_unvisited_warps();
                         let in_arena = map.is_trainer_arena();
                         let ready_unfinished_arena = !grind_mode
                             && self.graph.arena_retreat_maps.iter().any(|k| {
@@ -2249,15 +3539,13 @@ impl<'a> RustPilot<'a> {
         }
         self.last_luma = vis.mean_luma;
 
-        let eff_scr: &str = if in_battle {
-            if is_battle_moves_menu { "battle_moves" } else { "battle_root" }
-        } else if vis.screen_family == "field_overworld" && (has_dl || is_white_dialog_box) {
-            "dialog"
-        } else if vis.screen_family == "shop_modal" {
-            "shop_modal_4depth"
-        } else {
-            vis.screen_family
-        };
+        let eff_scr: &str = Self::effective_screen_family(
+            in_battle,
+            is_battle_moves_menu,
+            vis.screen_family,
+            has_dl,
+            is_white_dialog_box,
+        );
         let eff_has_dl = !in_battle && (has_dl || is_white_dialog_box || matches!(eff_scr, "dialog" | "modal_confirm"));
         let foe_lv_eff = foe_lv_cur.max(party_lv);
         let obj_kind: &str = if party_size == 0 {
@@ -2309,6 +3597,24 @@ impl<'a> RustPilot<'a> {
                     && !self.graph.arena_needs_grind(k, party_lv)
             });
         let pp_low_stab_obs = low_stab_pp && (in_arena_now || ready_arena_now);
+        let obs_hp_ratio = if in_battle {
+            active_hp_ratio
+        } else if heal_hops_cur >= 3 && ((revives > 0 && first_fainted_idx.is_some()) || potions > 0) {
+            if first_fainted_idx.is_some() && revives > 0 {
+                0.15
+            } else {
+                hp_ratio.min(lowest_alive_ratio)
+            }
+        } else {
+            hp_ratio
+        };
+        let obs_hp_pct = (obs_hp_ratio * 100.0).round() as u32;
+        let obs_hp_margin = (obs_hp_ratio / exp_total_drain_cur.max(0.12)).clamp(0.0, 9.9);
+        let obs_potions = if !in_battle && first_fainted_idx.is_some() && revives > 0 {
+            potions + revives
+        } else {
+            potions
+        };
         let obs_prompt = Self::v5_obs_prompt(
             eff_scr,
             in_battle,
@@ -2316,11 +3622,11 @@ impl<'a> RustPilot<'a> {
             is_trainer,
             !must_fight,
             party_size,
-            hp_pct,
-            hp_margin,
+            obs_hp_pct,
+            obs_hp_margin,
             atk_pp,
             pp_low_stab_obs,
-            potions,
+            obs_potions,
             money,
             heal_dist,
             mart_dist,
@@ -2352,22 +3658,39 @@ impl<'a> RustPilot<'a> {
         let sds_tie_signal = self.graph.sds.last_routing.is_some_and(|r| {
             r.reason == premium_discount_sds::route::RouteReason::ContradictionOrTie
         });
-        if let Some(ev) = self.cognitive.should_trigger(
+        let mut cog_ev = self.cognitive.should_trigger(
             self.steps,
             self.same_map_iters,
-            cap_changed_revisit,
+            cap_changed_revisit || key_state_changed,
             arena_wo_raw,
             !in_battle && vis.screen_family == "modal_confirm" && !dlg_txt.trim().is_empty(),
             sds_tie_signal,
             edge_blocked_now,
-        ) {
-            let discovered: HashSet<String> = self.graph.edges.keys().cloned().collect();
-            let ranked_cands = self.graph.rank_cognitive_candidates(
+            self.steps_since_progress,
+        );
+        let mut cached_ranked: Option<Vec<String>> = None;
+        if cog_ev.is_none() && !in_battle && eff_scr == "field_overworld" {
+            let cands = self.graph.rank_cognitive_candidates(
                 &self.graph.current_map,
                 is_loop == 1,
                 party_lv,
-                4,
+                8,
             );
+            if self.cognitive.should_orient(self.steps, cands.len(), true) {
+                cog_ev = Some("cap_change");
+            }
+            cached_ranked = Some(cands);
+        }
+        if let Some(ev) = cog_ev {
+            let discovered = self.graph.discovered_map_keys();
+            let ranked_cands = cached_ranked.unwrap_or_else(|| {
+                self.graph.rank_cognitive_candidates(
+                    &self.graph.current_map,
+                    is_loop == 1,
+                    party_lv,
+                    8,
+                )
+            });
             let opts = CognitiveManager::build_options(
                 ev,
                 &self.graph.current_map,
@@ -2500,6 +3823,10 @@ impl<'a> RustPilot<'a> {
                 macro_only_target,
                 self.room_exit_blocked,
             );
+            if let Some(ExploreGoal::TraverseEdge { edge_id, .. }) = &goal_opt {
+                let cid = crate::sds_nav::compute_component_id(map);
+                self.graph.note_portal_attempt(&map.map_key, cid, edge_id);
+            }
             if let Some(ExploreGoal::Interact { target, .. }) = &goal_opt {
                 if *target == map.player {
                     near_interactable = 1;
@@ -2509,8 +3836,8 @@ impl<'a> RustPilot<'a> {
         if std::env::var_os("PP_NAV_DEBUG").is_some() && !in_battle {
             if let Some(ref m) = map_opt {
                 eprintln!(
-                    "[NAV_DEBUG {stage} step={} map={} pos={:?} heal={} grind={} goal={:?} m_proto={}]",
-                    self.steps, m.map_key, m.player, need_heal_flag as u8, grind_mode as u8, goal_opt, move_dec.proto_name
+                    "[NAV_DEBUG {stage} step={} scr={eff_scr} vscr={} map={} pos={:?} heal={} grind={} goal={:?} m_proto={}]",
+                    self.steps, vis.screen_family, m.map_key, m.player, need_heal_flag as u8, grind_mode as u8, goal_opt, move_dec.proto_name
                 );
             }
         }
@@ -2579,31 +3906,196 @@ impl<'a> RustPilot<'a> {
             }
         };
 
-        if !in_battle && vis.screen_family == "shop_modal" && (vis.bottom_white_frac >= 0.35 || has_dl) && self.stuck < 4 {
-            self.send_and_wait(&[Button::B, Button::B], Some(5), Some(5), "model_vision_shop_exit")?;
-            return Ok(());
-        }
-        if !in_battle
-            && party_size > 0
-            && !has_dl
-            && !is_white_dialog_box
-            && !lvup_active
-            && matches!(vis.screen_family, "start_menu" | "bag_menu" | "pc_menu" | "party_menu")
-            && self.stuck < 6
-        {
-            self.send_and_wait(&[Button::B, Button::B], Some(5), Some(5), "model_vision_menu_exit")?;
-            return Ok(());
-        }
         let in_heal_center = !in_battle
             && map_opt
                 .as_ref()
                 .is_some_and(|m| m.is_ground_service_facility() && !self.graph.non_heal_hubs.contains(&m.map_key));
+        let can_bag_heal_now = !in_battle
+            && !eff_has_dl
+            && !is_white_dialog_box
+            && self.steps >= self.overworld_potion_cooldown_until
+            && !in_heal_center
+            && ((revives > 0 && first_fainted_idx.is_some())
+                || (potions > 0 && lowest_alive_ratio < 0.68));
+        if !in_battle
+            && party_size > 0
+            && !eff_has_dl
+            && eff_scr == "field_overworld"
+            && self.stuck < 3
+            && !(plan.label == "bag_use_potion" && can_bag_heal_now)
+        {
+            let policy_btn: Option<(Button, f32, char, i32, i32)> = match (self.models.indoor_policy.as_ref(), map_opt.as_ref()) {
+                (Some(pol), Some(m)) if Self::is_indoor_policy_room(m) => {
+                    self.indoor_policy_recent.retain(|e| e.0 == m.map_key);
+                    let pos = (
+                        st["player"]["position"]["x"].as_i64().unwrap_or(m.player.0 as i64) as i32,
+                        st["player"]["position"]["y"].as_i64().unwrap_or(m.player.1 as i64) as i32,
+                    );
+                    let (prev_ch, vc, h3) = self.sync_indoor_memory(&m.map_key, pos);
+                    let prompt = crate::world_nav::build_indoor_policy_prompt(&st, &m.map_key, pos, prev_ch, vc, &h3);
+                    match pol.predict(&prompt) {
+                        Ok((a, conf, _)) if a < pp_model::candle_gpu::INDOOR_ABSTAIN && conf >= 0.80 => {
+                            let (btn, dx, dy, act_ch) = match a {
+                                0 => (Some(Button::Up), 0, -1, 'u'),
+                                1 => (Some(Button::Down), 0, 1, 'd'),
+                                2 => (Some(Button::Left), -1, 0, 'l'),
+                                3 => (Some(Button::Right), 1, 0, 'r'),
+                                _ => (Some(Button::A), 0, 0, 'a'),
+                            };
+                            let repeats = btn
+                                .map(|b| {
+                                    self.indoor_policy_recent
+                                        .iter()
+                                        .filter(|e| e.1 == pos && e.2 == b)
+                                        .count()
+                                })
+                                .unwrap_or(0);
+                            let tile_passable = a >= 4
+                                || m.cell(m.player.0 + dx, m.player.1 + dy).is_some_and(|c| {
+                                    LiveMapData::is_walkable_tile(c)
+                                        || c == 'N'
+                                        || (c == '↓' && dy == 1)
+                                        || (c == '↑' && dy == -1)
+                                        || (c == '←' && dx == -1)
+                                        || (c == '→' && dx == 1)
+                                })
+                                || st["map"]["metatile_info"]
+                                    .get((7 + dy) as usize)
+                                    .and_then(|r| r.get((7 + dx) as usize))
+                                    .and_then(|c| c["behavior"].as_str())
+                                    .is_some_and(|b| !b.is_empty() && b != "NORMAL");
+                            let max_rep = if a >= 4 || m.has_puzzle_tiles { 3 } else { 2 };
+                            let passable = tile_passable || (m.has_puzzle_tiles && conf >= 0.90 && repeats == 0);
+                            let pos_recent_hits = self
+                                .indoor_policy_recent
+                                .iter()
+                                .rev()
+                                .take(12)
+                                .filter(|e| e.1 == pos)
+                                .count();
+                            let oscillating = !m.has_puzzle_tiles && a < 4 && pos_recent_hits >= 3;
+                            if std::env::var_os("PP_NAV_DEBUG").is_some() {
+                                eprintln!(
+                                    "[INDOOR_DEBUG step={} map={} pos={:?} scr={} a={} conf={:.3} pass={} rep={} osc={}]",
+                                    self.steps, m.map_key, pos, eff_scr, a, conf, passable, repeats, oscillating
+                                );
+                            }
+                            btn.filter(|_| passable && repeats < max_rep && !oscillating)
+                                .map(|b| (b, conf, act_ch, dx, dy))
+                        }
+                        Ok((a, conf, _)) => {
+                            if std::env::var_os("PP_NAV_DEBUG").is_some() {
+                                eprintln!(
+                                    "[INDOOR_DEBUG step={} map={} pos={:?} scr={} a={} conf={:.3} pass=false rep=0]",
+                                    self.steps, m.map_key, pos, eff_scr, a, conf
+                                );
+                            }
+                            None
+                        }
+                        _ => None,
+                    }
+                }
+                _ => None,
+            };
+            if let Some((btn, _conf, act_ch, dx, dy)) = policy_btn {
+                self.last_dir = btn;
+                self.last_action_was_move = btn != Button::A;
+                if btn != Button::A {
+                    self.prev_move_dir = Some(btn);
+                }
+                let mut stepping_onto_trigger = false;
+                let mut stepping_onto_ice = false;
+                if let Some(m) = map_opt.as_ref() {
+                    let pos = (
+                        st["player"]["position"]["x"].as_i64().unwrap_or(m.player.0 as i64) as i32,
+                        st["player"]["position"]["y"].as_i64().unwrap_or(m.player.1 as i64) as i32,
+                    );
+                    stepping_onto_trigger = btn != Button::A
+                        && self
+                            .graph
+                            .coord_triggers
+                            .get(&m.map_key)
+                            .is_some_and(|ts| ts.contains(&(pos.0 + dx, pos.1 + dy)));
+                    stepping_onto_ice = btn != Button::A
+                        && st["map"]["metatile_info"]
+                            .get((7 + dy) as usize)
+                            .and_then(|r| r.get((7 + dx) as usize))
+                            .and_then(|c| c["behavior"].as_str())
+                            .is_some_and(|b| b.contains("ICE"));
+                    if btn == Button::A {
+                        self.record_indoor_action(&m.map_key, pos, 'a');
+                        self.indoor_pending_turn = None;
+                    } else if !m.has_puzzle_tiles
+                        && (m.cell(m.player.0 + dx, m.player.1 + dy) == Some('D')
+                            || m.warps
+                                .iter()
+                                .any(|w| (w.x, w.y) == (m.player.0 + dx, m.player.1 + dy)))
+                    {
+                        self.indoor_pending_turn = Some((m.map_key.clone(), pos, act_ch));
+                    } else {
+                        self.indoor_pending_turn = None;
+                    }
+                    self.indoor_policy_recent.push((m.map_key.clone(), pos, btn));
+                    let recent_cap = if m.has_puzzle_tiles { 10 } else { 32 };
+                    while self.indoor_policy_recent.len() > recent_cap {
+                        self.indoor_policy_recent.remove(0);
+                    }
+                }
+                let (hf, rf) = if btn == Button::A {
+                    (6, 12)
+                } else if stepping_onto_trigger {
+                    // Floor-switch / coord-trigger scripts finish puzzle animations in ~45 frames.
+                    (12, 52)
+                } else if stepping_onto_ice {
+                    // Section-ending cracked/thin ice stairs animations settle cleanly without spurious bumps.
+                    (12, 20)
+                } else {
+                    (12, 10)
+                };
+                self.send_and_wait(&[btn], Some(hf), Some(rf), "model_indoor_policy")?;
+                return Ok(());
+            }
+        }
+        if !in_battle
+            && vis.screen_family == "shop_modal"
+            && (vis.bottom_white_frac >= 0.35 || has_dl)
+            && self.stuck < 4
+        {
+            if let Some(act) = self.menu_sds.select_action(&menu_scope, 6) {
+                self.exec_menu_action(act, "sds_shop_menu")?;
+                return Ok(());
+            }
+        }
+        let is_modal_no_dl = vis.screen_family == "modal_confirm" && !is_white_dialog_box && !has_dl;
+        if !in_battle
+            && party_size > 0
+            && !has_dl
+            && !lvup_active
+            && (matches!(vis.screen_family, "start_menu" | "bag_menu" | "pc_menu" | "party_menu")
+                || (is_modal_no_dl && self.modal_streak >= 2))
+            && !(plan.label == "bag_use_potion" && can_bag_heal_now)
+        {
+            let allow_start = is_modal_no_dl && self.modal_streak >= 3;
+            if let Some(act) = self.menu_sds.select_action_with_start(&menu_scope, 8, allow_start) {
+                if vis.screen_family == "start_menu" {
+                    self.bag_cursor_remembered = false;
+                }
+                self.exec_menu_action(act, "sds_menu")?;
+                return Ok(());
+            } else if !self.menu_sds.is_false_positive(&menu_scope) && self.stuck >= 3 {
+                if self.stuck % 6 == 0 {
+                    self.menu_sds.reset();
+                }
+                self.send_and_wait(&[Button::B], Some(5), Some(32), "model_menu_escape_b")?;
+                return Ok(());
+            }
+        }
         if is_forced_party_switch {
             if self.switch_phase == 0 {
                 self.switch_phase = 1;
-                self.send_and_wait(&[Button::B, Button::B], Some(4), Some(18), "model_battle_switch_back")?;
+                self.send_and_wait(&[Button::B], Some(4), Some(20), "model_battle_switch_back")?;
             } else {
-                self.switch_phase = 0;
+                self.switch_phase = 1;
                 self.send_and_wait(&[Button::Down], Some(4), Some(10), "model_battle_switch_next")?;
                 self.send_and_wait(&[Button::A], Some(4), Some(18), "model_battle_switch_menu")?;
                 self.send_and_wait(&[Button::A], Some(4), Some(28), "model_battle_switch_confirm")?;
@@ -2621,22 +4113,7 @@ impl<'a> RustPilot<'a> {
                         self.run_tries += 1;
                         self.send_and_wait(&[Button::B, Button::Down, Button::Right, Button::A], Some(4), Some(10), "model_battle_run")?;
                     } else {
-                        if self.last_battle_pp_sum > 0 && active_pp_sum == self.last_battle_pp_sum {
-                            self.stale_move_turns += 1;
-                        } else {
-                            self.stale_move_turns = 0;
-                        }
-                        self.last_battle_pp_sum = active_pp_sum;
-                        if self.stale_move_turns >= 3 {
-                            self.stale_move_turns = 0;
-                            self.send_and_wait(&[Button::B, Button::B, Button::B], Some(4), Some(6), "model_battle_submenu_escape")?;
-                        } else {
-                            let idx = best_move_slot(&st, &self.models.dex, self.battle_move_turns, in_arena_fight);
-                            self.battle_move_turns += 1;
-                            let (d1, d2) = move_dirs(idx);
-                            let seq_full = [d1, d2, Button::A, Button::A];
-                            self.send_and_wait(&seq_full, Some(4), Some(8), "model_battle_move")?;
-                        }
+                        self.execute_battle_moves_turn(&st, total_party_pp, in_arena_fight, None)?;
                     }
                 } else if is_battle_action_menu {
                     self.send_and_wait(&[Button::Up, Button::Left, Button::A], Some(4), Some(8), "model_battle_fight")?;
@@ -2645,75 +4122,48 @@ impl<'a> RustPilot<'a> {
                 }
                 return Ok(());
             }
-            "battle_bag_heal" if in_battle && is_battle_action_menu && potions > 0 && hp_ratio <= 0.45 && self.battle_potion_tries < 2 => {
+            "battle_bag_heal" if in_battle && is_battle_action_menu && potions > 0 && active_hp_ratio <= 0.45 && self.battle_potion_tries < 4 => {
                 self.battle_potion_tries += 1;
-                self.send_and_wait(&[Button::Up, Button::Right, Button::A], Some(4), Some(14), "model_battle_bag")?;
                 if let Some(slot) = first_potion_slot {
-                    for _ in 0..slot.min(6) {
-                        self.send_and_wait(&[Button::Down], Some(4), Some(4), "model_battle_bag_scroll")?;
-                    }
+                    let _ = self.execute_battle_bag_heal(slot)?;
+                    return Ok(());
                 }
-                self.send_and_wait(&[Button::A, Button::A], Some(5), Some(12), "model_battle_bag_use")?;
-                self.send_and_wait(&[Button::B, Button::B], Some(4), Some(6), "model_battle_bag_cleanup")?;
-                return Ok(());
             }
-            "bag_use_potion"
-                if !in_battle
-                    && !has_dl
-                    && !is_white_dialog_box
-                    && potions > 0
-                    && hp_ratio < 0.62
-                    && self.steps >= self.overworld_potion_cooldown_until =>
-            {
-                let pre_pot = potions;
-                self.send_and_wait(&[Button::Start], Some(5), Some(8), "model_ow_start")?;
-                self.send_and_wait(&[Button::Down, Button::A], Some(5), Some(14), "model_ow_bag")?;
-                if let Some(slot) = first_potion_slot {
-                    for _ in 0..slot.min(6) {
-                        self.send_and_wait(&[Button::Down], Some(4), Some(4), "model_ow_bag_scroll")?;
-                    }
+            "bag_use_potion" if can_bag_heal_now => {
+                let (slot_opt, target_opt) = if revives > 0 && first_fainted_idx.is_some() {
+                    (first_revive_slot, first_fainted_idx)
+                } else {
+                    (first_potion_slot, lowest_alive_idx)
+                };
+                let has_pokedex = st["game"]["progress_context"]["has_pokedex"].as_bool().unwrap_or(true);
+                if let (Some(slot), Some(target_idx)) = (slot_opt, target_opt) {
+                    let _ = self.execute_overworld_bag_heal(slot, target_idx, has_pokedex)?;
+                    return Ok(());
                 }
-                self.send_and_wait(&[Button::A, Button::A], Some(5), Some(14), "model_ow_bag_use")?;
-                self.send_and_wait(&[Button::B, Button::B, Button::B, Button::B], Some(4), Some(5), "model_ow_bag_exit")?;
-                let post_pot = self.client.get_state().map(|s| Self::inventory_summary(&s, &self.models.dex).0).unwrap_or(pre_pot);
-                if post_pot >= pre_pot {
-                    self.overworld_potion_cooldown_until = self.steps + 250;
-                }
-                return Ok(());
             }
             "battle_fight" | "battle_move_super_eff" | "battle_move_priority" | "battle_move_status" | "battle_party_switch" | "battle_bag_heal" | "battle_2v2_foe_focus" if in_battle => {
                 if is_battle_moves_menu {
-                    if self.last_battle_pp_sum > 0 && active_pp_sum == self.last_battle_pp_sum {
-                        self.stale_move_turns += 1;
-                    } else {
-                        self.stale_move_turns = 0;
-                    }
-                    self.last_battle_pp_sum = active_pp_sum;
-                    if self.stale_move_turns >= 3 {
-                        self.stale_move_turns = 0;
-                        self.send_and_wait(&[Button::B, Button::B, Button::B], Some(4), Some(6), "model_battle_submenu_escape")?;
-                    } else {
-                        let idx = best_move_slot(&st, &self.models.dex, self.battle_move_turns, in_arena_fight);
-                        self.battle_move_turns += 1;
-                        let (d1, d2) = move_dirs(idx);
-                        let seq = [d1, d2, Button::A];
-                        let rk = ReflexKey {
-                            screen: ScreenKind::BattleMoves,
-                            prototype_key_hash: idx as u64,
-                            layout_variant: 0,
-                            polarity: Polarity::Battle,
-                            semantic_target: plan.label.clone(),
-                        };
-                        let seq_full = [d1, d2, Button::A, Button::A];
-                        self.reflex.observe(&rk, &seq, true, true);
-                        self.send_and_wait(&seq_full, Some(4), Some(8), "model_battle_move")?;
-                    }
+                    self.execute_battle_moves_turn(&st, total_party_pp, in_arena_fight, Some(plan.label.as_str()))?;
                 } else if is_battle_action_menu {
                     if !must_fight && party_lv >= 6 && self.run_tries < max_run_tries {
                         self.run_tries += 1;
                         self.send_and_wait(&[Button::Down, Button::Right, Button::A], Some(4), Some(10), "model_battle_run")?;
                     } else {
-                        let idx = best_move_slot(&st, &self.models.dex, self.battle_move_turns, in_arena_fight);
+                        let bslot = if self.battle_is_double && self.battle_2v2_pick_slot == 1 {
+                            1
+                        } else {
+                            0
+                        };
+                        let idx = best_move_slot_with_target(
+                            &st,
+                            &self.models.dex,
+                            self.battle_move_turns,
+                            in_arena_fight,
+                            None,
+                            self.battle_is_double,
+                            bslot,
+                        )
+                        .0;
                         let seq = [Button::Up, Button::Left, Button::A];
                         let rk = ReflexKey {
                             screen: ScreenKind::BattleRoot,
@@ -2736,6 +4186,7 @@ impl<'a> RustPilot<'a> {
                         || has_dl
                         || is_white_dialog_box
                         || (vis.screen_family == "modal_confirm" && self.modal_streak >= 3 && self.stuck >= 3))
+                    && !(party_size > 0 && !lvup_active && !(in_heal_center && need_heal_flag) && self.ui_streak >= 55)
                     && (self.modal_streak == 0 || (in_heal_center && need_heal_flag) || self.modal_streak % 18 != 0) =>
             {
                 if party_size > 0
@@ -2775,11 +4226,29 @@ impl<'a> RustPilot<'a> {
             "modal_cancel_no" | "shop_abort_spinbox_exit" | "pc_withdraw_essential"
                 if !in_battle
                     && !lvup_active
-                    && party_size > 0
-                    && self.stuck < 6 =>
+                    && party_size > 0 =>
             {
-                self.send_and_wait(&[Button::B], Some(4), Some(4), "model_cancel_b")?;
-                return Ok(());
+                if !has_dl
+                    && !is_white_dialog_box
+                    && !matches!(
+                        vis.screen_family,
+                        "start_menu" | "bag_menu" | "pc_menu" | "party_menu"
+                    )
+                {
+                    if let Some(act) = self.menu_sds.select_action(&menu_scope, 8) {
+                        self.exec_menu_action(act, "sds_modal_menu")?;
+                        return Ok(());
+                    } else if vis.screen_family == "modal_confirm" && self.stuck >= 3 {
+                        if self.stuck % 6 == 0 {
+                            self.menu_sds.reset();
+                        }
+                        self.send_and_wait(&[Button::B], Some(5), Some(32), "model_modal_escape_b")?;
+                        return Ok(());
+                    }
+                } else if self.stuck < 6 {
+                    self.send_and_wait(&[Button::B], Some(4), Some(4), "model_cancel_b")?;
+                    return Ok(());
+                }
             }
             "dialog_advance_a" | "dialog_wait_spinner"
                 if !is_battle_action_menu
@@ -2793,25 +4262,27 @@ impl<'a> RustPilot<'a> {
             {
                 if in_battle {
                     self.advance_battle_nonmenu()?;
-                } else if !lvup_active && (party_size > 0 || map_opt.is_some())
-                    && self.same_pos_dialog_turns >= (if party_size == 0 { 25 } else if in_heal_center && need_heal_flag { 45 } else { 18 })
-                    && self.same_pos_dialog_turns % 2 == 0
-                {
-                    self.send_and_wait(&[Button::B; 4], Some(4), Some(4), "model_dialog_b_escape")?;
                 } else {
-                    self.send_and_wait(&[Button::A], Some(4), Some(3), "model_dialog_a")?;
+                    self.advance_or_escape_dialog(
+                        party_size,
+                        map_opt.is_some(),
+                        in_heal_center,
+                        need_heal_flag,
+                        lvup_active,
+                    )?;
                 }
                 return Ok(());
             }
             _ => {}
         }
         if !in_battle && (has_dl || is_white_dialog_box) {
-            let esc_turns = if party_size == 0 { 25 } else if in_heal_center && need_heal_flag { 45 } else { 18 };
-            if !lvup_active && (party_size > 0 || map_opt.is_some()) && self.same_pos_dialog_turns >= esc_turns && self.same_pos_dialog_turns % 2 == 0 {
-                self.send_and_wait(&[Button::B; 4], Some(4), Some(4), "model_dialog_b_escape")?;
-            } else {
-                self.send_and_wait(&[Button::A], Some(4), Some(3), "model_dialog_a")?;
-            }
+            self.advance_or_escape_dialog(
+                party_size,
+                map_opt.is_some(),
+                in_heal_center,
+                need_heal_flag,
+                lvup_active,
+            )?;
             return Ok(());
         }
 
@@ -2821,22 +4292,7 @@ impl<'a> RustPilot<'a> {
                 self.run_tries += 1;
                 self.send_and_wait(&[Button::Down, Button::Right, Button::A], Some(4), Some(10), "model_battle_run")?;
             } else if in_battle && is_battle_moves_menu {
-                if self.last_battle_pp_sum > 0 && active_pp_sum == self.last_battle_pp_sum {
-                    self.stale_move_turns += 1;
-                } else {
-                    self.stale_move_turns = 0;
-                }
-                self.last_battle_pp_sum = active_pp_sum;
-                if self.stale_move_turns >= 3 {
-                    self.stale_move_turns = 0;
-                    self.send_and_wait(&[Button::B, Button::B, Button::B], Some(4), Some(6), "model_battle_submenu_escape")?;
-                } else {
-                    let idx = best_move_slot(&st, &self.models.dex, self.battle_move_turns, in_arena_fight);
-                    self.battle_move_turns += 1;
-                    let (d1, d2) = move_dirs(idx);
-                    let seq_full = [d1, d2, Button::A, Button::A];
-                    self.send_and_wait(&seq_full, Some(4), Some(8), "model_battle_move")?;
-                }
+                self.execute_battle_moves_turn(&st, total_party_pp, in_arena_fight, None)?;
             } else if in_battle && is_battle_action_menu {
                 self.send_and_wait(&[Button::Up, Button::Left, Button::A], Some(4), Some(8), "model_battle_fight")?;
             } else if in_battle {
@@ -2851,10 +4307,10 @@ impl<'a> RustPilot<'a> {
                 self.send_and_wait(&[Button::Start, Button::A], Some(6), Some(8), "model_title_start")?;
             } else if party_size > 0 && st["game"]["game_state"].as_str() == Some("overworld") && !has_dl && !is_white_dialog_box {
                 let probes: [&[Button]; 4] = [
+                    &[Button::Up, Button::Up],
                     &[Button::Down, Button::Down, Button::Down],
                     &[Button::Right, Button::Down, Button::Down],
                     &[Button::Left, Button::Down, Button::Down],
-                    &[Button::Up, Button::Up],
                 ];
                 let seq = probes[(self.vision_steps as usize) % probes.len()];
                 self.send_and_wait(seq, Some(15), Some(1), "model_gridless_probe")?;
@@ -2871,7 +4327,10 @@ impl<'a> RustPilot<'a> {
                 || !self.graph.blocked_border_tiles.is_empty()
                 || self.room_exit_blocked
             {
+                let repeated_unbox = self.last_unbox_reset.as_ref() == Some(&(cur_loc_key.clone(), map.player));
+                self.last_unbox_reset = Some((cur_loc_key.clone(), map.player));
                 self.graph.virtual_obstacles.clear();
+                self.graph.blocked_obj_tiles.clear();
                 self.graph.blocked_moves.clear();
                 self.graph.blocked_edges.clear();
                 self.graph.blocked_border_tiles.clear();
@@ -2879,12 +4338,50 @@ impl<'a> RustPilot<'a> {
                 self.stuck = 0;
                 if is_white_dialog_box || is_real_ui {
                     self.send_and_wait(&[Button::B], Some(5), Some(5), "model_unbox_b")?;
+                } else if repeated_unbox {
+                    if let Some(step_btn) = self.pick_sidestep_button(&map, true) {
+                        self.last_dir = step_btn;
+                        self.last_action_was_move = true;
+                        self.send_and_wait(&[step_btn], Some(10), Some(8), "model_unbox_sidestep")?;
+                    }
                 }
                 return Ok(());
             }
+            if self.stuck >= 3 && !is_white_dialog_box && !is_real_ui {
+                if let Some(step_btn) = self.pick_sidestep_button(&map, self.stuck < 6) {
+                    self.last_dir = step_btn;
+                    self.last_action_was_move = true;
+                    self.send_and_wait(&[step_btn], Some(10), Some(8), "model_explore_sidestep")?;
+                    return Ok(());
+                }
+            }
+            self.stuck += 1;
             self.send_and_wait(&[Button::A], Some(4), Some(4), "model_explore_a")?;
             return Ok(());
         };
+        if self
+            .last_unbox_reset
+            .as_ref()
+            .is_some_and(|(m, p)| m != &cur_loc_key || *p != map.player)
+        {
+            self.last_unbox_reset = None;
+        }
+
+        if party_size > 0
+            && !in_battle
+            && !has_dl
+            && !is_white_dialog_box
+            && !lvup_active
+            && self.stuck >= 6
+            && self.stuck % 3 == 0
+        {
+            let hidden_scope = format!("{cur_loc_key}@{rx},{ry}#hidden_ui#l{luma_bin}");
+            if let Some(act) = self.menu_sds.select_action_with_start(&hidden_scope, 6, true) {
+                self.exec_menu_action(act, "sds_hidden_ui")?;
+                self.graph.active_goal = None;
+                return Ok(());
+            }
+        }
 
         // General unstick if stuck on an undetected menu/PC/dialog in overworld (never press A on PC when party_size > 0)
         if (vis.screen_family == "field_overworld" || self.last_action_was_move)
@@ -3003,6 +4500,9 @@ impl<'a> RustPilot<'a> {
                         };
                         let tries = self.interact_attempts.entry(key.clone()).or_insert(0);
                         *tries += 1;
+                        if !opened && map.connections.is_empty() && !map.has_service_counter() && (map.width * map.height) <= 150 {
+                            self.graph.missing_npc_sweep_maps.insert(map.map_key.clone());
+                        }
                         if opened || *tries >= 3 {
                             self.graph.mark_interacted(key, map.connections.is_empty());
                             self.graph.sds.observe_outcome(opened, &map.map_key, &map.map_key);
@@ -3026,11 +4526,12 @@ impl<'a> RustPilot<'a> {
                         Some(&self.graph.blocked_moves),
                     );
                     if path.is_empty() {
-                        if self.graph.virtual_obstacles.is_empty() && self.graph.blocked_moves.is_empty() {
+                        let tries = self.interact_attempts.entry(key.clone()).or_insert(0);
+                        *tries += 1;
+                        if (self.graph.virtual_obstacles.is_empty() && self.graph.blocked_moves.is_empty())
+                            || *tries >= 2
+                        {
                             self.graph.mark_interacted(key, map.connections.is_empty());
-                        } else {
-                            self.graph.virtual_obstacles.clear();
-                            self.graph.blocked_moves.clear();
                         }
                         self.graph.active_goal = None;
                         if self.stuck >= 2 {
@@ -3091,7 +4592,7 @@ impl<'a> RustPilot<'a> {
                     }
                 }
             }
-            ExploreGoal::TraverseEdge { dest_key: _, edge_id, tile, push } => {
+            ExploreGoal::TraverseEdge { dest_key, edge_id, tile, push } => {
                 self.last_edge_goal = Some((map.map_key.clone(), edge_id.clone()));
                 if map.player == tile {
                     self.near_edge = Some((map.map_key.clone(), edge_id.clone()));
@@ -3101,15 +4602,26 @@ impl<'a> RustPilot<'a> {
                         if !edge_id.contains("->border:") {
                             self.edge_moved_since_ui = true;
                         }
-                        let st2 = self.client.get_state()?;
-                        let st2_battle = st2["game"]["is_in_battle"].as_bool().unwrap_or(false);
-                        let loc2 = LiveMapData::canonical_key(st2["player"]["location"].as_str().unwrap_or(""));
+                        let mut st2 = self.client.get_state()?;
+                        let mut st2_battle = st2["game"]["is_in_battle"].as_bool().unwrap_or(false);
+                        let mut loc2 = LiveMapData::canonical_key(st2["player"]["location"].as_str().unwrap_or(""));
                         let (ox2, oy2) = self.subgrid_origin.get(&map.map_key).copied().unwrap_or((0, 0));
-                        let st2_pos = (
+                        let mut st2_pos = (
                             st2["player"]["position"]["x"].as_i64().unwrap_or(map.player.0 as i64) as i32 - ox2,
                             st2["player"]["position"]["y"].as_i64().unwrap_or(map.player.1 as i64) as i32 - oy2,
                         );
-                        if !st2_battle && loc2 == map.map_key && st2_pos == map.player {
+                        if dest_key == map.map_key && !st2_battle && loc2 == map.map_key && st2_pos == map.player {
+                            self.send_and_wait(&[Button::A], Some(6), Some(14), "model_warp_interact")?;
+                            st2 = self.client.get_state()?;
+                            st2_battle = st2["game"]["is_in_battle"].as_bool().unwrap_or(false);
+                            loc2 = LiveMapData::canonical_key(st2["player"]["location"].as_str().unwrap_or(""));
+                            st2_pos = (
+                                st2["player"]["position"]["x"].as_i64().unwrap_or(map.player.0 as i64) as i32 - ox2,
+                                st2["player"]["position"]["y"].as_i64().unwrap_or(map.player.1 as i64) as i32 - oy2,
+                            );
+                        }
+                        let jumped2 = (st2_pos.0 - map.player.0).abs() + (st2_pos.1 - map.player.1).abs() >= 2;
+                        if !st2_battle && loc2 == map.map_key && !jumped2 && st2_pos == map.player {
                             // Multi-wall warp push: try any other wall-facing direction from `tile` before marking blocked
                             let mut warped = false;
                             if !edge_id.contains("->border:") {
@@ -3130,7 +4642,12 @@ impl<'a> RustPilot<'a> {
                                         let loc_w = LiveMapData::canonical_key(
                                             st_w["player"]["location"].as_str().unwrap_or(""),
                                         );
-                                        if st_w["game"]["is_in_battle"].as_bool().unwrap_or(false) || loc_w != map.map_key {
+                                        let wpos = (
+                                            st_w["player"]["position"]["x"].as_i64().unwrap_or(map.player.0 as i64) as i32 - ox2,
+                                            st_w["player"]["position"]["y"].as_i64().unwrap_or(map.player.1 as i64) as i32 - oy2,
+                                        );
+                                        let jumped = (wpos.0 - map.player.0).abs() + (wpos.1 - map.player.1).abs() >= 2;
+                                        if st_w["game"]["is_in_battle"].as_bool().unwrap_or(false) || loc_w != map.map_key || jumped {
                                             warped = true;
                                             break;
                                         }
@@ -3153,7 +4670,7 @@ impl<'a> RustPilot<'a> {
                                         self.graph.active_goal = None;
                                         let cnt = self.edge_ui_interrupts.entry(edge_id.clone()).or_insert(0);
                                         *cnt += 1;
-                                        if *cnt >= 12 {
+                                        if *cnt >= 4 {
                                             self.graph.mark_edge_blocked(edge_id);
                                             self.graph.sds.observe_outcome(false, &map.map_key, &map.map_key);
                                         }
@@ -3570,6 +5087,96 @@ pub fn run_live_bridge(
     Ok(0)
 }
 
+#[allow(clippy::too_many_arguments)]
+pub fn run_stage(
+    url: &str,
+    repo: &Path,
+    stage_name: &str,
+    load_state: Option<&str>,
+    offset_frames: u32,
+    target_badges: Option<u32>,
+    target_champion: bool,
+    save_next_state: Option<&str>,
+    report_out: Option<&Path>,
+    max_iters: usize,
+    cognitive_url: Option<String>,
+    vram_mode: VramMode,
+    jev_preset: &str,
+    rag: bool,
+    raon_model_dir: Option<&Path>,
+) -> Result<i32> {
+    let use_native_jev = cognitive_url.as_ref().is_none_or(|s| s.trim().is_empty());
+    let models = PilotModels::load_with_opts(repo, vram_mode, raon_model_dir, jev_preset, rag, use_native_jev)?;
+    let client = ContinualHarnessClient::new(url, GameTitle::Emerald);
+    if let Some(st_path) = load_state.filter(|s| !s.trim().is_empty()) {
+        client.load_state(st_path)?;
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        if offset_frames > 0 {
+            std::thread::sleep(std::time::Duration::from_millis((offset_frames as u64 * 1000) / 80));
+        }
+    }
+    let mut pilot = RustPilot::new_with_cognitive(&client, &models, cognitive_url);
+    pilot.total_gba_frames += offset_frames as u64;
+    let t0 = Instant::now();
+    let mut cleared = false;
+    let mut saved_next: Option<String> = None;
+
+    for _ in 0..max_iters {
+        let done = pilot.completed_set().unwrap_or_default();
+        pilot.step_once(stage_name, done.len())?;
+        let is_done = (target_champion && pilot.last_is_champion)
+            || target_badges.is_some_and(|tb| pilot.last_seen_badges >= tb);
+        if is_done {
+            cleared = true;
+            if let Some(sp) = save_next_state.filter(|s| !s.trim().is_empty()) {
+                client.save_state(sp)?;
+                saved_next = Some(sp.to_string());
+            }
+            break;
+        }
+    }
+
+    let wall_s = t0.elapsed().as_secs_f64();
+    let in_game_s = pilot.total_gba_frames as f64 / 60.0;
+    let passed = cleared && pilot.vision_wd == 0;
+    println!(
+        "[STAGE {stage_name} (offset={offset_frames}f)] {} badges={} champion={} steps={} in_game={:.1}s wall={:.1}s cog={} wd={}",
+        if passed { "PASS" } else { "FAIL" },
+        pilot.last_seen_badges,
+        pilot.last_is_champion,
+        pilot.steps,
+        in_game_s,
+        wall_s,
+        pilot.cognitive.calls,
+        pilot.vision_wd
+    );
+    if let Some(out_path) = report_out {
+        if let Some(parent) = out_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let report = json!({
+            "schema": "stage-run/1",
+            "stage": stage_name,
+            "passed": passed,
+            "offset_frames": offset_frames,
+            "steps": pilot.steps,
+            "in_game_60fps_s": (in_game_s * 100.0).round() / 100.0,
+            "wall_clock_s": (wall_s * 100.0).round() / 100.0,
+            "badges": pilot.last_seen_badges,
+            "is_champion": pilot.last_is_champion,
+            "battles_seen": pilot.battles_seen,
+            "cognitive_calls": pilot.cognitive.calls,
+            "cognitive_hits_live": pilot.cognitive.hits_live,
+            "cognitive_hits_vulkan": pilot.cognitive.hits_vulkan,
+            "cognitive_fallbacks": pilot.cognitive.fallbacks,
+            "vision_watchdog_triggers": pilot.vision_wd,
+            "saved_next_state": saved_next,
+        });
+        std::fs::write(out_path, serde_json::to_string_pretty(&report)?)?;
+    }
+    Ok(if passed { 0 } else { 1 })
+}
+
 pub fn run_jev_verify(
     repo: &Path,
     vram_mode: VramMode,
@@ -3620,6 +5227,146 @@ pub fn run_jev_extract(
     Ok(0)
 }
 
+fn send_http_json(stream: &mut std::net::TcpStream, status: &str, body: &Value) {
+    use std::io::Write;
+    let payload = body.to_string();
+    let hdr = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        payload.len()
+    );
+    let _ = stream.write_all(hdr.as_bytes());
+    let _ = stream.write_all(payload.as_bytes());
+    let _ = stream.flush();
+}
+
+pub fn run_jev_serve(
+    repo: &Path,
+    port: u16,
+    vram_mode: VramMode,
+    jev_preset: &str,
+    rag: bool,
+    raon_model_dir: Option<&Path>,
+) -> Result<i32> {
+    use std::io::Read;
+    let _ = vram_mode;
+    let default_raon = std::path::PathBuf::from(r"C:\Users\lp\.cache\raon-1-nano-local");
+    let model_dir = raon_model_dir.unwrap_or(default_raon.as_path());
+    let je = RaonVulkanJevEngine::load(repo, model_dir, jev_preset, rag)?;
+    let addr = format!("127.0.0.1:{port}");
+    let listener = std::net::TcpListener::bind(&addr).with_context(|| format!("bind {addr}"))?;
+    println!(
+        "[JEV_SERVE] listening on http://{addr} dev={} weights_vram_mb={:.1}",
+        je.device_desc, je.weights_vram_mb
+    );
+    let mut served = 0usize;
+    for conn in listener.incoming() {
+        let Ok(mut stream) = conn else { continue };
+        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+        let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(5)));
+        let mut buf: Vec<u8> = Vec::with_capacity(4096);
+        let mut tmp = [0u8; 2048];
+        let mut hdr_end = None;
+        loop {
+            match stream.read(&mut tmp) {
+                Ok(0) => break,
+                Ok(n) => {
+                    buf.extend_from_slice(&tmp[..n]);
+                    if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        hdr_end = Some(pos);
+                        break;
+                    }
+                    if buf.len() > 262_144 {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        let Some(pos) = hdr_end else {
+            send_http_json(&mut stream, "400 Bad Request", &json!({"error": "incomplete headers"}));
+            continue;
+        };
+        let (req_line, content_len) = {
+            let hdr_str = String::from_utf8_lossy(&buf[..pos]);
+            let mut lines = hdr_str.lines();
+            let req = lines.next().unwrap_or("").to_string();
+            let mut clen = 0usize;
+            for line in lines {
+                if let Some((k, v)) = line.split_once(':') {
+                    if k.trim().eq_ignore_ascii_case("content-length") {
+                        clen = v.trim().parse::<usize>().unwrap_or(0);
+                    }
+                }
+            }
+            (req, clen)
+        };
+        let body_start = pos + 4;
+        while buf.len() < body_start + content_len {
+            match stream.read(&mut tmp) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    buf.extend_from_slice(&tmp[..n]);
+                    if buf.len() > 1_048_576 {
+                        break;
+                    }
+                }
+            }
+        }
+        if req_line.starts_with("GET /health") {
+            send_http_json(
+                &mut stream,
+                "200 OK",
+                &json!({
+                    "status": "ok",
+                    "device": je.device_desc,
+                    "weights_vram_mb": je.weights_vram_mb,
+                    "served": served,
+                }),
+            );
+            continue;
+        }
+        if !req_line.starts_with("POST /plan") {
+            send_http_json(&mut stream, "404 Not Found", &json!({"error": "unknown route"}));
+            continue;
+        }
+        let body_slice = &buf[body_start..buf.len().min(body_start + content_len)];
+        let Ok(req_json) = serde_json::from_slice::<Value>(body_slice) else {
+            send_http_json(&mut stream, "400 Bad Request", &json!({"error": "invalid json"}));
+            continue;
+        };
+        let task = req_json["task"].as_str().unwrap_or("Select next macro subgoal");
+        let facts = &req_json["facts"];
+        let options: Vec<String> = req_json["options"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+            .unwrap_or_default();
+        let disc: HashSet<String> = req_json["discovered_maps"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+            .unwrap_or_default();
+        match je.score_pointer(task, facts, &options, &disc) {
+            Ok(res) => {
+                served += 1;
+                send_http_json(
+                    &mut stream,
+                    "200 OK",
+                    &json!({
+                        "selected_option": res.selected_option,
+                        "selected_idx": res.selected_idx,
+                        "confidence": res.confidence,
+                        "scores": res.probs,
+                        "elapsed_ms": res.elapsed_ms,
+                    }),
+                );
+            }
+            Err(e) => {
+                send_http_json(&mut stream, "500 Internal Server Error", &json!({"error": format!("{e:#}")}));
+            }
+        }
+    }
+    Ok(0)
+}
+
 #[cfg(test)]
 mod battle_tests {
     use super::*;
@@ -3645,7 +5392,33 @@ mod battle_tests {
                 }
             }
         });
-        assert_eq!(best_move_slot(&st, &dex, 0, true), 2);
+        assert_eq!(best_move_slot(&st, &dex, 0, true, None), 2);
+    }
+
+    #[test]
+    fn best_move_slot_rotates_away_from_stale_blocked_slot() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let dex = Gen3DexDb::load(&repo);
+        let st = json!({
+            "player": {
+                "party": [{
+                    "species_name": "Swampert",
+                    "current_hp": 200,
+                    "max_hp": 200,
+                    "moves": ["SURF", "EARTHQUAKE", "ICE_BEAM", "CRUNCH"],
+                    "move_pp": [15, 10, 10, 15]
+                }]
+            },
+            "game": {
+                "battle_info": {
+                    "is_trainer_battle": true,
+                    "can_escape": false
+                }
+            }
+        });
+        let first = best_move_slot(&st, &dex, 0, true, None);
+        let rotated = best_move_slot(&st, &dex, 1, true, Some(first));
+        assert_ne!(rotated, first, "blocked slot {first} must rotate to another valid attacking move");
     }
 
     #[test]
@@ -3654,5 +5427,448 @@ mod battle_tests {
         assert!(capture_guard_blocks(0.015, 0.02));
         // Real live Dewford Gym frame measured mean_luma=0.0172 while player center spotlight is bright
         assert!(!capture_guard_blocks(0.0172, 0.12));
+    }
+
+    #[test]
+    fn party_stats_uses_whole_party_hp_when_lead_fainted() {
+        let single = json!({
+            "player": {"party": [{"species_name": "Mudkip", "level": 12, "current_hp": 18, "max_hp": 36}]}
+        });
+        let (n1, lv1, r1, s1) = RustPilot::party_stats(&single);
+        assert_eq!((n1, lv1, s1.as_str()), (1, 12, "Mudkip"));
+        assert!((r1 - 0.5).abs() < 1e-4);
+
+        let multi = json!({
+            "player": {
+                "party": [
+                    {"species_name": "Blaziken", "level": 66, "current_hp": 0, "max_hp": 200},
+                    {"species_name": "Swampert", "level": 65, "current_hp": 200, "max_hp": 200},
+                    {"species_name": "Gardevoir", "level": 64, "current_hp": 100, "max_hp": 200}
+                ]
+            }
+        });
+        let (n2, lv2, r2, s2) = RustPilot::party_stats(&multi);
+        assert_eq!((n2, lv2, s2.as_str()), (3, 65, "Swampert"));
+        assert!((r2 - 0.5).abs() < 1e-4);
+    }
+
+    #[test]
+    fn party_heal_targets_detects_fainted_and_lowest_alive_and_active_battler() {
+        let st = json!({
+            "player": {
+                "party": [
+                    {"species_name": "Blaziken", "level": 66, "current_hp": 0, "max_hp": 200},
+                    {"species_name": "Swampert", "level": 65, "current_hp": 180, "max_hp": 200},
+                    {"species_name": "Gardevoir", "level": 64, "current_hp": 60, "max_hp": 200}
+                ]
+            },
+            "game": {
+                "battle_info": {
+                    "player_pokemon": {"current_hp": 40, "max_hp": 200}
+                }
+            }
+        });
+        let (active_r, lowest_r, fainted_idx, lowest_idx) = RustPilot::party_heal_targets(&st);
+        assert!((active_r - 0.2).abs() < 1e-4);
+        assert!((lowest_r - 0.3).abs() < 1e-4);
+        assert_eq!(fainted_idx, Some(0));
+        assert_eq!(lowest_idx, Some(2));
+    }
+
+    #[test]
+    fn party_heal_targets_ignores_fainted_stale_battle_info() {
+        let st = json!({
+            "player": {
+                "party": [
+                    {"species_name": "Blaziken", "level": 67, "current_hp": 0, "max_hp": 200},
+                    {"species_name": "Swampert", "level": 67, "current_hp": 0, "max_hp": 200},
+                    {"species_name": "Manectric", "level": 64, "current_hp": 191, "max_hp": 191}
+                ]
+            },
+            "game": {
+                "battle_info": {
+                    "player_pokemon": {"current_hp": 0, "max_hp": 200}
+                }
+            }
+        });
+        let (active_r, lowest_r, fainted_idx, lowest_idx) = RustPilot::party_heal_targets(&st);
+        assert!((active_r - 1.0).abs() < 1e-4);
+        assert!((lowest_r - 1.0).abs() < 1e-4);
+        assert_eq!(fainted_idx, Some(0));
+        assert_eq!(lowest_idx, None);
+    }
+
+    #[test]
+    fn start_menu_bag_downs_resyncs_on_failure_and_uses_remembered_cursor() {
+        assert_eq!(RustPilot::start_menu_bag_downs(false, true, 0), 2);
+        assert_eq!(RustPilot::start_menu_bag_downs(false, false, 0), 1);
+        assert_eq!(RustPilot::start_menu_bag_downs(true, true, 0), 0);
+        // On prior failure, fall back to deterministic Pokedex offset instead of stepping +1 onto SAVE/OPTION
+        assert_eq!(RustPilot::start_menu_bag_downs(true, true, 1), 2);
+        assert_eq!(RustPilot::start_menu_bag_downs(false, true, 2), 2);
+        assert_eq!(RustPilot::start_menu_bag_downs(true, false, 1), 1);
+    }
+
+    #[test]
+    fn proto_family_maps_battle_bag_heal_to_bag_menu() {
+        assert_eq!(PilotModels::proto_family("battle_bag_heal"), "bag_menu");
+        assert_eq!(PilotModels::proto_family("bag_use_potion"), "bag_menu");
+        assert_eq!(PilotModels::proto_family("battle_fight"), "battle_root");
+    }
+
+    #[test]
+    fn warp_settle_done_waits_for_dark_fade_and_post_arrival_stability() {
+        assert!(!RustPilot::warp_settle_done(false, 1));
+        assert!(!RustPilot::warp_settle_done(false, 17));
+        assert!(RustPilot::warp_settle_done(false, 18));
+        assert!(!RustPilot::warp_settle_done(true, 0));
+        assert!(!RustPilot::warp_settle_done(true, 1));
+        assert!(RustPilot::warp_settle_done(true, 2));
+    }
+
+    #[test]
+    fn bag_heal_retry_cooldown_scans_all_start_slots_then_backs_off() {
+        for streak in 1..=6 {
+            assert_eq!(RustPilot::bag_heal_retry_cooldown(streak), 2);
+        }
+        assert_eq!(RustPilot::bag_heal_retry_cooldown(7), 120);
+        assert_eq!(RustPilot::bag_heal_retry_cooldown(8), 120);
+    }
+
+    #[test]
+    fn is_map_pos_out_of_bounds_allows_in_bounds_vertical_drop() {
+        let row = vec!['.'; 15];
+        let mut m = LiveMapData {
+            location: "TEST".to_string(),
+            map_key: "TEST".to_string(),
+            player: (10, 6),
+            grid: vec![row; 21],
+            width: 15,
+            height: 21,
+            warps: vec![],
+            objects: vec![],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        assert!(!RustPilot::is_map_pos_out_of_bounds(&m));
+        m.player = (-1, 6);
+        assert!(RustPilot::is_map_pos_out_of_bounds(&m));
+        m.player = (15, 6);
+        assert!(RustPilot::is_map_pos_out_of_bounds(&m));
+    }
+
+    #[test]
+    fn advance_indoor_memory_state_tracks_truth_and_handles_interrupts_and_jumps() {
+        let mut mem_map = String::new();
+        let mut last_xy = None;
+        let mut prev_act = 'n';
+        let mut hist = VecDeque::from(['n', 'n', 'n']);
+        let mut visits = HashMap::new();
+        let mut recent = Vec::new();
+
+        // Enter room at (8, 12)
+        let r0 = RustPilot::advance_indoor_memory_state(
+            &mut mem_map, &mut last_xy, &mut prev_act, &mut hist, &mut visits, &mut recent,
+            "GYM", (8, 12), Button::Up,
+        );
+        assert_eq!(r0, ('n', 0, "nnn".to_string()));
+
+        // Multi-step batch Up*2 from (8, 12) to (8, 10) commits both steps cleanly
+        let r1 = RustPilot::advance_indoor_memory_state(
+            &mut mem_map, &mut last_xy, &mut prev_act, &mut hist, &mut visits, &mut recent,
+            "GYM", (8, 10), Button::Up,
+        );
+        assert_eq!(r1, ('u', 0, "nuu".to_string()));
+        assert_eq!(visits.get(&(8, 12)), Some(&1));
+        assert_eq!(visits.get(&(8, 11)), Some(&1));
+
+        // Step to (8, 9)
+        let r2 = RustPilot::advance_indoor_memory_state(
+            &mut mem_map, &mut last_xy, &mut prev_act, &mut hist, &mut visits, &mut recent,
+            "GYM", (8, 9), Button::Up,
+        );
+        assert_eq!(r2, ('u', 0, "uuu".to_string()));
+
+        // Interrupted step (battle/bump keeps position at (8, 9)): must NOT alter vc/prev/h3
+        recent.push(("GYM".into(), (8, 9), Button::Down));
+        let r_same = RustPilot::advance_indoor_memory_state(
+            &mut mem_map, &mut last_xy, &mut prev_act, &mut hist, &mut visits, &mut recent,
+            "GYM", (8, 9), Button::Down,
+        );
+        assert_eq!(r_same, ('u', 0, "uuu".to_string()));
+
+        // Intra-map teleport jump |dx|+|dy| >= 4 resets visits, prev, h3, and recent
+        let r_jump = RustPilot::advance_indoor_memory_state(
+            &mut mem_map, &mut last_xy, &mut prev_act, &mut hist, &mut visits, &mut recent,
+            "GYM", (8, 18), Button::Down,
+        );
+        assert_eq!(r_jump, ('n', 0, "nnn".to_string()));
+        assert!(visits.is_empty());
+        assert!(recent.is_empty());
+    }
+
+    #[test]
+    fn consume_pending_indoor_turn_updates_inplace_rotation_once() {
+        let mut mem_map = "PETALBURGCITYGYM".to_string();
+        let mut last_xy = Some((1, 106));
+        let mut prev_act = 'l';
+        let mut hist = VecDeque::from(['l', 'l', 'l']);
+        let mut visits = HashMap::new();
+        let mut recent = Vec::new();
+        let mut pending = Some(("PETALBURGCITYGYM".to_string(), (1, 106), 'u'));
+
+        let step = |pending: &mut Option<(String, (i32, i32), char)>,
+                    mem_map: &mut String,
+                    last_xy: &mut Option<(i32, i32)>,
+                    prev_act: &mut char,
+                    hist: &mut VecDeque<char>,
+                    visits: &mut HashMap<(i32, i32), u8>,
+                    recent: &mut Vec<(String, (i32, i32), Button)>| {
+            let base = RustPilot::advance_indoor_memory_state(
+                mem_map, last_xy, prev_act, hist, visits, recent,
+                "PETALBURGCITYGYM", (1, 106), Button::Up,
+            );
+            RustPilot::consume_pending_indoor_turn(
+                mem_map, prev_act, hist, visits, pending, "PETALBURGCITYGYM", (1, 106),
+            )
+            .unwrap_or(base)
+        };
+
+        let r1 = step(&mut pending, &mut mem_map, &mut last_xy, &mut prev_act, &mut hist, &mut visits, &mut recent);
+        assert_eq!(r1, ('u', 1, "llu".to_string()));
+        assert!(pending.is_none());
+
+        // Second sync in the same step must be idempotent.
+        let r2 = step(&mut pending, &mut mem_map, &mut last_xy, &mut prev_act, &mut hist, &mut visits, &mut recent);
+        assert_eq!(r2, ('u', 1, "llu".to_string()));
+    }
+
+    #[test]
+    fn effective_screen_family_rejects_battle_ui_outside_battle() {
+        assert_eq!(
+            RustPilot::effective_screen_family(false, false, "battle_root", false, false),
+            "field_overworld"
+        );
+        assert_eq!(
+            RustPilot::effective_screen_family(false, true, "battle_moves", false, false),
+            "field_overworld"
+        );
+        assert_eq!(
+            RustPilot::effective_screen_family(false, false, "battle_root", true, false),
+            "dialog"
+        );
+        assert_eq!(
+            RustPilot::effective_screen_family(false, false, "battle_moves", false, true),
+            "dialog"
+        );
+        assert_eq!(
+            RustPilot::effective_screen_family(true, false, "field_overworld", false, false),
+            "battle_root"
+        );
+        assert_eq!(
+            RustPilot::effective_screen_family(true, true, "battle_root", false, false),
+            "battle_moves"
+        );
+        assert_eq!(
+            RustPilot::effective_screen_family(false, false, "shop_modal", false, false),
+            "shop_modal_4depth"
+        );
+    }
+
+    #[test]
+    fn best_move_slot_avoids_ally_hit_in_double_battle() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let dex = Gen3DexDb::load(&repo);
+        let st = json!({
+            "player": {
+                "party": [
+                    {
+                        "species_name": "Swampert",
+                        "current_hp": 184,
+                        "max_hp": 184,
+                        "moves": ["SURF", "ICE_BEAM", "EARTHQUAKE", "CRUNCH"],
+                        "move_pp": [15, 10, 10, 15]
+                    },
+                    {
+                        "species_name": "Gardevoir",
+                        "current_hp": 149,
+                        "max_hp": 149,
+                        "moves": ["PSYCHIC"],
+                        "move_pp": [10]
+                    }
+                ]
+            },
+            "game": {
+                "battle_info": {
+                    "is_trainer_battle": true,
+                    "is_double_battle": true,
+                    "can_escape": false
+                }
+            }
+        });
+        assert_eq!(best_move_slot(&st, &dex, 0, true, None), 0, "must pick Surf (BOTH_FOES) over Earthquake (FOES_AND_ALLY)");
+
+        let st_no_surf = json!({
+            "player": {
+                "party": [
+                    {
+                        "species_name": "Swampert",
+                        "current_hp": 184,
+                        "max_hp": 184,
+                        "moves": ["SURF", "ICE_BEAM", "EARTHQUAKE", "CRUNCH"],
+                        "move_pp": [0, 10, 10, 15]
+                    },
+                    {
+                        "species_name": "Gardevoir",
+                        "current_hp": 149,
+                        "max_hp": 149,
+                        "moves": ["PSYCHIC"],
+                        "move_pp": [10]
+                    }
+                ]
+            },
+            "game": {
+                "battle_info": {
+                    "is_trainer_battle": true,
+                    "is_double_battle": true,
+                    "can_escape": false
+                }
+            }
+        });
+        assert_eq!(best_move_slot(&st_no_surf, &dex, 0, true, None), 1, "must pick Ice Beam over Earthquake in 2v2 when Surf is out of PP");
+    }
+
+    #[test]
+    fn best_move_slot_never_falls_back_to_zero_pp_slot_when_only_status_move_has_pp() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let dex = Gen3DexDb::load(&repo);
+        let st = json!({
+            "player": {
+                "party": [{
+                    "species_name": "Combusken",
+                    "current_hp": 52,
+                    "max_hp": 67,
+                    "moves": ["SAND_ATTACK", "DOUBLE_KICK", "FOCUS_ENERGY", "EMBER"],
+                    "move_pp": [0, 0, 30, 0]
+                }]
+            }
+        });
+        assert_eq!(
+            best_move_slot(&st, &dex, 2, true, None),
+            2,
+            "when only status move FOCUS_ENERGY at slot 2 has PP>0, must return 2 instead of falling back to 0-PP slot 0"
+        );
+    }
+
+    #[test]
+    fn frame_phash16_distinguishes_distinct_layouts() {
+        let mut a = vec![20u8; 40 * 40 * 3];
+        let mut b = vec![20u8; 40 * 40 * 3];
+        for y in 0..20usize {
+            for x in 0..20usize {
+                let ia = (y * 40 + x) * 3;
+                a[ia..ia + 3].copy_from_slice(&[240, 240, 240]);
+                let ib = ((y + 20) * 40 + (x + 20)) * 3;
+                b[ib..ib + 3].copy_from_slice(&[240, 240, 240]);
+            }
+        }
+        assert_ne!(frame_phash16(&a, 40, 40), frame_phash16(&b, 40, 40));
+    }
+
+    #[test]
+    fn menu_scope_separates_start_pokenav_and_match_call() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let models = PilotModels::load_with_opts(&repo, VramMode::JevOnly, None, "zena", false, false)
+            .expect("load CPU vision models");
+        let ui_dir = repo.join("custom-rust").join("knowledge").join("ui_frames");
+        let scope_of = |fname: &str| -> String {
+            let bytes = std::fs::read(ui_dir.join(fname)).expect("read png");
+            let (w, h, rgb) = pp_bridge::decode_png_rgb(&bytes).expect("decode png");
+            let vis = models.eval_frame(&rgb, w, h).expect("eval_frame");
+            let phash = frame_phash16(&rgb, w, h);
+            RustPilot::menu_scope_key("RUSTBOROCITY", 12, 17, &vis, phash)
+        };
+        let s_start = scope_of("11_start_menu.png");
+        let s_pokenav = scope_of("40_pokenav_main.png");
+        let s_match = scope_of("41_pokenav_matchcall.png");
+        assert_ne!(s_start, s_pokenav);
+        assert_ne!(s_start, s_match);
+        assert_ne!(s_pokenav, s_match);
+    }
+
+    #[test]
+    fn detect_visual_double_battle_handles_2v2_and_1v1() {
+        let mut img_2v2 = vec![40u8; 240 * 160 * 3];
+        let fill_rect = |buf: &mut [u8], x0: usize, x1: usize, y0: usize, y1: usize, rgb: [u8; 3]| {
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let i = (y * 240 + x) * 3;
+                    buf[i..i + 3].copy_from_slice(&rgb);
+                }
+            }
+        };
+        for (cx0, cx1, cy0, cy1, hx0, hx1, hy0, hy1) in [
+            (16, 100, 8, 18, 28, 60, 18, 28),
+            (4, 88, 33, 43, 16, 48, 43, 53),
+            (140, 224, 66, 76, 152, 184, 76, 86),
+            (152, 236, 91, 101, 164, 196, 101, 111),
+        ] {
+            fill_rect(&mut img_2v2, cx0, cx1, cy0, cy1, [248, 248, 216]);
+            fill_rect(&mut img_2v2, hx0, hx0 + 8, hy0, hy0 + 4, [220, 90, 40]);
+            let _ = (hx1, hy1);
+        }
+        assert_eq!(detect_visual_double_battle(&img_2v2, 240, 160), (true, true));
+
+        let mut img_1v1 = vec![40u8; 240 * 160 * 3];
+        fill_rect(&mut img_1v1, 16, 100, 8, 18, [248, 248, 216]);
+        fill_rect(&mut img_1v1, 28, 36, 18, 22, [220, 90, 40]);
+        fill_rect(&mut img_1v1, 140, 224, 66, 76, [248, 248, 216]);
+        fill_rect(&mut img_1v1, 152, 160, 76, 80, [220, 90, 40]);
+        assert_eq!(detect_visual_double_battle(&img_1v1, 240, 160), (false, false));
+    }
+
+    #[test]
+    fn double_battle_vis_selects_surf_and_second_ally_move() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let dex = Gen3DexDb::load(&repo);
+        let st = json!({
+            "player": {
+                "party": [
+                    {
+                        "species_name": "Swampert",
+                        "current_hp": 184,
+                        "max_hp": 184,
+                        "moves": ["SURF", "ICE_BEAM", "EARTHQUAKE", "CRUNCH"],
+                        "move_pp": [15, 10, 10, 15]
+                    },
+                    {
+                        "species_name": "Gardevoir",
+                        "current_hp": 149,
+                        "max_hp": 149,
+                        "moves": ["PSYCHIC", "THUNDERBOLT", "SHADOW_BALL", "CALM_MIND"],
+                        "move_pp": [10, 15, 15, 20]
+                    }
+                ]
+            },
+            "game": {
+                "battle_info": {
+                    "is_double_battle": false,
+                    "battle_type_flags": 0,
+                    "player_pokemon": {
+                        "species": "Swampert",
+                        "current_hp": 184,
+                        "max_hp": 184,
+                        "moves": ["SURF", "ICE_BEAM", "EARTHQUAKE", "CRUNCH"],
+                        "move_pp": [15, 10, 10, 15]
+                    }
+                }
+            }
+        });
+        let (s0, t0) = best_move_slot_with_target(&st, &dex, 0, true, None, true, 0);
+        assert_eq!(s0, 0, "Swampert must pick SURF over EARTHQUAKE in visual 2v2");
+        assert_eq!(t0, crate::dex_db::MoveTarget::BothFoes);
+        let (s1, t1) = best_move_slot_with_target(&st, &dex, 1, true, None, true, 1);
+        assert_eq!(s1, 0, "2nd active ally Gardevoir must pick PSYCHIC");
+        assert_eq!(t1, crate::dex_db::MoveTarget::Single);
     }
 }
