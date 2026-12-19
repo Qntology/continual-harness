@@ -16,7 +16,10 @@ impl TraceRecorder {
         if let Some(p) = path.parent() {
             fs::create_dir_all(p)?;
         }
-        Ok(TraceRecorder { w: BufWriter::new(File::create(path)?), count: 0 })
+        Ok(TraceRecorder {
+            w: BufWriter::new(File::create(path)?),
+            count: 0,
+        })
     }
     pub fn record(&mut self, r: &TraceRecord) -> Result<()> {
         serde_json::to_writer(&mut self.w, r)?;
@@ -45,10 +48,18 @@ pub fn read_trace(path: &Path) -> Result<Vec<TraceRecord>> {
 
 /// Replays records through a deterministic decision closure and returns indices where it disagrees
 /// with the recorded `selected_plan` label (empty = identical decisions).
-pub fn replay_decisions<F: FnMut(&TraceRecord) -> Option<String>>(records: &[TraceRecord], mut decide: F) -> Vec<usize> {
+pub fn replay_decisions<F: FnMut(&TraceRecord) -> Option<String>>(
+    records: &[TraceRecord],
+    mut decide: F,
+) -> Vec<usize> {
     let mut diffs = vec![];
     for (i, r) in records.iter().enumerate() {
-        let recorded = r.selected_plan.as_ref().and_then(|p| p.get("label")).and_then(|l| l.as_str()).map(|s| s.to_string());
+        let recorded = r
+            .selected_plan
+            .as_ref()
+            .and_then(|p| p.get("label"))
+            .and_then(|l| l.as_str())
+            .map(|s| s.to_string());
         if decide(r) != recorded {
             diffs.push(i);
         }
@@ -66,7 +77,11 @@ mod tests {
         let p = std::env::temp_dir().join("pp_trace_test").join("t.jsonl");
         let mut rec = TraceRecorder::create(&p).unwrap();
         for i in 0..3u64 {
-            let r = TraceRecord { frame_seq: i, selected_plan: Some(json!({"label": format!("L{i}")})), ..Default::default() };
+            let r = TraceRecord {
+                frame_seq: i,
+                selected_plan: Some(json!({"label": format!("L{i}")})),
+                ..Default::default()
+            };
             rec.record(&r).unwrap();
         }
         assert_eq!(rec.finish().unwrap(), 3);

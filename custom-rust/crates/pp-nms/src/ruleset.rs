@@ -40,25 +40,153 @@ pub fn type_exists(rs: Ruleset, t: PType) -> bool {
 fn modern(a: PType, d: PType) -> f32 {
     let row: &[(PType, f32)] = match a {
         Normal => &[(Rock, 0.5), (Ghost, 0.0), (Steel, 0.5)],
-        Fire => &[(Fire, 0.5), (Water, 0.5), (Grass, 2.0), (Ice, 2.0), (Bug, 2.0), (Rock, 0.5), (Dragon, 0.5), (Steel, 2.0)],
-        Water => &[(Fire, 2.0), (Water, 0.5), (Grass, 0.5), (Ground, 2.0), (Rock, 2.0), (Dragon, 0.5)],
-        Electric => &[(Water, 2.0), (Electric, 0.5), (Grass, 0.5), (Ground, 0.0), (Flying, 2.0), (Dragon, 0.5)],
-        Grass => &[(Fire, 0.5), (Water, 2.0), (Grass, 0.5), (Poison, 0.5), (Ground, 2.0), (Flying, 0.5), (Bug, 0.5), (Rock, 2.0), (Dragon, 0.5), (Steel, 0.5)],
-        Ice => &[(Fire, 0.5), (Water, 0.5), (Grass, 2.0), (Ice, 0.5), (Ground, 2.0), (Flying, 2.0), (Dragon, 2.0), (Steel, 0.5)],
-        Fighting => &[(Normal, 2.0), (Ice, 2.0), (Poison, 0.5), (Flying, 0.5), (Psychic, 0.5), (Bug, 0.5), (Rock, 2.0), (Ghost, 0.0), (Dark, 2.0), (Steel, 2.0), (Fairy, 0.5)],
-        Poison => &[(Grass, 2.0), (Poison, 0.5), (Ground, 0.5), (Rock, 0.5), (Ghost, 0.5), (Steel, 0.0), (Fairy, 2.0)],
-        Ground => &[(Fire, 2.0), (Electric, 2.0), (Grass, 0.5), (Poison, 2.0), (Flying, 0.0), (Bug, 0.5), (Rock, 2.0), (Steel, 2.0)],
-        Flying => &[(Electric, 0.5), (Grass, 2.0), (Fighting, 2.0), (Bug, 2.0), (Rock, 0.5), (Steel, 0.5)],
-        Psychic => &[(Fighting, 2.0), (Poison, 2.0), (Psychic, 0.5), (Dark, 0.0), (Steel, 0.5)],
-        Bug => &[(Fire, 0.5), (Grass, 2.0), (Fighting, 0.5), (Poison, 0.5), (Flying, 0.5), (Psychic, 2.0), (Ghost, 0.5), (Dark, 2.0), (Steel, 0.5), (Fairy, 0.5)],
-        Rock => &[(Fire, 2.0), (Ice, 2.0), (Fighting, 0.5), (Ground, 0.5), (Flying, 2.0), (Bug, 2.0), (Steel, 0.5)],
+        Fire => &[
+            (Fire, 0.5),
+            (Water, 0.5),
+            (Grass, 2.0),
+            (Ice, 2.0),
+            (Bug, 2.0),
+            (Rock, 0.5),
+            (Dragon, 0.5),
+            (Steel, 2.0),
+        ],
+        Water => &[
+            (Fire, 2.0),
+            (Water, 0.5),
+            (Grass, 0.5),
+            (Ground, 2.0),
+            (Rock, 2.0),
+            (Dragon, 0.5),
+        ],
+        Electric => &[
+            (Water, 2.0),
+            (Electric, 0.5),
+            (Grass, 0.5),
+            (Ground, 0.0),
+            (Flying, 2.0),
+            (Dragon, 0.5),
+        ],
+        Grass => &[
+            (Fire, 0.5),
+            (Water, 2.0),
+            (Grass, 0.5),
+            (Poison, 0.5),
+            (Ground, 2.0),
+            (Flying, 0.5),
+            (Bug, 0.5),
+            (Rock, 2.0),
+            (Dragon, 0.5),
+            (Steel, 0.5),
+        ],
+        Ice => &[
+            (Fire, 0.5),
+            (Water, 0.5),
+            (Grass, 2.0),
+            (Ice, 0.5),
+            (Ground, 2.0),
+            (Flying, 2.0),
+            (Dragon, 2.0),
+            (Steel, 0.5),
+        ],
+        Fighting => &[
+            (Normal, 2.0),
+            (Ice, 2.0),
+            (Poison, 0.5),
+            (Flying, 0.5),
+            (Psychic, 0.5),
+            (Bug, 0.5),
+            (Rock, 2.0),
+            (Ghost, 0.0),
+            (Dark, 2.0),
+            (Steel, 2.0),
+            (Fairy, 0.5),
+        ],
+        Poison => &[
+            (Grass, 2.0),
+            (Poison, 0.5),
+            (Ground, 0.5),
+            (Rock, 0.5),
+            (Ghost, 0.5),
+            (Steel, 0.0),
+            (Fairy, 2.0),
+        ],
+        Ground => &[
+            (Fire, 2.0),
+            (Electric, 2.0),
+            (Grass, 0.5),
+            (Poison, 2.0),
+            (Flying, 0.0),
+            (Bug, 0.5),
+            (Rock, 2.0),
+            (Steel, 2.0),
+        ],
+        Flying => &[
+            (Electric, 0.5),
+            (Grass, 2.0),
+            (Fighting, 2.0),
+            (Bug, 2.0),
+            (Rock, 0.5),
+            (Steel, 0.5),
+        ],
+        Psychic => &[
+            (Fighting, 2.0),
+            (Poison, 2.0),
+            (Psychic, 0.5),
+            (Dark, 0.0),
+            (Steel, 0.5),
+        ],
+        Bug => &[
+            (Fire, 0.5),
+            (Grass, 2.0),
+            (Fighting, 0.5),
+            (Poison, 0.5),
+            (Flying, 0.5),
+            (Psychic, 2.0),
+            (Ghost, 0.5),
+            (Dark, 2.0),
+            (Steel, 0.5),
+            (Fairy, 0.5),
+        ],
+        Rock => &[
+            (Fire, 2.0),
+            (Ice, 2.0),
+            (Fighting, 0.5),
+            (Ground, 0.5),
+            (Flying, 2.0),
+            (Bug, 2.0),
+            (Steel, 0.5),
+        ],
         Ghost => &[(Normal, 0.0), (Psychic, 2.0), (Ghost, 2.0), (Dark, 0.5)],
         Dragon => &[(Dragon, 2.0), (Steel, 0.5), (Fairy, 0.0)],
-        Dark => &[(Fighting, 0.5), (Psychic, 2.0), (Ghost, 2.0), (Dark, 0.5), (Fairy, 0.5)],
-        Steel => &[(Fire, 0.5), (Water, 0.5), (Electric, 0.5), (Ice, 2.0), (Rock, 2.0), (Steel, 0.5), (Fairy, 2.0)],
-        Fairy => &[(Fire, 0.5), (Fighting, 2.0), (Poison, 0.5), (Dragon, 2.0), (Dark, 2.0), (Steel, 0.5)],
+        Dark => &[
+            (Fighting, 0.5),
+            (Psychic, 2.0),
+            (Ghost, 2.0),
+            (Dark, 0.5),
+            (Fairy, 0.5),
+        ],
+        Steel => &[
+            (Fire, 0.5),
+            (Water, 0.5),
+            (Electric, 0.5),
+            (Ice, 2.0),
+            (Rock, 2.0),
+            (Steel, 0.5),
+            (Fairy, 2.0),
+        ],
+        Fairy => &[
+            (Fire, 0.5),
+            (Fighting, 2.0),
+            (Poison, 0.5),
+            (Dragon, 2.0),
+            (Dark, 2.0),
+            (Steel, 0.5),
+        ],
     };
-    row.iter().find(|(t, _)| *t == d).map(|(_, m)| *m).unwrap_or(1.0)
+    row.iter()
+        .find(|(t, _)| *t == d)
+        .map(|(_, m)| *m)
+        .unwrap_or(1.0)
 }
 
 /// Single-type effectiveness for the given ruleset. Non-existent types behave as neutral (1.0).
@@ -106,7 +234,9 @@ pub fn move_category(rs: Ruleset, t: PType, modern_cat: MoveCategory) -> MoveCat
         return modern_cat;
     }
     match t {
-        Normal | Fighting | Poison | Ground | Flying | Bug | Rock | Ghost | Steel => MoveCategory::Physical,
+        Normal | Fighting | Poison | Ground | Flying | Bug | Rock | Ghost | Steel => {
+            MoveCategory::Physical
+        }
         _ => MoveCategory::Special,
     }
 }
@@ -262,8 +392,12 @@ pub enum LeadPolicy {
 /// Emerald overworld lead-slot policy (encounter-rate and phone-call effects).
 pub fn lead_policy(ab: Ability) -> LeadPolicy {
     match ab {
-        Ability::Intimidate | Ability::KeenEye | Ability::Stench | Ability::SandVeil => LeadPolicy::Prefer,
-        Ability::Illuminate | Ability::ArenaTrap | Ability::Swarm | Ability::LightningRod => LeadPolicy::Forbid,
+        Ability::Intimidate | Ability::KeenEye | Ability::Stench | Ability::SandVeil => {
+            LeadPolicy::Prefer
+        }
+        Ability::Illuminate | Ability::ArenaTrap | Ability::Swarm | Ability::LightningRod => {
+            LeadPolicy::Forbid
+        }
         _ => LeadPolicy::Neutral,
     }
 }
@@ -285,42 +419,103 @@ mod tests {
         assert_eq!(effectiveness(Ruleset::Gen3, Ghost, Steel), 0.5);
         assert_eq!(effectiveness(Ruleset::Gen3, Dark, Steel), 0.5);
         assert_eq!(effectiveness(Ruleset::Gen9, Ghost, Steel), 1.0);
-        assert!(!type_exists(Ruleset::Gen1, Steel) && type_exists(Ruleset::Gen3, Dark) && !type_exists(Ruleset::Gen3, Fairy));
+        assert!(
+            !type_exists(Ruleset::Gen1, Steel)
+                && type_exists(Ruleset::Gen3, Dark)
+                && !type_exists(Ruleset::Gen3, Fairy)
+        );
     }
 
     #[test]
     fn dual_type_zero_wins() {
         // Water/Ground (Swampert-like) takes 0x from Electric
-        assert_eq!(dual_effectiveness(Ruleset::Gen3, Electric, Water, Some(Ground)), 0.0);
-        assert_eq!(dual_effectiveness(Ruleset::Gen3, Grass, Water, Some(Ground)), 4.0);
+        assert_eq!(
+            dual_effectiveness(Ruleset::Gen3, Electric, Water, Some(Ground)),
+            0.0
+        );
+        assert_eq!(
+            dual_effectiveness(Ruleset::Gen3, Grass, Water, Some(Ground)),
+            4.0
+        );
         // Dark/Ghost has no weakness in Gen3 other than... Fighting 0.5 x Ghost 0? check zero via ghost
-        assert_eq!(dual_effectiveness(Ruleset::Gen3, Fighting, Dark, Some(Ghost)), 0.0);
+        assert_eq!(
+            dual_effectiveness(Ruleset::Gen3, Fighting, Dark, Some(Ghost)),
+            0.0
+        );
     }
 
     #[test]
     fn physical_special_split_by_type() {
-        for t in [Normal, Fighting, Poison, Ground, Flying, Bug, Rock, Ghost, Steel] {
-            assert_eq!(move_category(Ruleset::Gen3, t, MoveCategory::Special), MoveCategory::Physical);
+        for t in [
+            Normal, Fighting, Poison, Ground, Flying, Bug, Rock, Ghost, Steel,
+        ] {
+            assert_eq!(
+                move_category(Ruleset::Gen3, t, MoveCategory::Special),
+                MoveCategory::Physical
+            );
         }
         for t in [Fire, Water, Electric, Grass, Ice, Psychic, Dragon, Dark] {
-            assert_eq!(move_category(Ruleset::Gen1, t, MoveCategory::Physical), MoveCategory::Special);
+            assert_eq!(
+                move_category(Ruleset::Gen1, t, MoveCategory::Physical),
+                MoveCategory::Special
+            );
         }
-        assert_eq!(move_category(Ruleset::Gen9, Ghost, MoveCategory::Special), MoveCategory::Special);
+        assert_eq!(
+            move_category(Ruleset::Gen9, Ghost, MoveCategory::Special),
+            MoveCategory::Special
+        );
     }
 
     #[test]
     fn gen3_abilities() {
         let c = AttackCtx::default();
-        assert_eq!(ability_immunity(Ruleset::Gen3, Ability::Levitate, Ground, c), Some(0.0));
-        assert_eq!(ability_immunity(Ruleset::Gen3, Ability::VoltAbsorb, Electric, c), Some(0.0));
-        assert_eq!(ability_immunity(Ruleset::Gen3, Ability::LightningRod, Electric, c), None);
-        assert_eq!(ability_immunity(Ruleset::Gen9, Ability::LightningRod, Electric, c), Some(0.0));
-        assert_eq!(ability_immunity(Ruleset::Gen3, Ability::FlashFire, Fire, AttackCtx { defender_frozen: true, is_will_o_wisp: false }), None);
-        assert_eq!(ability_immunity(Ruleset::Gen3, Ability::FlashFire, Fire, AttackCtx { defender_frozen: false, is_will_o_wisp: true }), None);
+        assert_eq!(
+            ability_immunity(Ruleset::Gen3, Ability::Levitate, Ground, c),
+            Some(0.0)
+        );
+        assert_eq!(
+            ability_immunity(Ruleset::Gen3, Ability::VoltAbsorb, Electric, c),
+            Some(0.0)
+        );
+        assert_eq!(
+            ability_immunity(Ruleset::Gen3, Ability::LightningRod, Electric, c),
+            None
+        );
+        assert_eq!(
+            ability_immunity(Ruleset::Gen9, Ability::LightningRod, Electric, c),
+            Some(0.0)
+        );
+        assert_eq!(
+            ability_immunity(
+                Ruleset::Gen3,
+                Ability::FlashFire,
+                Fire,
+                AttackCtx {
+                    defender_frozen: true,
+                    is_will_o_wisp: false
+                }
+            ),
+            None
+        );
+        assert_eq!(
+            ability_immunity(
+                Ruleset::Gen3,
+                Ability::FlashFire,
+                Fire,
+                AttackCtx {
+                    defender_frozen: false,
+                    is_will_o_wisp: true
+                }
+            ),
+            None
+        );
         assert!(sturdy_blocks_ohko(Ruleset::Gen3, Ability::Sturdy));
         assert!(!sturdy_survives_at_full_hp(Ruleset::Gen3, Ability::Sturdy));
         assert!(sturdy_survives_at_full_hp(Ruleset::Gen9, Ability::Sturdy));
-        assert!(!lightning_rod_boosts_spa(Ruleset::Gen3, Ability::LightningRod));
+        assert!(!lightning_rod_boosts_spa(
+            Ruleset::Gen3,
+            Ability::LightningRod
+        ));
         assert_eq!(ability_damage_mult(Ability::ThickFat, Ice), 0.5);
     }
 
@@ -329,17 +524,33 @@ mod tests {
         assert!(flee_blocked(Ability::ShadowTag, &[Normal], Ability::None));
         assert!(flee_blocked(Ability::ArenaTrap, &[Normal], Ability::None));
         assert!(!flee_blocked(Ability::ArenaTrap, &[Flying], Ability::None));
-        assert!(!flee_blocked(Ability::ArenaTrap, &[Normal], Ability::Levitate));
+        assert!(!flee_blocked(
+            Ability::ArenaTrap,
+            &[Normal],
+            Ability::Levitate
+        ));
         assert!(flee_blocked(Ability::MagnetPull, &[Steel], Ability::None));
         assert!(!flee_blocked(Ability::MagnetPull, &[Fire], Ability::None));
     }
 
     #[test]
     fn doubles_and_items() {
-        assert_eq!(spread_multiplier(Ruleset::Gen3, SpreadKind::SpreadFoes, 2), 0.5);
-        assert_eq!(spread_multiplier(Ruleset::Gen3, SpreadKind::SpreadFoes, 1), 1.0);
-        assert_eq!(spread_multiplier(Ruleset::Gen9, SpreadKind::SpreadFoes, 2), 0.75);
-        assert_eq!(spread_multiplier(Ruleset::Gen3, SpreadKind::AllField, 2), 1.0);
+        assert_eq!(
+            spread_multiplier(Ruleset::Gen3, SpreadKind::SpreadFoes, 2),
+            0.5
+        );
+        assert_eq!(
+            spread_multiplier(Ruleset::Gen3, SpreadKind::SpreadFoes, 1),
+            1.0
+        );
+        assert_eq!(
+            spread_multiplier(Ruleset::Gen9, SpreadKind::SpreadFoes, 2),
+            0.75
+        );
+        assert_eq!(
+            spread_multiplier(Ruleset::Gen3, SpreadKind::AllField, 2),
+            1.0
+        );
         assert!((screen_multiplier(true) - 0.6667).abs() < 1e-3);
         assert_eq!(sitrus_heal(Ruleset::Gen3, 200), 30);
         assert_eq!(sitrus_heal(Ruleset::Gen9, 200), 50);

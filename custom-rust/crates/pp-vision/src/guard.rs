@@ -8,7 +8,9 @@ pub const BLACK_FRAME_RATIO: f32 = 0.995;
 pub const BLACKOUT_FRAMES: u32 = 3;
 
 pub fn black_frame(luma: &[u8]) -> bool {
-    !luma.is_empty() && luma.iter().filter(|v| **v <= BLACK_LUMA_MAX).count() as f32 >= BLACK_FRAME_RATIO * luma.len() as f32
+    !luma.is_empty()
+        && luma.iter().filter(|v| **v <= BLACK_LUMA_MAX).count() as f32
+            >= BLACK_FRAME_RATIO * luma.len() as f32
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,7 +31,12 @@ impl CaptureGuard {
     pub fn new() -> CaptureGuard {
         CaptureGuard::default()
     }
-    pub fn observe(&mut self, window: &str, capture_protected: bool, luma: &[u8]) -> CaptureVerdict {
+    pub fn observe(
+        &mut self,
+        window: &str,
+        capture_protected: bool,
+        luma: &[u8],
+    ) -> CaptureVerdict {
         if self.window.as_deref() != Some(window) {
             self.window = Some(window.to_string());
             self.black_run = 0;
@@ -68,7 +75,11 @@ pub struct SpinnerSuppressor {
 
 impl SpinnerSuppressor {
     pub fn new() -> SpinnerSuppressor {
-        SpinnerSuppressor { window_ms: 2000, min_toggles: 2, state: HashMap::new() }
+        SpinnerSuppressor {
+            window_ms: 2000,
+            min_toggles: 2,
+            state: HashMap::new(),
+        }
     }
     fn key(r: &Rect) -> (i32, i32) {
         let (cx, cy) = r.center();
@@ -86,7 +97,9 @@ impl SpinnerSuppressor {
         }
     }
     pub fn is_spinner(&self, rect: &Rect) -> bool {
-        self.state.get(&Self::key(rect)).map_or(false, |e| e.1 >= self.min_toggles)
+        self.state
+            .get(&Self::key(rect))
+            .map_or(false, |e| e.1 >= self.min_toggles)
     }
 }
 
@@ -109,7 +122,11 @@ impl LiveNavPassPlanner {
     }
     /// First frame of a new screen_key forces a full scan.
     pub fn plan(&mut self, screen: ScreenKind) -> PerforationPolicy {
-        let p = if self.last == Some(screen) { PerforationPolicy::Auto } else { PerforationPolicy::Off };
+        let p = if self.last == Some(screen) {
+            PerforationPolicy::Auto
+        } else {
+            PerforationPolicy::Off
+        };
         self.last = Some(screen);
         p
     }
@@ -130,12 +147,24 @@ mod tests {
         let mut g = CaptureGuard::new();
         assert_eq!(g.observe("emu", false, &black), CaptureVerdict::Skip);
         assert_eq!(g.observe("emu", false, &black), CaptureVerdict::Skip);
-        assert_eq!(g.observe("emu", false, &black), CaptureVerdict::Blocked { by_flag: false });
-        assert_eq!(g.observe("emu", false, &dark_mode), CaptureVerdict::Readable);
+        assert_eq!(
+            g.observe("emu", false, &black),
+            CaptureVerdict::Blocked { by_flag: false }
+        );
+        assert_eq!(
+            g.observe("emu", false, &dark_mode),
+            CaptureVerdict::Readable
+        );
         assert_eq!(g.observe("emu", false, &black), CaptureVerdict::Skip);
-        assert_eq!(g.observe("emu", false, &dark_mode), CaptureVerdict::Readable);
+        assert_eq!(
+            g.observe("emu", false, &dark_mode),
+            CaptureVerdict::Readable
+        );
         assert!(!g.in_blackout());
-        assert_eq!(g.observe("x", true, &dark_mode), CaptureVerdict::Blocked { by_flag: true });
+        assert_eq!(
+            g.observe("x", true, &dark_mode),
+            CaptureVerdict::Blocked { by_flag: true }
+        );
     }
 
     #[test]

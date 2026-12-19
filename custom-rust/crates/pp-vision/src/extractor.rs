@@ -1,7 +1,10 @@
 //! Deterministic pixel extractor (no model): guard -> align -> ink grid -> halo -> candidates.
 //! The screen classifier here is a heuristic; the learned head replaces it in MVP-B.
 
-use crate::{align_frame_to_merge_grid, black_frame, halo_1hop_mask, luma_from_rgb, surface_signature, transform_for, CaptureGuard, CaptureVerdict};
+use crate::{
+    align_frame_to_merge_grid, black_frame, halo_1hop_mask, luma_from_rgb, surface_signature,
+    transform_for, CaptureGuard, CaptureVerdict,
+};
 use pp_types::{GameTitle, Rect, ScreenKind};
 use serde::{Deserialize, Serialize};
 
@@ -70,7 +73,11 @@ pub struct DeterministicPixelExtractor {
 
 impl DeterministicPixelExtractor {
     pub fn new(title: GameTitle) -> Self {
-        DeterministicPixelExtractor { title, guard: CaptureGuard::new(), ink_thresh: 24 }
+        DeterministicPixelExtractor {
+            title,
+            guard: CaptureGuard::new(),
+            ink_thresh: 24,
+        }
     }
 
     /// Dialog box = bright, low-variance band across the lower third.
@@ -92,12 +99,16 @@ impl DeterministicPixelExtractor {
 
     fn feature_for(cell_luma: &[u8], c: u32, r: u32) -> Vec<f32> {
         // deterministic pseudo-embedding: seeded LCG projection of the cell statistics
-        let mean = cell_luma.iter().map(|&v| v as f32).sum::<f32>() / cell_luma.len().max(1) as f32 / 255.0;
+        let mean = cell_luma.iter().map(|&v| v as f32).sum::<f32>()
+            / cell_luma.len().max(1) as f32
+            / 255.0;
         let mx = cell_luma.iter().copied().max().unwrap_or(0) as f32 / 255.0;
         let mut s = 0x9E3779B97F4A7C15u64 ^ ((c as u64) << 32) ^ r as u64;
         let mut v = Vec::with_capacity(768);
         for i in 0..768 {
-            s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             let rnd = ((s >> 33) as f32 / (1u64 << 31) as f32) - 0.5;
             v.push(rnd * 0.1 + if i % 2 == 0 { mean } else { mx });
         }
@@ -120,8 +131,12 @@ impl VisionExtractor for DeterministicPixelExtractor {
         if verdict != CaptureVerdict::Readable || black_frame(&luma) {
             return blank;
         }
-        let Some(t) = transform_for(self.title) else { return blank };
-        let Ok((al, aw, ah)) = align_frame_to_merge_grid(rgb, w, h, self.title) else { return blank };
+        let Some(t) = transform_for(self.title) else {
+            return blank;
+        };
+        let Ok((al, aw, ah)) = align_frame_to_merge_grid(rgb, w, h, self.title) else {
+            return blank;
+        };
         let al_luma = luma_from_rgb(&al);
         let screen = hint.unwrap_or_else(|| Self::heuristic_screen(&luma, w, h));
         let (cols, rows, cp) = (t.cols as usize, t.rows as usize, t.cell_px);
@@ -135,27 +150,46 @@ impl VisionExtractor for DeterministicPixelExtractor {
                         cell.push(al_luma[((r as u32 * cp + y) * aw + c as u32 * cp + x) as usize]);
                     }
                 }
-                let (mn, mx) = (cell.iter().min().copied().unwrap_or(0), cell.iter().max().copied().unwrap_or(0));
+                let (mn, mx) = (
+                    cell.iter().min().copied().unwrap_or(0),
+                    cell.iter().max().copied().unwrap_or(0),
+                );
                 active[r * cols + c] = mx - mn > self.ink_thresh;
                 cells_luma[r * cols + c] = cell;
             }
         }
         let keep = halo_1hop_mask(&active, rows, cols);
-        let protected_cells: Vec<usize> = keep.iter().enumerate().filter(|(_, &k)| k).map(|(i, _)| i).collect();
+        let protected_cells: Vec<usize> = keep
+            .iter()
+            .enumerate()
+            .filter(|(_, &k)| k)
+            .map(|(i, _)| i)
+            .collect();
         let mut candidates = vec![];
         for (i, &a) in active.iter().enumerate() {
             if !a {
                 continue;
             }
             let (c, r) = ((i % cols) as u32, (i / cols) as u32);
-            let rect = Rect::new(c as f32 / cols as f32, r as f32 / rows as f32, 1.0 / cols as f32, 1.0 / rows as f32);
+            let rect = Rect::new(
+                c as f32 / cols as f32,
+                r as f32 / rows as f32,
+                1.0 / cols as f32,
+                1.0 / rows as f32,
+            );
             let mut cand = UiCandidate::simple(candidates.len() as u32, "tile", rect);
             cand.tile_pos = Some((c, r));
             cand.feature_768 = Self::feature_for(&cells_luma[i], c, r);
             candidates.push(cand);
         }
         let _ = ah;
-        ExtractResult { verdict, screen, surface_sig: surface_signature(&luma, w, h, screen), candidates, protected_cells }
+        ExtractResult {
+            verdict,
+            screen,
+            surface_sig: surface_signature(&luma, w, h, screen),
+            candidates,
+            protected_cells,
+        }
     }
 }
 
@@ -198,7 +232,11 @@ mod tests {
         }
         let r = e.extract(&f2, 160, 144, Some(ScreenKind::FieldOverworld));
         assert_eq!(r.verdict, CaptureVerdict::Readable);
-        assert!(r.candidates.iter().any(|c| c.tile_pos == Some((5, 4))), "{:?}", r.candidates.iter().map(|c| c.tile_pos).collect::<Vec<_>>());
+        assert!(
+            r.candidates.iter().any(|c| c.tile_pos == Some((5, 4))),
+            "{:?}",
+            r.candidates.iter().map(|c| c.tile_pos).collect::<Vec<_>>()
+        );
         assert!(r.protected_cells.len() >= 9);
     }
 }

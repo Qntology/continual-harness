@@ -32,6 +32,10 @@ pub struct PlayerCapabilities {
     pub can_waterfall: bool,
     pub has_devon_scope: bool,
     pub has_bike: bool,
+    /// Intro clock interaction completed. Before this milestone, small-room wall
+    /// sweep is allowed so the clock can be found. Afterwards, an empty party
+    /// must prioritize story/frontier progression instead of sweeping houses.
+    pub clock_set: bool,
 }
 
 impl PlayerCapabilities {
@@ -51,6 +55,7 @@ impl PlayerCapabilities {
         s |= (self.can_waterfall as u64) << 22;
         s |= (self.has_devon_scope as u64) << 23;
         s |= (self.has_bike as u64) << 24;
+        s |= (self.clock_set as u64) << 25;
         s
     }
 
@@ -109,6 +114,7 @@ impl MacroPlanner {
                 }
                 self.hm_gated_maps.retain(|_, mask| *mask != 0);
             }
+            graph.active_goal = None;
             graph.blocked_edges.clear();
             graph.blocked_border_tiles.clear();
             graph.cleared_minor_rooms.clear();
@@ -172,6 +178,7 @@ impl MacroPlanner {
                     .contains(&DynamicWorldGraph::obj_key(&map.map_key, o))
             });
         if caps.party_size == 0
+            && !caps.clock_set
             && map.connections.is_empty()
             && !has_frontier
             && !map.has_service_counter()
@@ -228,7 +235,7 @@ impl MacroPlanner {
                 .then(|| self.revisit_candidates.iter().next().map(|s| s.as_str()))
                 .flatten()
         });
-        let allow_wall_sweep = caps.party_size == 0
+        let allow_wall_sweep = (caps.party_size == 0 && !caps.clock_set)
             || room_exit_blocked
             || Self::room_pending_kind(graph, map, caps) == "wall";
         graph.plan_next_goal_sds(
@@ -351,9 +358,16 @@ mod tests {
         };
         mp.on_capability_change(&mut g, &caps);
         mp.hm_gated_maps.insert("ROUTE116".to_string(), 1 << 0);
+        // A capability change must invalidate any stale pre-clock/pre-HM goal.
+        g.active_goal = Some((
+            "TEST".to_string(),
+            ExploreGoal::WalkTile { target: (1, 1) },
+            0,
+        ));
         // Acquiring HM01 without Stone Badge (can_cut=false) must NOT reopen Cut-gated maps
         caps.hm_count = 1;
         assert!(mp.on_capability_change(&mut g, &caps));
+        assert!(g.active_goal.is_none());
         assert!(!mp.revisit_candidates.contains("ROUTE116"));
         // Earning Stone Badge + Cut unlocks ROUTE116
         caps.badges = 1;

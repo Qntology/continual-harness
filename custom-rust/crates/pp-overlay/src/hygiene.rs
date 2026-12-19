@@ -8,7 +8,14 @@ pub const DOCK_JS: &str = include_str!("../assets/dock.js");
 pub fn scan_text(name: &str, text: &str) -> Vec<String> {
     let mut v = vec![];
     let lower = text.to_ascii_lowercase();
-    for (pat, why) in [("http://", "external URL"), ("https://", "external URL"), ("eval(", "eval"), ("innerhtml", "innerHTML"), ("document.write", "document.write"), ("new function", "Function constructor")] {
+    for (pat, why) in [
+        ("http://", "external URL"),
+        ("https://", "external URL"),
+        ("eval(", "eval"),
+        ("innerhtml", "innerHTML"),
+        ("document.write", "document.write"),
+        ("new function", "Function constructor"),
+    ] {
         if lower.contains(pat) {
             v.push(format!("{name}: {why} ({pat})"));
         }

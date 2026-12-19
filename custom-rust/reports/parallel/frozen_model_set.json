@@ -38,8 +38,8 @@
       "bytes": 7352784
     },
     "custom-rust/target/release/raon-pokepilot.exe": {
-      "sha256": "cdd82f7da5660ba9fa8e3f3abe9e42000c26ad05f0ccdc1a91407a0e18b69942",
-      "bytes": 14837248
+      "sha256": "70cb8cbd45db2fe8fd265b33aae4c2da73eb16df11cb87f153104aa6509c85d4",
+      "bytes": 14859264
     }
   },
   "reports": {
@@ -421,6 +421,7 @@
     "empty_party_dialog_requires_ram_text": true,
     "empty_party_transient_map_wait": true,
     "strong_visual_dialog_evidence": "dialog_wait_spinner_score_0.80_bottom_geometry",
+    "post_clock_empty_party_wall_sweep": false,
     "automatic_watchdog": false,
     "manual_review_protocol": "MANUAL_REVIEW_PROTOCOL.md"
   },

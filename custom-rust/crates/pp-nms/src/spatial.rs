@@ -78,7 +78,11 @@ pub struct TileGrid {
 
 impl TileGrid {
     pub fn new(cols: u32, rows: u32) -> TileGrid {
-        TileGrid { cols, rows, cells: vec![Cell::default(); (cols * rows) as usize] }
+        TileGrid {
+            cols,
+            rows,
+            cells: vec![Cell::default(); (cols * rows) as usize],
+        }
     }
     pub fn at(&self, c: u32, r: u32) -> &Cell {
         &self.cells[(r * self.cols + c) as usize]
@@ -117,16 +121,28 @@ pub fn ego_corridor(from: (u32, u32), to: (u32, u32)) -> Vec<(u32, u32)> {
 #[derive(Debug, Clone, PartialEq)]
 pub enum PreCheck {
     Clear,
-    Obstacle { cell: (u32, u32), kind: Option<ObstacleKind> },
-    TrainerThreat { cell: (u32, u32) },
+    Obstacle {
+        cell: (u32, u32),
+        kind: Option<ObstacleKind>,
+    },
+    TrainerThreat {
+        cell: (u32, u32),
+    },
 }
 
 /// Stage 1: does the main corridor cross an obstacle or a trainer sight cell?
-pub fn corridor_precheck(grid: &TileGrid, corridor: &[(u32, u32)], sight: &HashSet<(u32, u32)>) -> PreCheck {
+pub fn corridor_precheck(
+    grid: &TileGrid,
+    corridor: &[(u32, u32)],
+    sight: &HashSet<(u32, u32)>,
+) -> PreCheck {
     for &(c, r) in corridor.iter().skip(1) {
         let cell = grid.at(c, r);
         if cell.wall || cell.obstacle.is_some() {
-            return PreCheck::Obstacle { cell: (c, r), kind: cell.obstacle };
+            return PreCheck::Obstacle {
+                cell: (c, r),
+                kind: cell.obstacle,
+            };
         }
         if sight.contains(&(c, r)) || cell.trainer {
             return PreCheck::TrainerThreat { cell: (c, r) };
@@ -164,7 +180,9 @@ struct Node {
 impl Eq for Node {}
 impl Ord for Node {
     fn cmp(&self, o: &Self) -> Ordering {
-        o.f.partial_cmp(&self.f).unwrap_or(Ordering::Equal).then(o.pos.cmp(&self.pos))
+        o.f.partial_cmp(&self.f)
+            .unwrap_or(Ordering::Equal)
+            .then(o.pos.cmp(&self.pos))
     }
 }
 impl PartialOrd for Node {
@@ -178,7 +196,16 @@ const SOFT_RADIUS: f32 = 2.0;
 /// Step cost into `to` moving in `dir`; `None` = impassable. Ledges are one way; clearance k in [0,1]
 /// adds `CLEAR_COST * k^2` (soft berth), hard limits are walls / virtual obstacles / sight cells (mode D).
 #[allow(clippy::too_many_arguments)]
-fn step_cost(grid: &TileGrid, to: (u32, u32), dir: Dir, trainers: &[(u32, u32)], sight: &HashSet<(u32, u32)>, virt: &HashSet<(u32, u32)>, mode: QuotaMode, passable_obstacles: &HashSet<(u32, u32)>) -> Option<f32> {
+fn step_cost(
+    grid: &TileGrid,
+    to: (u32, u32),
+    dir: Dir,
+    trainers: &[(u32, u32)],
+    sight: &HashSet<(u32, u32)>,
+    virt: &HashSet<(u32, u32)>,
+    mode: QuotaMode,
+    passable_obstacles: &HashSet<(u32, u32)>,
+) -> Option<f32> {
     let cell = grid.at(to.0, to.1);
     if cell.wall || virt.contains(&to) || cell.trainer {
         return None;
@@ -212,15 +239,30 @@ fn step_cost(grid: &TileGrid, to: (u32, u32), dir: Dir, trainers: &[(u32, u32)],
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn local_astar(grid: &TileGrid, start: (u32, u32), goal: (u32, u32), mode: QuotaMode, trainers: &[(u32, u32)], sight: &HashSet<(u32, u32)>, virt: &HashSet<(u32, u32)>, passable_obstacles: &HashSet<(u32, u32)>) -> Option<PathPlan> {
+pub fn local_astar(
+    grid: &TileGrid,
+    start: (u32, u32),
+    goal: (u32, u32),
+    mode: QuotaMode,
+    trainers: &[(u32, u32)],
+    sight: &HashSet<(u32, u32)>,
+    virt: &HashSet<(u32, u32)>,
+    passable_obstacles: &HashSet<(u32, u32)>,
+) -> Option<PathPlan> {
     let idx = |p: (u32, u32)| (p.1 * grid.cols + p.0) as usize;
     let n = (grid.cols * grid.rows) as usize;
     let mut best = vec![f32::INFINITY; n];
     let mut prev: Vec<Option<(u32, u32)>> = vec![None; n];
-    let h = |p: (u32, u32)| ((p.0 as i32 - goal.0 as i32).abs() + (p.1 as i32 - goal.1 as i32).abs()) as f32;
+    let h = |p: (u32, u32)| {
+        ((p.0 as i32 - goal.0 as i32).abs() + (p.1 as i32 - goal.1 as i32).abs()) as f32
+    };
     let mut open = BinaryHeap::new();
     best[idx(start)] = 0.0;
-    open.push(Node { f: h(start), g: 0.0, pos: start });
+    open.push(Node {
+        f: h(start),
+        g: 0.0,
+        pos: start,
+    });
     while let Some(Node { g, pos, .. }) = open.pop() {
         if pos == goal {
             let mut cells = vec![pos];
@@ -243,12 +285,19 @@ pub fn local_astar(grid: &TileGrid, start: (u32, u32), goal: (u32, u32), mode: Q
             }
             let np = (nc as u32, nr as u32);
             // goal may itself be e.g. an obstacle approach cell; cost rules still apply
-            let Some(sc) = step_cost(grid, np, d, trainers, sight, virt, mode, passable_obstacles) else { continue };
+            let Some(sc) = step_cost(grid, np, d, trainers, sight, virt, mode, passable_obstacles)
+            else {
+                continue;
+            };
             let ng = g + sc;
             if ng < best[idx(np)] {
                 best[idx(np)] = ng;
                 prev[idx(np)] = Some(pos);
-                open.push(Node { f: ng + h(np), g: ng, pos: np });
+                open.push(Node {
+                    f: ng + h(np),
+                    g: ng,
+                    pos: np,
+                });
             }
         }
     }
@@ -280,11 +329,21 @@ pub enum FieldDecision {
     /// Stage 1 clear: send reflex straight input.
     ReflexStraight { corridor: Vec<(u32, u32)> },
     /// Stage 2: removable gate -> interact macro.
-    InteractClear { cell: (u32, u32), action: &'static str },
+    InteractClear {
+        cell: (u32, u32),
+        action: &'static str,
+    },
     /// Stage 3: local detour taken.
-    Detour { plan: PathPlan, reason: String, mode: QuotaMode },
+    Detour {
+        plan: PathPlan,
+        reason: String,
+        mode: QuotaMode,
+    },
     /// Stage 4: fully sealed locally -> backtrack to the prerequisite.
-    DeadEnd { reason: String, prerequisite_hint: &'static str },
+    DeadEnd {
+        reason: String,
+        prerequisite_hint: &'static str,
+    },
 }
 
 pub struct FieldNavigator {
@@ -294,7 +353,10 @@ pub struct FieldNavigator {
 
 impl FieldNavigator {
     pub fn new(title: GameTitle) -> Self {
-        FieldNavigator { title, overlay: VirtualObstacleOverlay::default() }
+        FieldNavigator {
+            title,
+            overlay: VirtualObstacleOverlay::default(),
+        }
     }
 
     /// Stage 4 trigger: a move input left the frame unchanged (delta < DELTA_MOVE_TOL).
@@ -308,15 +370,30 @@ impl FieldNavigator {
         friction_z >= DEAD_END_MIN_FRICTION_Z
     }
 
-    pub fn decide(&mut self, grid: &TileGrid, goal: (u32, u32), ledger: &DependencyDagLedger, mode: QuotaMode, trainers: &[(u32, u32)], sight: &HashSet<(u32, u32)>) -> FieldDecision {
+    pub fn decide(
+        &mut self,
+        grid: &TileGrid,
+        goal: (u32, u32),
+        ledger: &DependencyDagLedger,
+        mode: QuotaMode,
+        trainers: &[(u32, u32)],
+        sight: &HashSet<(u32, u32)>,
+    ) -> FieldDecision {
         let ego = ego_cell(self.title);
         let corridor = ego_corridor(ego, goal);
         let mut passable: HashSet<(u32, u32)> = HashSet::new();
         // Stage 1 + 2
         match corridor_precheck(grid, &corridor, sight) {
-            PreCheck::Clear if corridor.iter().all(|c| !self.overlay.cells().contains(c)) => return FieldDecision::ReflexStraight { corridor },
-            PreCheck::Obstacle { cell, kind: Some(kind) } => match check_obstacle_gate(self.title, kind, ledger) {
-                GateDecision::InteractClear { action } => return FieldDecision::InteractClear { cell, action },
+            PreCheck::Clear if corridor.iter().all(|c| !self.overlay.cells().contains(c)) => {
+                return FieldDecision::ReflexStraight { corridor }
+            }
+            PreCheck::Obstacle {
+                cell,
+                kind: Some(kind),
+            } => match check_obstacle_gate(self.title, kind, ledger) {
+                GateDecision::InteractClear { action } => {
+                    return FieldDecision::InteractClear { cell, action }
+                }
                 GateDecision::BlockedDetour { .. } | GateDecision::NotApplicable => {}
             },
             _ => {}
@@ -325,26 +402,52 @@ impl FieldNavigator {
         for r in 0..grid.rows {
             for c in 0..grid.cols {
                 if let Some(k) = grid.at(c, r).obstacle {
-                    if matches!(check_obstacle_gate(self.title, k, ledger), GateDecision::InteractClear { .. }) {
+                    if matches!(
+                        check_obstacle_gate(self.title, k, ledger),
+                        GateDecision::InteractClear { .. }
+                    ) {
                         passable.insert((c, r));
                     }
                 }
             }
         }
         // Stage 3
-        if let Some(plan) = local_astar(grid, ego, goal, mode, trainers, sight, self.overlay.cells(), &passable) {
-            return FieldDecision::Detour { plan, reason: "blocked or threatened corridor".into(), mode };
+        if let Some(plan) = local_astar(
+            grid,
+            ego,
+            goal,
+            mode,
+            trainers,
+            sight,
+            self.overlay.cells(),
+            &passable,
+        ) {
+            return FieldDecision::Detour {
+                plan,
+                reason: "blocked or threatened corridor".into(),
+                mode,
+            };
         }
         // Stage 4
         let hint = grid_first_gate_hint(self.title, grid, ledger);
-        FieldDecision::DeadEnd { reason: "no local route".into(), prerequisite_hint: hint }
+        FieldDecision::DeadEnd {
+            reason: "no local route".into(),
+            prerequisite_hint: hint,
+        }
     }
 }
 
-fn grid_first_gate_hint(title: GameTitle, grid: &TileGrid, ledger: &DependencyDagLedger) -> &'static str {
+fn grid_first_gate_hint(
+    title: GameTitle,
+    grid: &TileGrid,
+    ledger: &DependencyDagLedger,
+) -> &'static str {
     for cell in &grid.cells {
         if let Some(k) = cell.obstacle {
-            if let GateDecision::BlockedDetour { prerequisite_hint, .. } = check_obstacle_gate(title, k, ledger) {
+            if let GateDecision::BlockedDetour {
+                prerequisite_hint, ..
+            } = check_obstacle_gate(title, k, ledger)
+            {
                 return prerequisite_hint;
             }
         }
@@ -381,9 +484,21 @@ mod tests {
     #[test]
     fn nms_suppresses_duplicates_and_keeps_distinct() {
         let items = vec![
-            NmsItem { id: 0, vec: unit(0, 16), score: 0.9 },
-            NmsItem { id: 1, vec: unit(0, 16), score: 0.5 },
-            NmsItem { id: 2, vec: unit(1, 16), score: 0.4 },
+            NmsItem {
+                id: 0,
+                vec: unit(0, 16),
+                score: 0.9,
+            },
+            NmsItem {
+                id: 1,
+                vec: unit(0, 16),
+                score: 0.5,
+            },
+            NmsItem {
+                id: 2,
+                vec: unit(1, 16),
+                score: 0.4,
+            },
         ];
         assert_eq!(semantic_nms(&items, 0.6), vec![true, false, true]);
     }
@@ -412,7 +527,13 @@ mod tests {
         l.confirm_badge("CASCADE");
         l.confirm_party_hm("CUT");
         let d = nav.decide(&g, (8, 4), &l, QuotaMode::SafeDetourD, &[], &HashSet::new());
-        assert_eq!(d, FieldDecision::InteractClear { cell: (6, 4), action: "USE_HM_CUT" });
+        assert_eq!(
+            d,
+            FieldDecision::InteractClear {
+                cell: (6, 4),
+                action: "USE_HM_CUT"
+            }
+        );
     }
 
     #[test]
@@ -423,10 +544,31 @@ mod tests {
             g.at_mut(c, 5).ledge = Some(Dir::Down);
         }
         let none = HashSet::new();
-        let down = local_astar(&g, (4, 4), (4, 7), QuotaMode::ShortcutB, &[], &none, &none, &none);
+        let down = local_astar(
+            &g,
+            (4, 4),
+            (4, 7),
+            QuotaMode::ShortcutB,
+            &[],
+            &none,
+            &none,
+            &none,
+        );
         assert!(down.is_some());
-        let up = local_astar(&g, (4, 7), (4, 4), QuotaMode::ShortcutB, &[], &none, &none, &none);
-        assert!(up.is_none(), "reverse crossing of a ledge row must be impossible");
+        let up = local_astar(
+            &g,
+            (4, 7),
+            (4, 4),
+            QuotaMode::ShortcutB,
+            &[],
+            &none,
+            &none,
+            &none,
+        );
+        assert!(
+            up.is_none(),
+            "reverse crossing of a ledge row must be impossible"
+        );
     }
 
     #[test]
@@ -438,12 +580,38 @@ mod tests {
         }
         let sight: HashSet<(u32, u32)> = [(5, 4), (6, 4)].into_iter().collect();
         let none = HashSet::new();
-        let b = local_astar(&g, (4, 4), (8, 4), QuotaMode::ShortcutB, &[(6, 2)], &sight, &none, &none).unwrap();
-        let d = local_astar(&g, (4, 4), (8, 4), QuotaMode::SafeDetourD, &[(6, 2)], &sight, &none, &none).unwrap();
+        let b = local_astar(
+            &g,
+            (4, 4),
+            (8, 4),
+            QuotaMode::ShortcutB,
+            &[(6, 2)],
+            &sight,
+            &none,
+            &none,
+        )
+        .unwrap();
+        let d = local_astar(
+            &g,
+            (4, 4),
+            (8, 4),
+            QuotaMode::SafeDetourD,
+            &[(6, 2)],
+            &sight,
+            &none,
+            &none,
+        )
+        .unwrap();
         assert!(b.steps() <= d.steps());
-        assert!(d.cells.iter().all(|c| !sight.contains(c)), "D must avoid sight cells");
+        assert!(
+            d.cells.iter().all(|c| !sight.contains(c)),
+            "D must avoid sight cells"
+        );
         assert!(d.cells.iter().all(|&c| !g.at(c.0, c.1).tall_grass || true));
-        assert!(d.steps() > 4, "detour must be longer than the straight corridor");
+        assert!(
+            d.steps() > 4,
+            "detour must be longer than the straight corridor"
+        );
     }
 
     #[test]
@@ -473,7 +641,9 @@ mod tests {
         let mut nav = FieldNavigator::new(GameTitle::Red);
         let l = DependencyDagLedger::new(GameTitle::Red);
         match nav.decide(&g, (8, 4), &l, QuotaMode::SafeDetourD, &[], &HashSet::new()) {
-            FieldDecision::DeadEnd { prerequisite_hint, .. } => assert!(prerequisite_hint.contains("HM01")),
+            FieldDecision::DeadEnd {
+                prerequisite_hint, ..
+            } => assert!(prerequisite_hint.contains("HM01")),
             o => panic!("{o:?}"),
         }
         assert!(FieldNavigator::dead_end_eligible(1.5) && !FieldNavigator::dead_end_eligible(1.4));

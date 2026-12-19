@@ -1,4 +1,4 @@
-﻿//! `pp-bench`: runs POKE-G1..G6 gate suites and writes `gate-report/1` JSON.
+//! `pp-bench`: runs POKE-G1..G6 gate suites and writes `gate-report/1` JSON.
 
 use anyhow::Result;
 use clap::Parser;
@@ -36,7 +36,11 @@ fn run() -> Result<i32> {
         "holdout" => SplitKind::Holdout,
         o => anyhow::bail!("unknown split '{o}' (diag|holdout)"),
     };
-    let seed = a.seed.unwrap_or(if split == SplitKind::Holdout { UI_NN_HOLDOUT_SEED } else { UI_NN_DIAG_SEED });
+    let seed = a.seed.unwrap_or(if split == SplitKind::Holdout {
+        UI_NN_HOLDOUT_SEED
+    } else {
+        UI_NN_DIAG_SEED
+    });
     // Rule 7 guard BEFORE any suite executes.
     enforce_split_seed_guard(split, seed, a.release_seal)?;
     let mut ctx = BenchCtx::from_manifest_dir(split, seed, a.release_seal);
@@ -45,7 +49,12 @@ fn run() -> Result<i32> {
     ctx.dense_weights = a.dense_weights;
     let reports = run_suite(&a.suite, &ctx)?;
     for r in &reports {
-        println!("{} {:<34} {}", r.gate, r.scenario, if r.passed { "PASS" } else { "FAIL" });
+        println!(
+            "{} {:<34} {}",
+            r.gate,
+            r.scenario,
+            if r.passed { "PASS" } else { "FAIL" }
+        );
         if !r.passed {
             for n in r.notes.iter().take(6) {
                 println!("    note: {n}");
@@ -56,7 +65,11 @@ fn run() -> Result<i32> {
         write_reports(out, &reports)?;
         println!("report: {}", out.display());
     }
-    Ok(if reports.iter().all(|r| r.passed) { 0 } else { 1 })
+    Ok(if reports.iter().all(|r| r.passed) {
+        0
+    } else {
+        1
+    })
 }
 
 fn main() {

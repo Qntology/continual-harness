@@ -83,7 +83,9 @@ impl Gen3DexDb {
         let mut db = Self::default();
         if let Some(arr) = v["species"].as_array() {
             for sp in arr {
-                let Some(nm) = sp["name"].as_str() else { continue };
+                let Some(nm) = sp["name"].as_str() else {
+                    continue;
+                };
                 let types = sp["types"].as_array();
                 let t1 = types
                     .and_then(|a| a.first())
@@ -103,9 +105,14 @@ impl Gen3DexDb {
         }
         if let Some(arr) = v["moves"].as_array() {
             for mv in arr {
-                let Some(nm) = mv["name"].as_str() else { continue };
+                let Some(nm) = mv["name"].as_str() else {
+                    continue;
+                };
                 let key = norm_key(nm);
-                let t = mv["type"].as_str().map(parse_ptype).unwrap_or(PType::Normal);
+                let t = mv["type"]
+                    .as_str()
+                    .map(parse_ptype)
+                    .unwrap_or(PType::Normal);
                 let mut pw = mv["power"].as_f64().unwrap_or(0.0) as f32;
                 if key == "FURY CUTTER" {
                     pw = 15.0;
@@ -126,7 +133,9 @@ impl Gen3DexDb {
         }
         if let Some(arr) = v["items"].as_array() {
             for it in arr {
-                let Some(nm) = it["name"].as_str() else { continue };
+                let Some(nm) = it["name"].as_str() else {
+                    continue;
+                };
                 let key = norm_key(nm);
                 let pocket = it["pocket"].as_str().unwrap_or("");
                 let kind = if pocket == "Balls" {
@@ -152,10 +161,18 @@ impl Gen3DexDb {
                     ItemKind::HealHp
                 } else if matches!(
                     key.as_str(),
-                    "ANTIDOTE" | "PARLYZ HEAL" | "AWAKENING" | "BURN HEAL" | "ICE HEAL" | "FULL HEAL"
+                    "ANTIDOTE"
+                        | "PARLYZ HEAL"
+                        | "AWAKENING"
+                        | "BURN HEAL"
+                        | "ICE HEAL"
+                        | "FULL HEAL"
                 ) {
                     ItemKind::HealStatus
-                } else if matches!(key.as_str(), "ETHER" | "MAX ETHER" | "ELIXIR" | "MAX ELIXIR") {
+                } else if matches!(
+                    key.as_str(),
+                    "ETHER" | "MAX ETHER" | "ELIXIR" | "MAX ELIXIR"
+                ) {
                     ItemKind::RestorePp
                 } else if matches!(key.as_str(), "REVIVE" | "MAX REVIVE" | "REVIVAL HERB") {
                     ItemKind::Revive
@@ -180,12 +197,18 @@ impl Gen3DexDb {
 
     pub fn move_info(&self, name: &str) -> (PType, f32, bool) {
         let k = norm_key(name);
-        self.moves.get(&k).copied().unwrap_or((PType::Normal, 30.0, false))
+        self.moves
+            .get(&k)
+            .copied()
+            .unwrap_or((PType::Normal, 30.0, false))
     }
 
     pub fn move_target(&self, name: &str) -> MoveTarget {
         let k = norm_key(name);
-        self.move_targets.get(&k).copied().unwrap_or(MoveTarget::Single)
+        self.move_targets
+            .get(&k)
+            .copied()
+            .unwrap_or(MoveTarget::Single)
     }
 
     pub fn item_kind(&self, name: &str) -> ItemKind {
@@ -200,7 +223,10 @@ mod tests {
 
     #[test]
     fn loads_rom_pokedex_moves_and_item_pockets() {
-        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("..");
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("..");
         let db = Gen3DexDb::load(&repo);
         assert_eq!(db.species_types("TREECKO"), Some((PType::Grass, None)));
         assert_eq!(db.item_kind("HM01"), ItemKind::Hm);

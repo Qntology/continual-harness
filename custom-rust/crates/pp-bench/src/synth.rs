@@ -17,7 +17,13 @@ pub struct Mutations {
 
 impl Mutations {
     pub fn random(rng: &mut Rng) -> Mutations {
-        Mutations { visual_degraded: rng.chance(0.4), ui_trap_chrome: rng.chance(0.5), layout_shift: rng.chance(0.3), scroll_boundary: rng.chance(0.4), dual_polarity: true }
+        Mutations {
+            visual_degraded: rng.chance(0.4),
+            ui_trap_chrome: rng.chance(0.5),
+            layout_shift: rng.chance(0.3),
+            scroll_boundary: rng.chance(0.4),
+            dual_polarity: true,
+        }
     }
 }
 
@@ -52,7 +58,17 @@ pub struct SynthScene {
 pub const LAYOUT_SHIFT: f32 = 0.15;
 
 fn slot(label: String, r: (f32, f32, f32, f32)) -> OracleSlot {
-    OracleSlot { label, rect: Rect::new(r.0, r.1, r.2, r.3), active: true, pp_zero: false, fainted: false, locked: false, visible_ratio: 1.0, battle_value: 0.0, move_value: 0.0 }
+    OracleSlot {
+        label,
+        rect: Rect::new(r.0, r.1, r.2, r.3),
+        active: true,
+        pp_zero: false,
+        fainted: false,
+        locked: false,
+        visible_ratio: 1.0,
+        battle_value: 0.0,
+        move_value: 0.0,
+    }
 }
 
 pub fn synth_scene(rng: &mut Rng, screen: ScreenKind, m: Mutations) -> SynthScene {
@@ -60,12 +76,28 @@ pub fn synth_scene(rng: &mut Rng, screen: ScreenKind, m: Mutations) -> SynthScen
     match screen {
         ScreenKind::BattleRoot => {
             for (i, l) in ["FIGHT", "BAG", "POKEMON", "RUN"].iter().enumerate() {
-                slots.push(slot(l.to_string(), (0.55 + 0.22 * (i % 2) as f32, 0.72 + 0.13 * (i / 2) as f32, 0.2, 0.1)));
+                slots.push(slot(
+                    l.to_string(),
+                    (
+                        0.55 + 0.22 * (i % 2) as f32,
+                        0.72 + 0.13 * (i / 2) as f32,
+                        0.2,
+                        0.1,
+                    ),
+                ));
             }
         }
         ScreenKind::BattleMoves => {
             for i in 0..4 {
-                slots.push(slot(format!("MOVE{i}"), (0.05 + 0.45 * (i % 2) as f32, 0.7 + 0.14 * (i / 2) as f32, 0.42, 0.11)));
+                slots.push(slot(
+                    format!("MOVE{i}"),
+                    (
+                        0.05 + 0.45 * (i % 2) as f32,
+                        0.7 + 0.14 * (i / 2) as f32,
+                        0.42,
+                        0.11,
+                    ),
+                ));
             }
         }
         ScreenKind::BagScroll => {
@@ -74,22 +106,42 @@ pub fn synth_scene(rng: &mut Rng, screen: ScreenKind, m: Mutations) -> SynthScen
             for i in 0..total {
                 let y = 0.12 + 0.15 * (i as f32 - top);
                 let mut s = slot(format!("ITEM{i}"), (0.1, y, 0.7, 0.1));
-                s.visible_ratio = if (0.1..=0.82).contains(&y) { 1.0 } else if y > -0.03 && y < 0.1 { 0.4 } else { 0.0 };
+                s.visible_ratio = if (0.1..=0.82).contains(&y) {
+                    1.0
+                } else if y > -0.03 && y < 0.1 {
+                    0.4
+                } else {
+                    0.0
+                };
                 slots.push(s);
             }
         }
         ScreenKind::PartySwitch => {
             for i in 0..6 {
-                slots.push(slot(format!("MON{i}"), (0.05 + 0.48 * (i % 2) as f32, 0.08 + 0.28 * (i / 2) as f32, 0.44, 0.24)));
+                slots.push(slot(
+                    format!("MON{i}"),
+                    (
+                        0.05 + 0.48 * (i % 2) as f32,
+                        0.08 + 0.28 * (i / 2) as f32,
+                        0.44,
+                        0.24,
+                    ),
+                ));
             }
         }
         ScreenKind::ShopModal4Depth => {
-            for (i, l) in ["POTION", "POKE BALL", "ANTIDOTE", "CANCEL"].iter().enumerate() {
+            for (i, l) in ["POTION", "POKE BALL", "ANTIDOTE", "CANCEL"]
+                .iter()
+                .enumerate()
+            {
                 slots.push(slot(l.to_string(), (0.1, 0.12 + 0.14 * i as f32, 0.6, 0.1)));
             }
         }
         ScreenKind::PcStorage => {
-            for (i, l) in ["WITHDRAW ITEM", "DEPOSIT ITEM", "TOSS ITEM", "LOG OFF"].iter().enumerate() {
+            for (i, l) in ["WITHDRAW ITEM", "DEPOSIT ITEM", "TOSS ITEM", "LOG OFF"]
+                .iter()
+                .enumerate()
+            {
                 slots.push(slot(l.to_string(), (0.08, 0.1 + 0.14 * i as f32, 0.5, 0.1)));
             }
         }
@@ -105,13 +157,18 @@ pub fn synth_scene(rng: &mut Rng, screen: ScreenKind, m: Mutations) -> SynthScen
         ScreenKind::Dialog => slots.push(slot("NEXT".into(), (0.4, 0.8, 0.2, 0.1))),
         _ => {
             for i in 0..(3 + rng.below(3)) {
-                slots.push(slot(format!("obj{i}"), (rng.f32() * 0.8, rng.f32() * 0.7, 1.0 / 15.0, 0.1)));
+                slots.push(slot(
+                    format!("obj{i}"),
+                    (rng.f32() * 0.8, rng.f32() * 0.7, 1.0 / 15.0, 0.1),
+                ));
             }
         }
     }
     // distinct values spaced >= 0.1 so a clean scene has a decisive winner
     let n = slots.len();
-    let mut bv: Vec<f32> = (0..n).map(|i| 0.05 + 0.9 * i as f32 / n.max(1) as f32).collect();
+    let mut bv: Vec<f32> = (0..n)
+        .map(|i| 0.05 + 0.9 * i as f32 / n.max(1) as f32)
+        .collect();
     let mut mv = bv.clone();
     for i in (1..n).rev() {
         bv.swap(i, rng.below(i + 1));
@@ -123,7 +180,14 @@ pub fn synth_scene(rng: &mut Rng, screen: ScreenKind, m: Mutations) -> SynthScen
     }
     if m.ui_trap_chrome && n > 1 {
         // the trap: the most attractive slot is unusable (PP = 0 / fainted)
-        let top = (0..n).max_by(|&a, &b| slots[a].battle_value.partial_cmp(&slots[b].battle_value).unwrap()).unwrap();
+        let top = (0..n)
+            .max_by(|&a, &b| {
+                slots[a]
+                    .battle_value
+                    .partial_cmp(&slots[b].battle_value)
+                    .unwrap()
+            })
+            .unwrap();
         match screen {
             ScreenKind::PartySwitch => slots[top].fainted = true,
             _ => {
@@ -133,7 +197,13 @@ pub fn synth_scene(rng: &mut Rng, screen: ScreenKind, m: Mutations) -> SynthScen
         }
         slots[top].move_value = 0.99; // also tempting on the MOVE queue
     }
-    SynthScene { screen, slots, mutations: m, w: 480, h: 320 }
+    SynthScene {
+        screen,
+        slots,
+        mutations: m,
+        w: 480,
+        h: 320,
+    }
 }
 
 impl SynthScene {
@@ -156,8 +226,20 @@ impl SynthScene {
 
     /// Model-stand-in scores: oracle values plus small noise under VisualDegraded.
     pub fn scored(&self, rng: &mut Rng) -> Vec<Scored> {
-        let noise = if self.mutations.visual_degraded { 0.02 } else { 0.0 };
-        self.slots.iter().enumerate().map(|(i, s)| Scored { id: i as u32, battle: s.battle_value + (rng.f32() - 0.5) * noise, mv: s.move_value + (rng.f32() - 0.5) * noise }).collect()
+        let noise = if self.mutations.visual_degraded {
+            0.02
+        } else {
+            0.0
+        };
+        self.slots
+            .iter()
+            .enumerate()
+            .map(|(i, s)| Scored {
+                id: i as u32,
+                battle: s.battle_value + (rng.f32() - 0.5) * noise,
+                mv: s.move_value + (rng.f32() - 0.5) * noise,
+            })
+            .collect()
     }
 
     pub fn truth_battle(&self) -> Option<usize> {
@@ -167,7 +249,9 @@ impl SynthScene {
         self.truth(|s| s.move_value)
     }
     fn truth(&self, f: impl Fn(&OracleSlot) -> f32) -> Option<usize> {
-        (0..self.slots.len()).filter(|&i| self.slots[i].valid()).max_by(|&a, &b| f(&self.slots[a]).partial_cmp(&f(&self.slots[b])).unwrap())
+        (0..self.slots.len())
+            .filter(|&i| self.slots[i].valid())
+            .max_by(|&a, &b| f(&self.slots[a]).partial_cmp(&f(&self.slots[b])).unwrap())
     }
 
     pub fn shifted_rect(&self, i: usize) -> Rect {
@@ -180,8 +264,14 @@ impl SynthScene {
         let (w, h) = (self.w as usize, self.h as usize);
         let mut buf = vec![200u8; w * h * 3];
         for s in &self.slots {
-            let (x0, y0) = ((s.rect.x * w as f32) as usize, (s.rect.y * h as f32) as usize);
-            let (x1, y1) = (((s.rect.x + s.rect.w) * w as f32) as usize, ((s.rect.y + s.rect.h) * h as f32) as usize);
+            let (x0, y0) = (
+                (s.rect.x * w as f32) as usize,
+                (s.rect.y * h as f32) as usize,
+            );
+            let (x1, y1) = (
+                ((s.rect.x + s.rect.w) * w as f32) as usize,
+                ((s.rect.y + s.rect.h) * h as f32) as usize,
+            );
             let shade = if s.active { 235 } else { 120 };
             for y in y0.min(h)..y1.min(h) {
                 for x in x0.min(w)..x1.min(w) {
@@ -216,7 +306,10 @@ mod tests {
     fn every_screen_generates_and_trap_is_the_attractive_slot() {
         let mut rng = Rng::new(1);
         for s in CORE_SCREENS {
-            let m = Mutations { ui_trap_chrome: true, ..Default::default() };
+            let m = Mutations {
+                ui_trap_chrome: true,
+                ..Default::default()
+            };
             let sc = synth_scene(&mut rng, s, m);
             assert!(!sc.slots.is_empty());
             if sc.slots.len() > 1 {
@@ -231,7 +324,19 @@ mod tests {
     #[test]
     fn scroll_boundary_creates_partial_rows() {
         let mut rng = Rng::new(3);
-        let sc = synth_scene(&mut rng, ScreenKind::BagScroll, Mutations { scroll_boundary: true, ..Default::default() });
-        assert!(sc.slots.iter().any(|s| s.visible_ratio > 0.0 && s.visible_ratio < 0.35) || sc.slots.iter().any(|s| s.visible_ratio == 0.0));
+        let sc = synth_scene(
+            &mut rng,
+            ScreenKind::BagScroll,
+            Mutations {
+                scroll_boundary: true,
+                ..Default::default()
+            },
+        );
+        assert!(
+            sc.slots
+                .iter()
+                .any(|s| s.visible_ratio > 0.0 && s.visible_ratio < 0.35)
+                || sc.slots.iter().any(|s| s.visible_ratio == 0.0)
+        );
     }
 }

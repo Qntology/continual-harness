@@ -164,7 +164,10 @@ pub fn gdt1_from_bytes(buf: &[u8]) -> Result<Gdt1Bank> {
             mode_group: c[1],
             bank_cohesion_f32: f32::from_le_bytes(c[4..8].try_into()?),
             key_hash: u64::from_le_bytes(c[8..16].try_into()?),
-            vec_f32: c[16..].chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect(),
+            vec_f32: c[16..]
+                .chunks_exact(4)
+                .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+                .collect(),
         });
     }
     Ok(Gdt1Bank { dim, entries })
@@ -226,23 +229,36 @@ impl Gdg2Record {
             bail!("raw_rms_f32 len {} != {n}", self.raw_rms_f32.len());
         }
         if self.u_tap_q8_0.len() != n * q8_bytes(dim) {
-            bail!("u_tap_q8_0 len {} != {}", self.u_tap_q8_0.len(), n * q8_bytes(dim));
+            bail!(
+                "u_tap_q8_0 len {} != {}",
+                self.u_tap_q8_0.len(),
+                n * q8_bytes(dim)
+            );
         }
         if self.legibility_verdict.len() != n {
             bail!("legibility_verdict len mismatch");
         }
         if self.y_global_768_bf16.len() != FULL_DIM {
-            bail!("y_global_768_bf16 len {} != {FULL_DIM}", self.y_global_768_bf16.len());
+            bail!(
+                "y_global_768_bf16 len {} != {FULL_DIM}",
+                self.y_global_768_bf16.len()
+            );
         }
         Ok(n)
     }
     pub fn y_global_f32(&self) -> Vec<f32> {
-        self.y_global_768_bf16.iter().map(|&b| bf16::from_bits(b).to_f32()).collect()
+        self.y_global_768_bf16
+            .iter()
+            .map(|&b| bf16::from_bits(b).to_f32())
+            .collect()
     }
 }
 
 pub fn y_to_bf16(y: &[f32]) -> Vec<u16> {
-    unit_64(y).into_iter().map(|v| bf16::from_f32(v).to_bits()).collect()
+    unit_64(y)
+        .into_iter()
+        .map(|v| bf16::from_f32(v).to_bits())
+        .collect()
 }
 
 pub fn gdg2_to_bytes(rec: &Gdg2Record) -> Result<Vec<u8>> {
@@ -311,10 +327,16 @@ pub fn gdg2_from_bytes(buf: &[u8]) -> Result<Gdg2Record> {
         orig_h,
         grid_h,
         grid_w,
-        raw_rms_f32: rms.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect(),
+        raw_rms_f32: rms
+            .chunks_exact(4)
+            .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+            .collect(),
         u_tap_q8_0: q8.to_vec(),
         legibility_verdict: leg.to_vec(),
-        y_global_768_bf16: y.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect(),
+        y_global_768_bf16: y
+            .chunks_exact(2)
+            .map(|b| u16::from_le_bytes([b[0], b[1]]))
+            .collect(),
     };
     rec.validate()?;
     Ok(rec)
@@ -355,7 +377,10 @@ pub fn gdr1_to_bytes(rec: &Gdr1Record) -> Result<Vec<u8>> {
     let mut body = Vec::with_capacity(rec.crops.len() * GDR1_CROP_BYTES);
     for c in &rec.crops {
         if c.y_crop_768_bf16.len() != FULL_DIM {
-            bail!("GDR1 crop embedding len {} != {FULL_DIM}", c.y_crop_768_bf16.len());
+            bail!(
+                "GDR1 crop embedding len {} != {FULL_DIM}",
+                c.y_crop_768_bf16.len()
+            );
         }
         for b in c.bbox_px {
             body.extend_from_slice(&b.to_le_bytes());
@@ -391,7 +416,10 @@ pub fn gdr1_from_bytes(buf: &[u8]) -> Result<Gdr1Record> {
     for c in body.chunks_exact(GDR1_CROP_BYTES) {
         let u32at = |o: usize| u32::from_le_bytes(c[o..o + 4].try_into().unwrap());
         let mut o = 16 + 4;
-        let y: Vec<u16> = c[o..o + FULL_DIM * 2].chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+        let y: Vec<u16> = c[o..o + FULL_DIM * 2]
+            .chunks_exact(2)
+            .map(|b| u16::from_le_bytes([b[0], b[1]]))
+            .collect();
         o += FULL_DIM * 2;
         let pos = u32at(o);
         o += 4;
@@ -421,7 +449,9 @@ mod tests {
     use super::*;
 
     fn vecf(n: usize, s: f32) -> Vec<f32> {
-        (0..n).map(|i| ((i as f32) * 0.37 + s).sin() * 3.0).collect()
+        (0..n)
+            .map(|i| ((i as f32) * 0.37 + s).sin() * 3.0)
+            .collect()
     }
 
     #[test]
@@ -448,14 +478,24 @@ mod tests {
         let bank = Gdt1Bank {
             dim: 768,
             entries: (0..3)
-                .map(|i| Gdt1Entry { role_id: i, mode_group: i % 8, bank_cohesion_f32: 0.5, key_hash: 1000 + i as u64, vec_f32: vecf(768, i as f32) })
+                .map(|i| Gdt1Entry {
+                    role_id: i,
+                    mode_group: i % 8,
+                    bank_cohesion_f32: 0.5,
+                    key_hash: 1000 + i as u64,
+                    vec_f32: vecf(768, i as f32),
+                })
                 .collect(),
         };
         let b = gdt1_to_bytes(&bank).unwrap();
         assert_eq!(b.len() % 32, 0);
         let r = gdt1_from_bytes(&b).unwrap();
         assert_eq!(r.entries.len(), 3);
-        let n: f64 = r.entries[0].vec_f32.iter().map(|&x| (x as f64).powi(2)).sum();
+        let n: f64 = r.entries[0]
+            .vec_f32
+            .iter()
+            .map(|&x| (x as f64).powi(2))
+            .sum();
         assert!((n - 1.0).abs() < 1e-6);
         let mut bad = bank.clone();
         bad.entries[0].mode_group = 9;
@@ -512,7 +552,12 @@ mod tests {
             legibility_verdict: vec![0],
             y_global_768_bf16: y_to_bf16(&vecf(768, 2.0)),
         };
-        assert_eq!(gdg2_from_bytes(&gdg2_to_bytes(&rec).unwrap()).unwrap().effective_dim(), 768);
+        assert_eq!(
+            gdg2_from_bytes(&gdg2_to_bytes(&rec).unwrap())
+                .unwrap()
+                .effective_dim(),
+            768
+        );
     }
 
     #[test]
@@ -535,7 +580,16 @@ mod tests {
     #[test]
     fn file_io_and_mmap() {
         let dir = std::env::temp_dir().join("pp_shard_test");
-        let bank = Gdt1Bank { dim: 768, entries: vec![Gdt1Entry { role_id: 1, mode_group: 2, bank_cohesion_f32: 0.1, key_hash: 3, vec_f32: vecf(768, 1.0) }] };
+        let bank = Gdt1Bank {
+            dim: 768,
+            entries: vec![Gdt1Entry {
+                role_id: 1,
+                mode_group: 2,
+                bank_cohesion_f32: 0.1,
+                key_hash: 3,
+                vec_f32: vecf(768, 1.0),
+            }],
+        };
         let p = dir.join("a.gdt1");
         write_gdt1(&p, &bank).unwrap();
         assert_eq!(mmap_read_gdt1(&p).unwrap().entries.len(), 1);

@@ -24,7 +24,13 @@ pub struct OverlayController {
 
 impl Default for OverlayController {
     fn default() -> Self {
-        OverlayController { mode: OverlayMode::Notified, spoken: None, ime_composing: false, f12_latencies_us: vec![], external_focus: false }
+        OverlayController {
+            mode: OverlayMode::Notified,
+            spoken: None,
+            ime_composing: false,
+            f12_latencies_us: vec![],
+            external_focus: false,
+        }
     }
 }
 
@@ -38,7 +44,9 @@ impl OverlayController {
         self.spoken = Some((number, now_ms));
     }
     pub fn spoken_locked(&self, now_ms: i64) -> Option<u8> {
-        self.spoken.filter(|(_, t)| now_ms - t < SPOKEN_SLOT_LOCK_MS).map(|(n, _)| n)
+        self.spoken
+            .filter(|(_, t)| now_ms - t < SPOKEN_SLOT_LOCK_MS)
+            .map(|(n, _)| n)
     }
     /// Bitmask for StickyNumberer `locked_numbers` (bit n = number n).
     pub fn locked_mask(&self, now_ms: i64) -> u16 {
@@ -92,7 +100,10 @@ mod tests {
         c.arm();
         c.on_external_focus();
         assert_eq!(c.mode, OverlayMode::Armed);
-        assert!(!c.collapses_to_pill(), "armed dock must not fold into a pill");
+        assert!(
+            !c.collapses_to_pill(),
+            "armed dock must not fold into a pill"
+        );
         c.ime_composing = true;
         assert!(!c.handle_key("Escape") && !c.handle_key("Enter"));
         assert!(c.handle_key("ArrowLeft"));

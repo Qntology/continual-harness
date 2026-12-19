@@ -1,0 +1,23 @@
+{
+  "schema": "raon-jev-head-report/1",
+  "head_params": 1836545,
+  "student_params": 1180673,
+  "fp16_tensors": 0,
+  "train_samples": 1261,
+  "val_samples": 291,
+  "val_top1": 0.8832,
+  "per_category_val_top1": {
+    "stages": 0.8477,
+    "yes_no": 0.9833,
+    "multichoice": 1.0,
+    "hm": 1.0,
+    "puzzles": 1.0,
+    "recovery": 0.7857
+  },
+  "world_graph_val_top1": 0.7209,
+  "world_graph_val_samples": 86,
+  "val_ece": 0.1405,
+  "student_val_top1": 0.9244,
+  "train_seconds": 561.58,
+  "passed": false
+}

@@ -91,10 +91,16 @@ mod tests {
     #[test]
     fn integer_metatile_geometry() {
         let r = CoordTransform::new(CoordMode::RedIntegerMetatile);
-        assert_eq!((r.cols * r.cell_px, r.rows * r.cell_px), (r.model_w, r.model_h));
+        assert_eq!(
+            (r.cols * r.cell_px, r.rows * r.cell_px),
+            (r.model_w, r.model_h)
+        );
         assert_eq!(r.scale_x(), 1.75);
         let e = CoordTransform::new(CoordMode::EmeraldIntegerMetatile);
-        assert_eq!((e.cols * e.cell_px, e.rows * e.cell_px), (e.model_w, e.model_h));
+        assert_eq!(
+            (e.cols * e.cell_px, e.rows * e.cell_px),
+            (e.model_w, e.model_h)
+        );
         assert_eq!(e.ego, Some((7, 4)));
         // round trip
         let (mx, my) = e.src_to_model(120.0, 80.0);

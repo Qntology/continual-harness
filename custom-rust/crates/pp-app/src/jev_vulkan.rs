@@ -234,7 +234,8 @@ impl RaonVulkanJevEngine {
         let t0 = Instant::now();
         let mut eff_facts = facts.clone();
         let mut options: Vec<String> = if !self.rag && !discovered_maps.is_empty() {
-            let disc_up: HashSet<String> = discovered_maps.iter().map(|m| m.to_uppercase()).collect();
+            let disc_up: HashSet<String> =
+                discovered_maps.iter().map(|m| m.to_uppercase()).collect();
             let filtered: Vec<String> = raw_opts
                 .iter()
                 .filter(|o| {
@@ -304,7 +305,8 @@ impl RaonVulkanJevEngine {
 
     pub fn verify_dataset(&self, repo: &Path, limit: usize) -> Result<(usize, usize, f64)> {
         let ds_path = repo.join("custom-rust/shards/hoenn_jev_dataset.jsonl");
-        let txt = std::fs::read_to_string(&ds_path).with_context(|| format!("read {}", ds_path.display()))?;
+        let txt = std::fs::read_to_string(&ds_path)
+            .with_context(|| format!("read {}", ds_path.display()))?;
         let mut by_cat: HashMap<String, Vec<Value>> = HashMap::new();
         for line in txt.lines().filter(|l| !l.trim().is_empty()) {
             let v: Value = serde_json::from_str(line)?;
@@ -312,7 +314,14 @@ impl RaonVulkanJevEngine {
             by_cat.entry(cat).or_default().push(v);
         }
         let mut sample = Vec::new();
-        let cats = ["stages", "yes_no", "multichoice", "hm", "puzzles", "recovery"];
+        let cats = [
+            "stages",
+            "yes_no",
+            "multichoice",
+            "hm",
+            "puzzles",
+            "recovery",
+        ];
         let mut round = 0usize;
         while sample.len() < limit {
             let mut added = false;
@@ -378,13 +387,21 @@ impl RaonVulkanJevEngine {
     pub fn extract_dataset_cache(&self, repo: &Path) -> Result<(usize, usize)> {
         use std::io::{BufWriter, Write};
         let ds_path = repo.join("custom-rust/shards/hoenn_jev_dataset.jsonl");
-        let txt = std::fs::read_to_string(&ds_path).with_context(|| format!("read {}", ds_path.display()))?;
+        let txt = std::fs::read_to_string(&ds_path)
+            .with_context(|| format!("read {}", ds_path.display()))?;
         let rows: Vec<Value> = txt
             .lines()
             .filter(|l| !l.trim().is_empty())
             .map(serde_json::from_str)
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        let cats = ["stages", "yes_no", "multichoice", "hm", "puzzles", "recovery"];
+        let cats = [
+            "stages",
+            "yes_no",
+            "multichoice",
+            "hm",
+            "puzzles",
+            "recovery",
+        ];
         let shards_dir = repo.join("custom-rust/shards");
         let hq_path = shards_dir.join("hoenn_jev_hq.f32");
         let ho_path = shards_dir.join("hoenn_jev_ho.f32");
@@ -407,8 +424,14 @@ impl RaonVulkanJevEngine {
                 .iter()
                 .map(|pair| {
                     let arr = pair.as_array().context("option_span not array")?;
-                    let s = arr.first().and_then(|v| v.as_u64()).context("missing span start")? as usize;
-                    let e = arr.get(1).and_then(|v| v.as_u64()).context("missing span end")? as usize;
+                    let s = arr
+                        .first()
+                        .and_then(|v| v.as_u64())
+                        .context("missing span start")? as usize;
+                    let e = arr
+                        .get(1)
+                        .and_then(|v| v.as_u64())
+                        .context("missing span end")? as usize;
                     if s >= e {
                         bail!("invalid empty option span [{s}, {e}) in row {i}");
                     }
@@ -444,7 +467,11 @@ impl RaonVulkanJevEngine {
                 .to_vec1::<f32>()?;
 
             if hq.len() != 1536 || ho.len() != opt_spans.len() * 1536 {
-                bail!("row {i} unexpected hidden dim hq={} ho={}", hq.len(), ho.len());
+                bail!(
+                    "row {i} unexpected hidden dim hq={} ho={}",
+                    hq.len(),
+                    ho.len()
+                );
             }
             if !hq.iter().all(|v| v.is_finite()) || !ho.iter().all(|v| v.is_finite()) {
                 bail!("row {i} non-finite hidden state");
@@ -495,7 +522,10 @@ impl RaonVulkanJevEngine {
             "category": category,
             "is_val": is_val,
         });
-        std::fs::write(shards_dir.join("hoenn_jev_meta.json"), serde_json::to_string_pretty(&meta)?)?;
+        std::fs::write(
+            shards_dir.join("hoenn_jev_meta.json"),
+            serde_json::to_string_pretty(&meta)?,
+        )?;
         Ok((rows.len(), total_opts))
     }
 }
@@ -507,7 +537,11 @@ mod tests {
 
     #[test]
     fn render_pointer_prompt_matches_python_format_and_closing_quote_offsets() {
-        let opts = vec!["YES".to_string(), "NO".to_string(), "GOTO_MAP:MAP_A".to_string()];
+        let opts = vec![
+            "YES".to_string(),
+            "NO".to_string(),
+            "GOTO_MAP:MAP_A".to_string(),
+        ];
         for facts in [
             json!({"ev": "yes_no", "dlg": "Quote \" and\nnewline"}),
             json!({"ev": "yes_no", "dlg": "Uh… POKéMON forget moves?"}),

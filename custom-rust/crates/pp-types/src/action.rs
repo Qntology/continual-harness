@@ -76,7 +76,12 @@ impl Rect {
         Rect { x, y, w, h }
     }
     pub fn is_finite(&self) -> bool {
-        self.x.is_finite() && self.y.is_finite() && self.w.is_finite() && self.h.is_finite() && self.w >= 0.0 && self.h >= 0.0
+        self.x.is_finite()
+            && self.y.is_finite()
+            && self.w.is_finite()
+            && self.h.is_finite()
+            && self.w >= 0.0
+            && self.h >= 0.0
     }
     pub fn center(&self) -> (f32, f32) {
         (self.x + self.w * 0.5, self.y + self.h * 0.5)
@@ -163,7 +168,13 @@ impl ActionSlotPlan {
         h.update(self.frame_seq.to_le_bytes());
         h.update(self.expected_surface_sig.to_le_bytes());
         h.update(self.action_generation.to_le_bytes());
-        for v in [self.target_rect.x, self.target_rect.y, self.target_rect.w, self.target_rect.h, self.net_score] {
+        for v in [
+            self.target_rect.x,
+            self.target_rect.y,
+            self.target_rect.w,
+            self.target_rect.h,
+            self.net_score,
+        ] {
             h.update(v.to_bits().to_le_bytes());
         }
         for b in &self.macro_buttons {

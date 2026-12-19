@@ -43,7 +43,13 @@ impl ReflexCompiler {
     }
 
     /// Record one execution outcome. Only post-verified, friction-free runs count toward promotion.
-    pub fn observe(&mut self, key: &ReflexKey, buttons: &[Button], verified: bool, friction_free: bool) -> Option<&ReflexTemplate> {
+    pub fn observe(
+        &mut self,
+        key: &ReflexKey,
+        buttons: &[Button],
+        verified: bool,
+        friction_free: bool,
+    ) -> Option<&ReflexTemplate> {
         if !verified || !friction_free {
             self.pending.remove(&(key.clone(), buttons.to_vec()));
             if !friction_free {
@@ -55,11 +61,21 @@ impl ReflexCompiler {
         if self.friction_traps.contains(key) {
             return None;
         }
-        let n = self.pending.entry((key.clone(), buttons.to_vec())).or_insert(0);
+        let n = self
+            .pending
+            .entry((key.clone(), buttons.to_vec()))
+            .or_insert(0);
         *n += 1;
         if *n >= MIN_ACCEPTS {
             let accepts = *n;
-            self.templates.insert(key.clone(), ReflexTemplate { key: key.clone(), buttons: buttons.to_vec(), accepts });
+            self.templates.insert(
+                key.clone(),
+                ReflexTemplate {
+                    key: key.clone(),
+                    buttons: buttons.to_vec(),
+                    accepts,
+                },
+            );
         }
         self.templates.get(key)
     }
@@ -70,7 +86,9 @@ impl ReflexCompiler {
 
     /// Execute-time check: stop immediately if the surface drifted from the one recorded.
     pub fn run(&mut self, key: &ReflexKey, expected_sig: u64, current_sig: u64) -> ReflexRun {
-        let Some(t) = self.templates.get(key) else { return ReflexRun::NoTemplate };
+        let Some(t) = self.templates.get(key) else {
+            return ReflexRun::NoTemplate;
+        };
         if expected_sig != current_sig {
             let k = t.key.clone();
             self.friction_traps.insert(k.clone());
@@ -90,7 +108,13 @@ mod tests {
     use super::*;
 
     fn key(layout: u8) -> ReflexKey {
-        ReflexKey { screen: ScreenKind::BagScroll, prototype_key_hash: 9, layout_variant: layout, polarity: Polarity::Move, semantic_target: "POTION".into() }
+        ReflexKey {
+            screen: ScreenKind::BagScroll,
+            prototype_key_hash: 9,
+            layout_variant: layout,
+            polarity: Polarity::Move,
+            semantic_target: "POTION".into(),
+        }
     }
     const SEQ: [Button; 3] = [Button::Start, Button::Down, Button::A];
 
@@ -113,7 +137,10 @@ mod tests {
         c.observe(&key(1), &SEQ, true, true);
         c.observe(&key(1), &SEQ, true, true);
         assert!(c.lookup(&key(1)).is_some());
-        assert!(c.lookup(&key(0)).is_none(), "different layout variant is a different template");
+        assert!(
+            c.lookup(&key(0)).is_none(),
+            "different layout variant is a different template"
+        );
     }
 
     #[test]

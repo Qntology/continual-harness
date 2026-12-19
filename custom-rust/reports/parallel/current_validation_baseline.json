@@ -3,13 +3,16 @@
   "model_development_workflow": "MODEL_DEVELOPMENT_WORKFLOW.md",
   "training_distillation_matrix": "TRAINING_DISTILLATION_MATRIX.md",
   "manual_review_protocol": "MANUAL_REVIEW_PROTOCOL.md",
+  "manual_progression_analysis": "MANUAL_PROGRESSION_ANALYSIS.md",
+  "manual_play_tool": "tools/manual_play_session.py",
+  "manual_play_logs": "custom-rust/reports/manual/",
   "manual_reviews": "custom-rust/reports/parallel/manual_reviews.jsonl",
   "model_improvement_log": "MODEL_IMPROVEMENT_LOG.md",
   "model_improvement_ledger": "custom-rust/reports/model_improvement_ledger.jsonl",
   "stage_diagnostic_checklist": "STAGE_DIAGNOSTIC_CHECKLIST.md",
   "reset_at": "2026-12-19T12:08:09+09:00",
   "reason": "Exclude Antigravity cumulative clears from current working-tree validation.",
-  "validation_status": "frozen_model_set_ready_for_group_A_restart",
+  "validation_status": "frozen_model_set_ready_for_group_A_restart_after_lab_ghost_astar_fix",
   "frozen_model_set": "custom-rust/reports/parallel/frozen_model_set.json",
   "aborted_baseline_diagnostic": "Group A was stopped twice before completion for generic runtime fixes; neither run is final validation and no clear-count changes are retained.",
   "historical_clear_counts_ignored": true,
@@ -18,12 +21,17 @@
   "clear_counts_backup": "C:\\Users\\lp\\AppData\\Local\\Temp\\opencode\\stage_clear_counts_before_final_freeze_20261219_162430.json",
   "binary": {
     "path": "custom-rust/target/release/raon-pokepilot.exe",
-    "mtime": "2026-12-19T16:58:41+09:00"
+    "mtime": "2026-12-20T05:17:27.410408+09:00",
+    "sha256": "70cb8cbd45db2fe8fd265b33aae4c2da73eb16df11cb87f153104aa6509c85d4",
+    "bytes": 14859264
   },
   "tests": {
-    "debug": "141/141 passed",
+    "debug": "146/146 passed",
     "pp_model": "20/20 passed",
-    "release": "141/141 passed"
+    "release": "146/146 passed",
+    "lab_ghost_replay": "lab_stuck_to_Route102_step_328",
+    "warp_approach_live": "OLDALE_PC_2F_to_1F_step_30",
+    "warp_cooldown_probe": "Littleroot_to_Oldale_no_pingpong"
   },
   "current_repair": {
     "stage": "stage_02",
@@ -50,7 +58,11 @@
     "status": "fixed_pending_50x_stage_validation"
   },
   "fourth_repair": {
-    "stages": ["stage_01", "stage_02", "stage_03"],
+    "stages": [
+      "stage_01",
+      "stage_02",
+      "stage_03"
+    ],
     "symptom": "False visual-dialog A/B loops in Birch Lab, Petalburg Mart, and Mauville Pokemon Center",
     "root_cause": "Visual dialog classification alone drove dialog A/B input with no RAM dialog text or white dialog box.",
     "fix": "Without hard dialog evidence, repeated visual-dialog turns sidestep off the tile; real dialogs keep normal A/B handling.",
@@ -58,7 +70,11 @@
     "status": "fixed_pending_50x_stage_validation"
   },
   "fifth_repair": {
-    "stages": ["stage_01", "stage_02", "stage_03"],
+    "stages": [
+      "stage_01",
+      "stage_02",
+      "stage_03"
+    ],
     "symptom": "Bright mart/center floors satisfied the white-box heuristic and caused B-spam",
     "root_cause": "White-box false positives bypassed the no-white-box sidestep guard.",
     "fix": "Allow sidestep whenever RAM dialog text is absent; white-box cases get a longer grace period before sidestepping.",
@@ -98,11 +114,22 @@
     "status": "fixed_pending_50x_stage_validation"
   },
   "tenth_repair": {
-    "stages": ["stage_01", "stage_02"],
+    "stages": [
+      "stage_01",
+      "stage_02"
+    ],
     "symptom": "Real Littleroot dialog was blocked while Rustboro Mart bright floor caused a B-escape loop",
     "root_cause": "Dialog entry relied on RAM text or white-box heuristics; real visual dialog without RAM text and bright-floor false positives were indistinguishable.",
     "fix": "Use a strong visual dialog signature (dialog_wait_spinner score >=0.80 plus bottom-box geometry) as dialog evidence; white-box-only input no longer enters dialog recovery.",
     "regression_test": "pilot::battle_tests::empty_party_dialog_requires_ram_text",
+    "status": "fixed_pending_50x_stage_validation"
+  },
+  "eleventh_repair": {
+    "stage": "stage_01",
+    "symptom": "Post-clock empty-party Mays House wall/warp sweep loop",
+    "root_cause": "party_size==0 enabled wall sweep and SWEEP_ROOM recovery even after CLOCK_SET, so JEV/SDS kept sweeping instead of leaving for Route 101.",
+    "fix": "Add CLOCK_SET capability; post-clock empty-party wall sweep and SWEEP_ROOM options are disabled while pre-clock clock discovery remains allowed.",
+    "regression_test": "world_nav::axis1_live_ram_tests::wall_sweep_skips_warp_tiles_and_post_starter_house_returns_none",
     "status": "fixed_pending_50x_stage_validation"
   },
   "active_ui_head": {
@@ -113,7 +140,10 @@
   },
   "ui_candidate": {
     "status": "rejected_rolled_back",
-    "epochs_tested": [10, 80],
+    "epochs_tested": [
+      10,
+      80
+    ],
     "dataset": "custom-rust/shards/live_emerald_frames_v4.npz",
     "report": "custom-rust/reports/ui_head_source_holdout_80_candidate_report.json",
     "eval": "custom-rust/reports/ui_head_source_holdout_80_candidate_eval.json",
@@ -217,15 +247,52 @@
     "stage_09": "unverified"
   },
   "parallel_groups": [
-    {"stages": ["stage_01", "stage_02", "stage_03"], "workers": 3, "base_port": 8001, "jev_port": 8765},
-    {"stages": ["stage_04", "stage_05", "stage_06"], "workers": 3, "base_port": 8011, "jev_port": 8766},
-    {"stages": ["stage_07", "stage_08", "stage_09"], "workers": 3, "base_port": 8021, "jev_port": 8767}
+    {
+      "stages": [
+        "stage_01",
+        "stage_02",
+        "stage_03"
+      ],
+      "workers": 3,
+      "base_port": 8001,
+      "jev_port": 8765
+    },
+    {
+      "stages": [
+        "stage_04",
+        "stage_05",
+        "stage_06"
+      ],
+      "workers": 3,
+      "base_port": 8011,
+      "jev_port": 8766
+    },
+    {
+      "stages": [
+        "stage_07",
+        "stage_08",
+        "stage_09"
+      ],
+      "workers": 3,
+      "base_port": 8021,
+      "jev_port": 8767
+    }
   ],
   "manual_review": {
     "interval_seconds": 180,
     "reviewer": "assistant",
     "automatic_watchdog_enabled": false,
-    "checks": ["map_position", "party", "hp_pp", "inventory", "money", "badges", "battle_dialog", "action_repetition", "stall_diag"],
+    "checks": [
+      "map_position",
+      "party",
+      "hp_pp",
+      "inventory",
+      "money",
+      "badges",
+      "battle_dialog",
+      "action_repetition",
+      "stall_diag"
+    ],
     "stop_policy": "Stop only after reviewing trace/log evidence; no timer-based automatic termination."
   },
   "acceptance": {
@@ -236,5 +303,34 @@
     "requires_50x_turbo_server": true,
     "requires_parallel_final_regression": true,
     "forbids_fly_ram_injection_warp_cheat_and_stage_specific_runtime_branches": true
-  }
+  },
+  "headless_acceleration": {
+    "tool": "tools/dev_fast_play.py",
+    "doc": "HEADLESS_PROGRESSION_ACCELERATION.md",
+    "authentic_stage00_completion": "custom-rust/reports/manual/stage00_manual_clean/stage00_completion.json",
+    "final_state": "custom-rust/reports/manual/stage00_manual_clean/checkpoints/route102_entry.state",
+    "ram_writes": false,
+    "fly_used": false,
+    "note": "Development-only; official stage clear counts remain zero until clean 50x validation."
+  },
+  "clock_capability": {
+    "source": "RAM VAR_LITTLEROOT_INTRO_STATE 0x4092 >= 6",
+    "progress_context_fields": [
+      "littleroot_intro_state",
+      "littleroot_town_state",
+      "clock_set"
+    ],
+    "active_goal_cleared_on_capability_change": true
+  },
+  "last_count_reset_reason": "stage_03 clear at 01:51:16 invalidated by subsequent runtime fixes",
+  "shared_jev": true,
+  "twelfth_repair": {
+    "stage": "stage_01",
+    "symptom": "Birch Lab exit A* returned no path from (1,8) because a runtime ghost object sealed the only distance-improving corridor",
+    "root_cause": "get_map_data overlays runtime objects as N tiles and emits numeric movement_type values; from_json stores those as empty strings, while solid_obstacles treated them as stationary Porymap NPCs. N was also excluded from walkable tiles even though it is only an object overlay.",
+    "fix": "Treat N as walkable terrain (real Porymap NPCs remain solid through obj_set), and exclude empty/non-Porymap runtime movement types from solid_obstacles. Added lab regression coverage; removed temporary ASTAR/SDS debug instrumentation.",
+    "regression_test": "world_nav::axis1_live_ram_tests::lab_runtime_ghost_does_not_seal_exit_but_stationary_npc_still_blocks",
+    "status": "fixed_pending_50x_stage_validation"
+  },
+  "frozen_manifest_sha256": "8aa939b249c896920a0dd33e87266b109cbe929790b4e2e43f3691e81c8f06b4"
 }

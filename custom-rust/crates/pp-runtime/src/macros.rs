@@ -41,27 +41,48 @@ pub fn dpad_pulses(from: (i32, i32), to: (i32, i32)) -> Vec<Button> {
     let mut v = vec![];
     let dc = to.0 - from.0;
     let dr = to.1 - from.1;
-    v.extend(std::iter::repeat(if dc >= 0 { Button::Right } else { Button::Left }).take(dc.unsigned_abs() as usize));
-    v.extend(std::iter::repeat(if dr >= 0 { Button::Down } else { Button::Up }).take(dr.unsigned_abs() as usize));
+    v.extend(
+        std::iter::repeat(if dc >= 0 { Button::Right } else { Button::Left })
+            .take(dc.unsigned_abs() as usize),
+    );
+    v.extend(
+        std::iter::repeat(if dr >= 0 { Button::Down } else { Button::Up })
+            .take(dr.unsigned_abs() as usize),
+    );
     v
 }
 
 pub fn to_micro_steps(buttons: &[Button], expect: Expect) -> Vec<MicroStep> {
-    buttons.iter().map(|&button| MicroStep { button, expect }).collect()
+    buttons
+        .iter()
+        .map(|&button| MicroStep { button, expect })
+        .collect()
 }
 
 /// Run micro steps; never continue past a failed pre/post condition.
-pub fn run_macro<F: FnMut(&MicroStep) -> StepObservation>(steps: &[MicroStep], mut exec: F) -> MacroResult {
+pub fn run_macro<F: FnMut(&MicroStep) -> StepObservation>(
+    steps: &[MicroStep],
+    mut exec: F,
+) -> MacroResult {
     for (i, s) in steps.iter().enumerate() {
         let o = exec(s);
         if !o.surface_ok {
-            return MacroResult { executed: i + 1, aborted: Some(AbortReason::SurfaceChanged { at: i }) };
+            return MacroResult {
+                executed: i + 1,
+                aborted: Some(AbortReason::SurfaceChanged { at: i }),
+            };
         }
         if s.expect == Expect::MustChange && o.frame_delta < DELTA_MOVE_TOL {
-            return MacroResult { executed: i + 1, aborted: Some(AbortReason::NoChange { at: i }) };
+            return MacroResult {
+                executed: i + 1,
+                aborted: Some(AbortReason::NoChange { at: i }),
+            };
         }
     }
-    MacroResult { executed: steps.len(), aborted: None }
+    MacroResult {
+        executed: steps.len(),
+        aborted: None,
+    }
 }
 
 // ----------------------------------------------------------------------------- web pointer
@@ -88,7 +109,11 @@ pub struct PointerTransaction {
 
 impl PointerTransaction {
     pub fn begin(origin: (f32, f32)) -> Self {
-        PointerTransaction { origin, pos: origin, cancelled: false }
+        PointerTransaction {
+            origin,
+            pos: origin,
+            cancelled: false,
+        }
     }
     pub fn move_to(&mut self, p: (f32, f32)) {
         self.pos = p;
@@ -105,7 +130,12 @@ impl PointerTransaction {
 pub fn grid_subrect(r: &Rect, depth: u32) -> Rect {
     let mut cur = *r;
     for _ in 0..depth {
-        cur = Rect::new(cur.x + cur.w / 3.0, cur.y + cur.h / 3.0, cur.w / 3.0, cur.h / 3.0);
+        cur = Rect::new(
+            cur.x + cur.w / 3.0,
+            cur.y + cur.h / 3.0,
+            cur.w / 3.0,
+            cur.h / 3.0,
+        );
     }
     cur
 }
@@ -120,9 +150,14 @@ pub enum Bike {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BikeStep {
     Press(Button),
-    HoldB { ms: u32 },
+    HoldB {
+        ms: u32,
+    },
     /// Stationary B plus a vertical direction tapped together.
-    TapWith { a: Button, b: Button },
+    TapWith {
+        a: Button,
+        b: Button,
+    },
 }
 
 pub fn required_bike(kind: ObstacleKind) -> Option<Bike> {
@@ -135,7 +170,10 @@ pub fn required_bike(kind: ObstacleKind) -> Option<Bike> {
 
 /// Mach: keep accelerating in one direction with no pause (slowing or stopping makes you slip).
 pub fn mach_sprint(dir: Button, tiles: usize) -> Vec<BikeStep> {
-    vec![BikeStep::Press(dir); 0].into_iter().chain((0..tiles).map(|_| BikeStep::Press(dir))).collect()
+    vec![BikeStep::Press(dir); 0]
+        .into_iter()
+        .chain((0..tiles).map(|_| BikeStep::Press(dir)))
+        .collect()
 }
 
 /// Acro bunny hop up a rock slope: hold B at least 2 s while facing the slope.
@@ -145,7 +183,13 @@ pub fn acro_bunny_hop(dir: Button) -> Vec<BikeStep> {
 
 /// Acro sideways hop onto a white rail: stop first, then B + vertical tapped together.
 pub fn acro_sideways_hop(vertical: Button) -> Vec<BikeStep> {
-    vec![BikeStep::Press(Button::Wait), BikeStep::TapWith { a: Button::B, b: vertical }]
+    vec![
+        BikeStep::Press(Button::Wait),
+        BikeStep::TapWith {
+            a: Button::B,
+            b: vertical,
+        },
+    ]
 }
 
 // ----------------------------------------------------------------------------- puzzles
@@ -175,7 +219,9 @@ impl VermilionTrash {
     }
     /// Top-left first, then the remaining even cans in reading order.
     pub fn next_first_candidate(&self) -> Option<(u32, u32)> {
-        Self::even_cans().into_iter().find(|c| !self.checked_first.contains(c))
+        Self::even_cans()
+            .into_iter()
+            .find(|c| !self.checked_first.contains(c))
     }
     pub fn report_first(&mut self, can: (u32, u32), found: bool) {
         self.checked_first.insert(can);
@@ -184,11 +230,18 @@ impl VermilionTrash {
         }
     }
     pub fn second_candidates(&self) -> Vec<(u32, u32)> {
-        let Some((c, r)) = self.first else { return vec![] };
+        let Some((c, r)) = self.first else {
+            return vec![];
+        };
         let mut v = vec![];
         for (dc, dr) in [(0i32, -1i32), (0, 1), (-1, 0), (1, 0)] {
             let (nc, nr) = (c as i32 + dc, r as i32 + dr);
-            if nc >= 0 && nr >= 0 && (nc as u32) < TRASH_COLS && (nr as u32) < TRASH_ROWS && !self.wrong_second.contains(&(nc as u32, nr as u32)) {
+            if nc >= 0
+                && nr >= 0
+                && (nc as u32) < TRASH_COLS
+                && (nr as u32) < TRASH_ROWS
+                && !self.wrong_second.contains(&(nc as u32, nr as u32))
+            {
                 v.push((nc as u32, nr as u32));
             }
         }
@@ -310,24 +363,45 @@ mod tests {
         let mut n = 0;
         let r = run_macro(&steps, |_| {
             n += 1;
-            StepObservation { frame_delta: if n == 2 { 0.0 } else { 0.1 }, surface_ok: true }
+            StepObservation {
+                frame_delta: if n == 2 { 0.0 } else { 0.1 },
+                surface_ok: true,
+            }
         });
-        assert_eq!(r, MacroResult { executed: 2, aborted: Some(AbortReason::NoChange { at: 1 }) });
-        let r2 = run_macro(&steps, |_| StepObservation { frame_delta: 0.1, surface_ok: false });
+        assert_eq!(
+            r,
+            MacroResult {
+                executed: 2,
+                aborted: Some(AbortReason::NoChange { at: 1 })
+            }
+        );
+        let r2 = run_macro(&steps, |_| StepObservation {
+            frame_delta: 0.1,
+            surface_ok: false,
+        });
         assert_eq!(r2.aborted, Some(AbortReason::SurfaceChanged { at: 0 }));
-        let ok = run_macro(&steps, |_| StepObservation { frame_delta: 0.1, surface_ok: true });
+        let ok = run_macro(&steps, |_| StepObservation {
+            frame_delta: 0.1,
+            surface_ok: true,
+        });
         assert_eq!(ok.executed, 3);
     }
 
     #[test]
     fn dpad_pulses_and_pointer_and_cc() {
-        assert_eq!(dpad_pulses((1, 1), (3, 0)), vec![Button::Right, Button::Right, Button::Up]);
+        assert_eq!(
+            dpad_pulses((1, 1), (3, 0)),
+            vec![Button::Right, Button::Right, Button::Up]
+        );
         assert!(dpad_pulses((2, 2), (2, 2)).is_empty());
         let mut p = PointerTransaction::begin((10.0, 10.0));
         p.move_to((50.0, 60.0));
         assert_eq!(p.cancel(), (10.0, 10.0));
         assert!(p.cancelled);
-        assert_ne!(normalize_cc(CcKind::App, "FIGHT"), normalize_cc(CcKind::Web, "FIGHT"));
+        assert_ne!(
+            normalize_cc(CcKind::App, "FIGHT"),
+            normalize_cc(CcKind::Web, "FIGHT")
+        );
         let r = Rect::new(0.0, 0.0, 90.0, 90.0);
         assert_eq!(grid_subrect(&r, 1), Rect::new(30.0, 30.0, 30.0, 30.0));
         assert_eq!(grid_subrect(&r, 2).w, 10.0);
@@ -339,9 +413,20 @@ mod tests {
         assert_eq!(required_bike(ObstacleKind::AcroRail), Some(Bike::Acro));
         assert_eq!(required_bike(ObstacleKind::CutTree), None);
         assert_eq!(mach_sprint(Button::Right, 4).len(), 4);
-        assert!(mach_sprint(Button::Right, 4).iter().all(|s| *s == BikeStep::Press(Button::Right)), "no pause on mach slopes");
+        assert!(
+            mach_sprint(Button::Right, 4)
+                .iter()
+                .all(|s| *s == BikeStep::Press(Button::Right)),
+            "no pause on mach slopes"
+        );
         assert!(matches!(acro_bunny_hop(Button::Up)[1], BikeStep::HoldB { ms } if ms >= 2000));
-        assert_eq!(acro_sideways_hop(Button::Up)[1], BikeStep::TapWith { a: Button::B, b: Button::Up });
+        assert_eq!(
+            acro_sideways_hop(Button::Up)[1],
+            BikeStep::TapWith {
+                a: Button::B,
+                b: Button::Up
+            }
+        );
     }
 
     #[test]

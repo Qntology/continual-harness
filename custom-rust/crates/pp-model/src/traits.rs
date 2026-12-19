@@ -81,35 +81,86 @@ pub struct ScoreResult {
 
 /// Decisive + low-risk -> Reflex (no LLM). Otherwise ask the reranker; on failure use the rule order
 /// or abstain. NaN/Inf candidates are dropped; no candidate means Abstained.
-pub fn resolve(scores: &[(u32, f32)], commit_guard: bool, reranker: Option<&mut dyn CognitiveReranker>) -> ScoreResult {
-    let mut v: Vec<(u32, f32)> = scores.iter().copied().filter(|(_, s)| s.is_finite()).collect();
+pub fn resolve(
+    scores: &[(u32, f32)],
+    commit_guard: bool,
+    reranker: Option<&mut dyn CognitiveReranker>,
+) -> ScoreResult {
+    let mut v: Vec<(u32, f32)> = scores
+        .iter()
+        .copied()
+        .filter(|(_, s)| s.is_finite())
+        .collect();
     let dropped_nonfinite = v.len() != scores.len();
-    v.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(Ordering::Equal).then(a.0.cmp(&b.0)));
+    v.sort_by(|a, b| {
+        b.1.partial_cmp(&a.1)
+            .unwrap_or(Ordering::Equal)
+            .then(a.0.cmp(&b.0))
+    });
     if v.is_empty() {
-        return ScoreResult { top3: vec![], margin_over_runner_up: 0.0, tie: TieKind::Tied, plane: ResolvedPlane::Abstained, fallback: Some(if dropped_nonfinite { FallbackReason::NonFinite } else { FallbackReason::NoCandidates }) };
+        return ScoreResult {
+            top3: vec![],
+            margin_over_runner_up: 0.0,
+            tie: TieKind::Tied,
+            plane: ResolvedPlane::Abstained,
+            fallback: Some(if dropped_nonfinite {
+                FallbackReason::NonFinite
+            } else {
+                FallbackReason::NoCandidates
+            }),
+        };
     }
     let margin = if v.len() > 1 { v[0].1 - v[1].1 } else { v[0].1 };
     let tie = classify_margin(margin);
     let top3: Vec<(u32, f32)> = v.iter().take(3).copied().collect();
-    let mk = |top3: Vec<(u32, f32)>, plane, fallback| ScoreResult { top3, margin_over_runner_up: margin, tie, plane, fallback };
+    let mk = |top3: Vec<(u32, f32)>, plane, fallback| ScoreResult {
+        top3,
+        margin_over_runner_up: margin,
+        tie,
+        plane,
+        fallback,
+    };
     if tie == TieKind::Decisive && !commit_guard {
-        return mk(top3, ResolvedPlane::Reflex, if dropped_nonfinite { Some(FallbackReason::NonFinite) } else { None });
+        return mk(
+            top3,
+            ResolvedPlane::Reflex,
+            if dropped_nonfinite {
+                Some(FallbackReason::NonFinite)
+            } else {
+                None
+            },
+        );
     }
     match reranker {
         Some(rr) => match rr.rerank(&top3) {
             Ok(order) => {
-                let mut re: Vec<(u32, f32)> = order.iter().filter_map(|id| top3.iter().find(|(i, _)| i == id).copied()).collect();
+                let mut re: Vec<(u32, f32)> = order
+                    .iter()
+                    .filter_map(|id| top3.iter().find(|(i, _)| i == id).copied())
+                    .collect();
                 if re.is_empty() {
                     re = top3.clone();
                 }
                 mk(re, ResolvedPlane::Cognitive, None)
             }
-            Err(RerankError::Timeout) => mk(top3, ResolvedPlane::RuleFallback, Some(FallbackReason::RerankerTimeout)),
-            Err(RerankError::Failed(m)) => mk(top3, ResolvedPlane::RuleFallback, Some(FallbackReason::RerankerError(m))),
+            Err(RerankError::Timeout) => mk(
+                top3,
+                ResolvedPlane::RuleFallback,
+                Some(FallbackReason::RerankerTimeout),
+            ),
+            Err(RerankError::Failed(m)) => mk(
+                top3,
+                ResolvedPlane::RuleFallback,
+                Some(FallbackReason::RerankerError(m)),
+            ),
         },
         None => {
             if tie == TieKind::Tied {
-                mk(top3, ResolvedPlane::Abstained, Some(FallbackReason::TiedWithoutReranker))
+                mk(
+                    top3,
+                    ResolvedPlane::Abstained,
+                    Some(FallbackReason::TiedWithoutReranker),
+                )
             } else {
                 mk(top3, ResolvedPlane::RuleFallback, None)
             }
@@ -144,7 +195,13 @@ mod tests {
         assert_eq!((r.plane, r.top3[0].0), (ResolvedPlane::Cognitive, 2));
         let mut to = Fixed(Err(RerankError::Timeout));
         let r = resolve(&s, false, Some(&mut to));
-        assert_eq!((r.plane, r.fallback.clone()), (ResolvedPlane::RuleFallback, Some(FallbackReason::RerankerTimeout)));
+        assert_eq!(
+            (r.plane, r.fallback.clone()),
+            (
+                ResolvedPlane::RuleFallback,
+                Some(FallbackReason::RerankerTimeout)
+            )
+        );
         assert_eq!(r.top3[0].0, 1);
         // a reranker can only return known ids
         let mut bogus = Fixed(Ok(vec![99]));
@@ -156,8 +213,17 @@ mod tests {
         let r = resolve(&[(1, f32::NAN), (2, 0.8), (3, 0.1)], false, None);
         assert_eq!(r.top3[0].0, 2);
         let r = resolve(&[(1, f32::NAN)], false, None);
-        assert_eq!((r.plane, r.fallback), (ResolvedPlane::Abstained, Some(FallbackReason::NonFinite)));
-        assert_eq!(resolve(&[], false, None).fallback, Some(FallbackReason::NoCandidates));
-        assert_eq!(resolve(&[(1, 0.5), (2, 0.5)], false, None).plane, ResolvedPlane::Abstained);
+        assert_eq!(
+            (r.plane, r.fallback),
+            (ResolvedPlane::Abstained, Some(FallbackReason::NonFinite))
+        );
+        assert_eq!(
+            resolve(&[], false, None).fallback,
+            Some(FallbackReason::NoCandidates)
+        );
+        assert_eq!(
+            resolve(&[(1, 0.5), (2, 0.5)], false, None).plane,
+            ResolvedPlane::Abstained
+        );
     }
 }

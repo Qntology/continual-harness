@@ -13,6 +13,10 @@ independent evidence layers, compares stages with each other, and records a deci
 - Review all stages in the group in the same pass so shared failures can be identified.
 - Append one record per pass to `custom-rust/reports/parallel/manual_reviews.jsonl`.
 - The reviewer may use read-only snapshot tools, but no tool may stop a stage automatically.
+- Development-only manual play must be logged separately with
+  `tools/manual_play_session.py` under `custom-rust/reports/manual/<session>/`.
+  It records input execution, RAM/UI/map before-after state, screenshots, outcomes, and
+  improvement hints. Never mix these records into harness `stage_XX_trace.jsonl`.
 
 ## 2. Evidence layers
 

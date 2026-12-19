@@ -35,16 +35,31 @@ pub struct InventoryLedger {
 
 impl InventoryLedger {
     pub fn new(title: GameTitle) -> Self {
-        InventoryLedger { title, red_bag: vec![], pockets: Default::default(), pc: vec![] }
+        InventoryLedger {
+            title,
+            red_bag: vec![],
+            pockets: Default::default(),
+            pc: vec![],
+        }
     }
 
     /// Red: one list of 20 slots, 99 per stack (overflow opens a new slot). Emerald: pocket index 0..=4.
-    pub fn add(&mut self, name: &str, qty: u32, key_item: bool, pocket: usize) -> Result<(), BagError> {
+    pub fn add(
+        &mut self,
+        name: &str,
+        qty: u32,
+        key_item: bool,
+        pocket: usize,
+    ) -> Result<(), BagError> {
         match self.title {
             GameTitle::Red => {
                 let mut left = qty;
                 // top up existing stacks first
-                for e in self.red_bag.iter_mut().filter(|e| e.name == name && e.qty < 99) {
+                for e in self
+                    .red_bag
+                    .iter_mut()
+                    .filter(|e| e.name == name && e.qty < 99)
+                {
                     let take = (99 - e.qty).min(left);
                     e.qty += take;
                     left -= take;
@@ -54,7 +69,12 @@ impl InventoryLedger {
                         return Err(BagError::Full);
                     }
                     let take = left.min(99);
-                    self.red_bag.push(BagEntry { name: name.into(), qty: take, key_item, done: false });
+                    self.red_bag.push(BagEntry {
+                        name: name.into(),
+                        qty: take,
+                        key_item,
+                        done: false,
+                    });
                     left -= take;
                 }
                 Ok(())
@@ -69,7 +89,12 @@ impl InventoryLedger {
                 if p.len() >= cap {
                     return Err(BagError::Full);
                 }
-                p.push(BagEntry { name: name.into(), qty, key_item, done: false });
+                p.push(BagEntry {
+                    name: name.into(),
+                    qty,
+                    key_item,
+                    done: false,
+                });
                 Ok(())
             }
         }
@@ -95,11 +120,19 @@ impl InventoryLedger {
         if self.title != GameTitle::Red || self.red_reserve_ok() {
             return vec![];
         }
-        self.red_bag.iter().filter(|e| e.key_item && e.done).map(|e| e.name.clone()).collect()
+        self.red_bag
+            .iter()
+            .filter(|e| e.key_item && e.done)
+            .map(|e| e.name.clone())
+            .collect()
     }
 
     pub fn deposit(&mut self, name: &str) -> bool {
-        if let Some(i) = self.red_bag.iter().position(|e| e.name == name && e.key_item && e.done) {
+        if let Some(i) = self
+            .red_bag
+            .iter()
+            .position(|e| e.name == name && e.key_item && e.done)
+        {
             let e = self.red_bag.remove(i);
             self.pc.push(e);
             true
@@ -110,7 +143,12 @@ impl InventoryLedger {
 
     /// Per-item buy cap that keeps one stack <= 90 (99-stack glitch avoidance).
     pub fn buy_cap(&self, name: &str) -> u32 {
-        let have: u32 = self.red_bag.iter().filter(|e| e.name == name).map(|e| e.qty).sum();
+        let have: u32 = self
+            .red_bag
+            .iter()
+            .filter(|e| e.name == name)
+            .map(|e| e.qty)
+            .sum();
         RED_STACK_SAFE_MAX.saturating_sub(have)
     }
 }
@@ -191,7 +229,8 @@ impl SpatialLedger {
         self.item_picked.insert((map.into(), cell.0, cell.1));
     }
     pub fn is_picked(&self, map: &str, cell: (u32, u32)) -> bool {
-        self.item_picked.contains(&(map.to_string(), cell.0, cell.1))
+        self.item_picked
+            .contains(&(map.to_string(), cell.0, cell.1))
     }
 }
 
@@ -255,9 +294,15 @@ mod tests {
         assert!(!l.red_reserve_ok());
         l.mark_done("KEY0");
         l.mark_done("KEY1");
-        assert_eq!(l.pending_pc_deposits(), vec!["KEY0".to_string(), "KEY1".to_string()]);
+        assert_eq!(
+            l.pending_pc_deposits(),
+            vec!["KEY0".to_string(), "KEY1".to_string()]
+        );
         assert!(l.deposit("KEY0"));
-        assert!(!l.deposit("ITEM0"), "only finished key items may be deposited");
+        assert!(
+            !l.deposit("ITEM0"),
+            "only finished key items may be deposited"
+        );
         assert_eq!(l.occupied_slots(), 17);
         // fill and overflow
         l.add("A", 1, false, 0).unwrap();
@@ -285,24 +330,58 @@ mod tests {
             l.add(&format!("I{i}"), 1, false, 0).unwrap();
         }
         assert_eq!(l.add("I30", 1, false, 0), Err(BagError::Full));
-        assert!(l.add("HM01", 1, true, 1).is_ok(), "key items have their own pocket");
+        assert!(
+            l.add("HM01", 1, true, 1).is_ok(),
+            "key items have their own pocket"
+        );
         assert_eq!(l.add("x", 1, false, 7), Err(BagError::BadPocket));
     }
 
     #[test]
     fn economy_reserve_blackout_and_heal_ranking() {
-        let mut e = EconomyLedger { title: GameTitle::Red, money: 2000, safari_done: false };
+        let mut e = EconomyLedger {
+            title: GameTitle::Red,
+            money: 2000,
+            safari_done: false,
+        };
         assert_eq!(e.reserve_floor(), 1500);
         assert!(e.can_spend(500) && !e.can_spend(501));
         e.safari_done = true;
         assert!(e.can_spend(2000) && !e.can_spend(2001));
-        assert_eq!(EconomyLedger::simulate_blackouts(4000, 4), vec![2000, 1000, 500, 250]);
-        assert_eq!(EconomyLedger { title: GameTitle::Emerald, money: 1000, safari_done: false }.pre_boss_hedge_amount(), 1000);
+        assert_eq!(
+            EconomyLedger::simulate_blackouts(4000, 4),
+            vec![2000, 1000, 500, 250]
+        );
+        assert_eq!(
+            EconomyLedger {
+                title: GameTitle::Emerald,
+                money: 1000,
+                safari_done: false
+            }
+            .pre_boss_hedge_amount(),
+            1000
+        );
         let items = [
-            HealItem { name: "Potion", price: 300, hp: 20 },
-            HealItem { name: "Hyper Potion", price: 1200, hp: 200 },
-            HealItem { name: "Fresh Water", price: 200, hp: 50 },
-            HealItem { name: "Energy Root", price: 800, hp: 200 },
+            HealItem {
+                name: "Potion",
+                price: 300,
+                hp: 20,
+            },
+            HealItem {
+                name: "Hyper Potion",
+                price: 1200,
+                hp: 200,
+            },
+            HealItem {
+                name: "Fresh Water",
+                price: 200,
+                hp: 50,
+            },
+            HealItem {
+                name: "Energy Root",
+                price: 800,
+                hp: 200,
+            },
         ];
         let r = rank_healing(&items);
         assert_eq!(r[0].name, "Fresh Water");
@@ -321,6 +400,14 @@ mod tests {
         c.record("BAG", ChoiceSource::PeekAndReturn);
         c.record("RUN", ChoiceSource::AbandonedOrDefeated);
         c.note_pure_pixel_page();
-        assert_eq!((c.entries.len(), c.coach_entries.len(), c.friction_candidates.len(), c.inaccessible_media_pages), (1, 1, 1, 1));
+        assert_eq!(
+            (
+                c.entries.len(),
+                c.coach_entries.len(),
+                c.friction_candidates.len(),
+                c.inaccessible_media_pages
+            ),
+            (1, 1, 1, 1)
+        );
     }
 }

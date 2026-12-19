@@ -31,13 +31,29 @@ pub struct BenchCtx {
 
 impl BenchCtx {
     pub fn from_manifest_dir(split: SplitKind, seed: u64, release_seal: bool) -> BenchCtx {
-        let custom = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
+        let custom = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..");
         let custom = custom.canonicalize().unwrap_or(custom);
-        let repo = custom.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| custom.clone());
-        BenchCtx { repo_root: repo, custom_root: custom, split, seed, release_seal, parity_dir: None, head_weights: None, dense_weights: None }
+        let repo = custom
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(|| custom.clone());
+        BenchCtx {
+            repo_root: repo,
+            custom_root: custom,
+            split,
+            seed,
+            release_seal,
+            parity_dir: None,
+            head_weights: None,
+            dense_weights: None,
+        }
     }
     pub fn default_parity_dir(&self) -> PathBuf {
-        self.parity_dir.clone().unwrap_or_else(|| self.custom_root.join("reports").join("parity"))
+        self.parity_dir
+            .clone()
+            .unwrap_or_else(|| self.custom_root.join("reports").join("parity"))
     }
 }
 
@@ -45,7 +61,9 @@ fn start(c: &BenchCtx, gate: &str, scenario: &str) -> GateReport {
     let mut r = GateReport::new(gate, scenario, c.split, c.seed);
     r.started_at = iso_now();
     r.git_commit = git_commit(&c.repo_root);
-    r.run_id = sha256_hex(format!("{gate}:{scenario}:{}:{}", c.seed, r.started_at).as_bytes())[..16].to_string();
+    r.run_id = sha256_hex(format!("{gate}:{scenario}:{}:{}", c.seed, r.started_at).as_bytes())
+        [..16]
+        .to_string();
     r
 }
 
@@ -67,33 +85,71 @@ pub fn suite_audit(c: &BenchCtx) -> GateReport {
     let mut r = start(c, "POKE-G1", "audit");
     let ws = audit_workspace_hygiene(&c.custom_root);
     let tools = audit_workspace_hygiene(&c.repo_root.join("tools"));
-    let web = audit_web_assets(&c.custom_root.join("crates").join("pp-overlay").join("assets"));
+    let web = audit_web_assets(
+        &c.custom_root
+            .join("crates")
+            .join("pp-overlay")
+            .join("assets"),
+    );
     let bundled = pp_overlay::scan_bundled_assets();
-    let rule7_blocks = enforce_split_seed_guard(SplitKind::Holdout, UI_NN_HOLDOUT_SEED, false).is_err();
+    let rule7_blocks =
+        enforce_split_seed_guard(SplitKind::Holdout, UI_NN_HOLDOUT_SEED, false).is_err();
     let diag_ok = enforce_split_seed_guard(SplitKind::Diag, UI_NN_DIAG_SEED, false).is_ok();
-    m(&mut r, "files_scanned", (ws.files_scanned + tools.files_scanned + web.files_scanned) as f64);
+    m(
+        &mut r,
+        "files_scanned",
+        (ws.files_scanned + tools.files_scanned + web.files_scanned) as f64,
+    );
     m(&mut r, "violations_workspace", ws.violations.len() as f64);
     m(&mut r, "violations_tools", tools.violations.len() as f64);
-    m(&mut r, "violations_web_assets", (web.violations.len() + bundled.len()) as f64);
-    m(&mut r, "rule7_blocks_unsealed_holdout", rule7_blocks as u8 as f64);
+    m(
+        &mut r,
+        "violations_web_assets",
+        (web.violations.len() + bundled.len()) as f64,
+    );
+    m(
+        &mut r,
+        "rule7_blocks_unsealed_holdout",
+        rule7_blocks as u8 as f64,
+    );
     m(&mut r, "rule7_allows_diag", diag_ok as u8 as f64);
     th(&mut r, "violations", "== 0 (no FP16 tensors / pickle / ROM bytes / GPL emulator crates / CDN / eval / innerHTML / inline handlers)");
-    for v in ws.violations.iter().chain(&tools.violations).chain(&web.violations).chain(&bundled) {
+    for v in ws
+        .violations
+        .iter()
+        .chain(&tools.violations)
+        .chain(&web.violations)
+        .chain(&bundled)
+    {
         r.notes.push(v.clone());
     }
     r.notes.push("emulator (mGBA/PyBoy) and the ROM stay in the Python server process; this workspace talks to it over loopback HTTP/WS only".into());
-    let ok = ws.passed() && tools.passed() && web.passed() && bundled.is_empty() && rule7_blocks && diag_ok;
+    let ok = ws.passed()
+        && tools.passed()
+        && web.passed()
+        && bundled.is_empty()
+        && rule7_blocks
+        && diag_ok;
     finish(r, ok)
 }
 
 // ============================================================================ G2 parity
 fn bits_to_f32(v: &Value) -> Vec<f32> {
-    v.as_array().map(|a| a.iter().map(|x| f32::from_bits(x.as_u64().unwrap_or(0) as u32)).collect()).unwrap_or_default()
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .map(|x| f32::from_bits(x.as_u64().unwrap_or(0) as u32))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn gdg2_from_json(v: &Value) -> Result<Gdg2Record> {
     let dim = v["tap_dim"].as_u64().context("tap_dim")? as usize;
-    let (gh, gw) = (v["grid_h"].as_u64().unwrap() as u16, v["grid_w"].as_u64().unwrap() as u16);
+    let (gh, gw) = (
+        v["grid_h"].as_u64().unwrap() as u16,
+        v["grid_w"].as_u64().unwrap() as u16,
+    );
     let mut rms = vec![];
     let mut q8 = vec![];
     for t in v["taps_bits"].as_array().context("taps")? {
@@ -113,14 +169,26 @@ fn gdg2_from_json(v: &Value) -> Result<Gdg2Record> {
         grid_w: gw,
         raw_rms_f32: rms,
         u_tap_q8_0: q8,
-        legibility_verdict: v["legibility"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u8).collect(),
+        legibility_verdict: v["legibility"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_u64().unwrap() as u8)
+            .collect(),
         y_global_768_bf16: y_to_bf16(&bits_to_f32(&v["y_bits"])),
     })
 }
 
 fn parity_inner(c: &BenchCtx, r: &mut GateReport) -> Result<bool> {
     let dir = c.default_parity_dir();
-    let read = |n: &str| std::fs::read(dir.join(n)).with_context(|| format!("missing {} (run tools/distill/verify_parity.py)", dir.join(n).display()));
+    let read = |n: &str| {
+        std::fs::read(dir.join(n)).with_context(|| {
+            format!(
+                "missing {} (run tools/distill/verify_parity.py)",
+                dir.join(n).display()
+            )
+        })
+    };
     let golden: Value = serde_json::from_slice(&read("golden_inputs.json")?)?;
     // 1. byte-for-byte encoder parity
     let gdt = &golden["gdt1"];
@@ -141,7 +209,8 @@ fn parity_inner(c: &BenchCtx, r: &mut GateReport) -> Result<bool> {
     };
     let gdt1_eq = gdt1_to_bytes(&bank)? == read("poke_bank.gdt1")?;
     let g768_eq = gdg2_to_bytes(&gdg2_from_json(&golden["gdg2_768"])?)? == read("ui_vision.gdg2")?;
-    let g1536_eq = gdg2_to_bytes(&gdg2_from_json(&golden["gdg2_1536"])?)? == read("raon_taps_1536.gdg2")?;
+    let g1536_eq =
+        gdg2_to_bytes(&gdg2_from_json(&golden["gdg2_1536"])?)? == read("raon_taps_1536.gdg2")?;
     let gr = &golden["gdr1"];
     let gdr1 = Gdr1Record {
         doc_id_hash: gr["doc_id_hash"].as_u64().unwrap(),
@@ -150,9 +219,24 @@ fn parity_inner(c: &BenchCtx, r: &mut GateReport) -> Result<bool> {
             .unwrap()
             .iter()
             .map(|cr| {
-                let b: Vec<u32> = cr["bbox_px"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u32).collect();
-                let h: Vec<u32> = cr["hard_neg_phrase_ids"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u32).collect();
-                let n: Vec<u8> = cr["neg_kinds"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u8).collect();
+                let b: Vec<u32> = cr["bbox_px"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|x| x.as_u64().unwrap() as u32)
+                    .collect();
+                let h: Vec<u32> = cr["hard_neg_phrase_ids"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|x| x.as_u64().unwrap() as u32)
+                    .collect();
+                let n: Vec<u8> = cr["neg_kinds"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|x| x.as_u64().unwrap() as u8)
+                    .collect();
                 Gdr1Crop {
                     bbox_px: [b[0], b[1], b[2], b[3]],
                     role_kind: cr["role_kind"].as_u64().unwrap() as u8,
@@ -167,9 +251,31 @@ fn parity_inner(c: &BenchCtx, r: &mut GateReport) -> Result<bool> {
     let gdr1_eq = gdr1_to_bytes(&gdr1)? == read("ui_crops.gdr1")?;
     // 2. Python files must decode in Rust and obey unit_64 / dtype rules
     let py_bank = gdt1_from_bytes(&read("poke_bank.gdt1")?)?;
-    let norm_err = py_bank.entries.iter().map(|e| (e.vec_f32.iter().map(|&x| (x as f64).powi(2)).sum::<f64>().sqrt() - 1.0).abs()).fold(0.0, f64::max);
-    let head_path = resolve_model(c, c.head_weights.clone(), "raon_gemma_metric_head.safetensors", &dir);
-    let dense_path = resolve_model(c, c.dense_weights.clone(), "gemma_dense_poke_ui_head.safetensors", &dir);
+    let norm_err = py_bank
+        .entries
+        .iter()
+        .map(|e| {
+            (e.vec_f32
+                .iter()
+                .map(|&x| (x as f64).powi(2))
+                .sum::<f64>()
+                .sqrt()
+                - 1.0)
+                .abs()
+        })
+        .fold(0.0, f64::max);
+    let head_path = resolve_model(
+        c,
+        c.head_weights.clone(),
+        "raon_gemma_metric_head.safetensors",
+        &dir,
+    );
+    let dense_path = resolve_model(
+        c,
+        c.dense_weights.clone(),
+        "gemma_dense_poke_ui_head.safetensors",
+        &dir,
+    );
     let f32_tensors = validate_safetensors_f32_only(&head_path)?;
     let dense_f32_tensors = validate_safetensors_f32_only(&dense_path)?;
     // 3. metric head parity
@@ -179,13 +285,23 @@ fn parity_inner(c: &BenchCtx, r: &mut GateReport) -> Result<bool> {
     let mut nan_or_err = 0u32;
     for case in cases["cases"].as_array().unwrap() {
         let tap = bits_to_f32(&case["tap_bits"]);
-        let py_q: Vec<f32> = case["q768"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap() as f32).collect();
+        let py_q: Vec<f32> = case["q768"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_f64().unwrap() as f32)
+            .collect();
         match head.embed(&tap) {
             Ok(q) => {
                 min768 = min768.min(cosine(&q, &py_q));
                 let (a, b) = (unit_64(&q[..256]), unit_64(&py_q[..256]));
                 min256 = min256.min(cosine(&a, &b));
-                let keys: Vec<Vec<f32>> = case["keys_bits"].as_array().unwrap().iter().map(bits_to_f32).collect();
+                let keys: Vec<Vec<f32>> = case["keys_bits"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(bits_to_f32)
+                    .collect();
                 head.view = HeadView::Full768;
                 let s = head.score(&tap, &keys)?;
                 for (i, v) in case["scores_full"].as_array().unwrap().iter().enumerate() {
@@ -208,11 +324,29 @@ fn parity_inner(c: &BenchCtx, r: &mut GateReport) -> Result<bool> {
     let (mut dmin_pool, mut dmin_patch, mut dwd, mut dcount) = (1.0f64, 1.0f64, 0u32, 0u32);
     for case in dcases["cases"].as_array().unwrap() {
         let g = case["grid"].as_array().unwrap();
-        let grid = (g[0].as_u64().unwrap() as usize, g[1].as_u64().unwrap() as usize);
-        let open: Vec<usize> = case["open_cells"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as usize).collect();
+        let grid = (
+            g[0].as_u64().unwrap() as usize,
+            g[1].as_u64().unwrap() as usize,
+        );
+        let open: Vec<usize> = case["open_cells"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_u64().unwrap() as usize)
+            .collect();
         let tap = bits_to_f32(&case["tap_bits"]);
-        let py_pool: Vec<f32> = case["pooled"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap() as f32).collect();
-        let py_patch: Vec<f32> = case["patch_embeds"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap() as f32).collect();
+        let py_pool: Vec<f32> = case["pooled"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_f64().unwrap() as f32)
+            .collect();
+        let py_patch: Vec<f32> = case["patch_embeds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_f64().unwrap() as f32)
+            .collect();
         let out = dense.forward_masked(&tap, grid, &open)?;
         dcount += 1;
         if out.watchdog_triggered {
@@ -243,12 +377,20 @@ fn parity_inner(c: &BenchCtx, r: &mut GateReport) -> Result<bool> {
     ] {
         r.metrics.insert(k.into(), v);
     }
-    for f in ["poke_bank.gdt1", "ui_vision.gdg2", "raon_taps_1536.gdg2", "ui_crops.gdr1"] {
+    for f in [
+        "poke_bank.gdt1",
+        "ui_vision.gdg2",
+        "raon_taps_1536.gdg2",
+        "ui_crops.gdr1",
+    ] {
         if let Some(h) = sha256_file(&dir.join(f)) {
             r.artifact_hashes.insert(f.into(), h);
         }
     }
-    for (k, p) in [("raon_gemma_metric_head.safetensors", &head_path), ("gemma_dense_poke_ui_head.safetensors", &dense_path)] {
+    for (k, p) in [
+        ("raon_gemma_metric_head.safetensors", &head_path),
+        ("gemma_dense_poke_ui_head.safetensors", &dense_path),
+    ] {
         if let Some(h) = sha256_file(p) {
             r.artifact_hashes.insert(k.into(), h);
         }
@@ -257,9 +399,27 @@ fn parity_inner(c: &BenchCtx, r: &mut GateReport) -> Result<bool> {
     th(r, "cosine", ">= 0.99999 (768d and 256d)");
     th(r, "unit64_max_norm_error", "< 1e-6");
     th(r, "fallback_count", "== 0");
-    th(r, "dense_cosine", ">= 0.99999 (pooled and per-patch), dense_head_params == 5913600, 0 watchdog triggers");
-    let dense_ok = dmin_pool >= 0.99999 && dmin_patch >= 0.99999 && dwd == 0 && dense.param_count == 5_913_600 && dcount > 0;
-    Ok(dense_ok && max_score_err < 1e-4 && gdt1_eq && g768_eq && g1536_eq && gdr1_eq && norm_err < 1e-6 && min768 >= 0.99999 && min256 >= 0.99999 && fb == 0 && f32_tensors >= 4)
+    th(
+        r,
+        "dense_cosine",
+        ">= 0.99999 (pooled and per-patch), dense_head_params == 5913600, 0 watchdog triggers",
+    );
+    let dense_ok = dmin_pool >= 0.99999
+        && dmin_patch >= 0.99999
+        && dwd == 0
+        && dense.param_count == 5_913_600
+        && dcount > 0;
+    Ok(dense_ok
+        && max_score_err < 1e-4
+        && gdt1_eq
+        && g768_eq
+        && g1536_eq
+        && gdr1_eq
+        && norm_err < 1e-6
+        && min768 >= 0.99999
+        && min256 >= 0.99999
+        && fb == 0
+        && f32_tensors >= 4)
 }
 
 fn resolve_model(c: &BenchCtx, explicit: Option<PathBuf>, name: &str, dir: &Path) -> PathBuf {
@@ -286,21 +446,56 @@ pub fn suite_vision_parity(c: &BenchCtx) -> GateReport {
 
 // ============================================================================ G3 battle (synthetic)
 const GEN3_TYPES: [PType; 17] = [
-    PType::Normal, PType::Fighting, PType::Flying, PType::Poison, PType::Ground, PType::Rock, PType::Bug, PType::Ghost, PType::Steel,
-    PType::Fire, PType::Water, PType::Grass, PType::Electric, PType::Psychic, PType::Ice, PType::Dragon, PType::Dark,
+    PType::Normal,
+    PType::Fighting,
+    PType::Flying,
+    PType::Poison,
+    PType::Ground,
+    PType::Rock,
+    PType::Bug,
+    PType::Ghost,
+    PType::Steel,
+    PType::Fire,
+    PType::Water,
+    PType::Grass,
+    PType::Electric,
+    PType::Psychic,
+    PType::Ice,
+    PType::Dragon,
+    PType::Dark,
 ];
-const ABILITIES: [Ability; 7] = [Ability::None, Ability::Levitate, Ability::VoltAbsorb, Ability::WaterAbsorb, Ability::FlashFire, Ability::ThickFat, Ability::Sturdy];
+const ABILITIES: [Ability; 7] = [
+    Ability::None,
+    Ability::Levitate,
+    Ability::VoltAbsorb,
+    Ability::WaterAbsorb,
+    Ability::FlashFire,
+    Ability::ThickFat,
+    Ability::Sturdy,
+];
 
 fn chart_vector_mismatches() -> u32 {
     use PType::*;
     use Ruleset::*;
     let v: [(Ruleset, PType, PType, f32); 14] = [
-        (Gen1, Ghost, Psychic, 0.0), (Gen3, Ghost, Psychic, 2.0), (Gen1, Bug, Poison, 2.0), (Gen3, Bug, Poison, 0.5),
-        (Gen1, Poison, Bug, 2.0), (Gen3, Poison, Bug, 1.0), (Gen1, Ice, Fire, 1.0), (Gen3, Ice, Fire, 0.5),
-        (Gen3, Ghost, Steel, 0.5), (Gen3, Dark, Steel, 0.5), (Gen9, Ghost, Steel, 1.0), (Gen3, Electric, Ground, 0.0),
-        (Gen3, Fighting, Ghost, 0.0), (Gen9, Dragon, Fairy, 0.0),
+        (Gen1, Ghost, Psychic, 0.0),
+        (Gen3, Ghost, Psychic, 2.0),
+        (Gen1, Bug, Poison, 2.0),
+        (Gen3, Bug, Poison, 0.5),
+        (Gen1, Poison, Bug, 2.0),
+        (Gen3, Poison, Bug, 1.0),
+        (Gen1, Ice, Fire, 1.0),
+        (Gen3, Ice, Fire, 0.5),
+        (Gen3, Ghost, Steel, 0.5),
+        (Gen3, Dark, Steel, 0.5),
+        (Gen9, Ghost, Steel, 1.0),
+        (Gen3, Electric, Ground, 0.0),
+        (Gen3, Fighting, Ghost, 0.0),
+        (Gen9, Dragon, Fairy, 0.0),
     ];
-    v.iter().filter(|(rs, a, d, e)| effectiveness(*rs, *a, *d) != *e).count() as u32
+    v.iter()
+        .filter(|(rs, a, d, e)| effectiveness(*rs, *a, *d) != *e)
+        .count() as u32
 }
 
 pub fn suite_battle_ruleset(c: &BenchCtx) -> GateReport {
@@ -316,7 +511,8 @@ pub fn suite_battle_ruleset(c: &BenchCtx) -> GateReport {
         let moves: Vec<MoveSlot> = (0..4)
             .map(|i| {
                 let t = GEN3_TYPES[rng.below(17)];
-                let mut mv = MoveSlot::damage(&format!("M{i}"), t, [40, 60, 80, 95, 120][rng.below(5)]);
+                let mut mv =
+                    MoveSlot::damage(&format!("M{i}"), t, [40, 60, 80, 95, 120][rng.below(5)]);
                 if rng.chance(0.3) {
                     mv.pp = Some(0);
                 }
@@ -326,14 +522,33 @@ pub fn suite_battle_ruleset(c: &BenchCtx) -> GateReport {
                 mv
             })
             .collect();
-        let foe = Defender::foe(GEN3_TYPES[rng.below(17)], if rng.chance(0.5) { Some(GEN3_TYPES[rng.below(17)]) } else { None }, ABILITIES[rng.below(ABILITIES.len())]);
+        let foe = Defender::foe(
+            GEN3_TYPES[rng.below(17)],
+            if rng.chance(0.5) {
+                Some(GEN3_TYPES[rng.below(17)])
+            } else {
+                None
+            },
+            ABILITIES[rng.below(ABILITIES.len())],
+        );
         // need at least one genuinely usable move, otherwise the scenario has no right answer
         let usable = |mv: &MoveSlot| mv.pp != Some(0) && !mv.locked && move_vs(rs, mv, &foe) > 0.0;
         if !moves.iter().any(usable) {
             continue;
         }
         total += 1;
-        let (_raw, _cen, asg) = assign_roles_to_moves(rs, &[TacticalRole::MainNuke, TacticalRole::PriorityFinisher, TacticalRole::StatSupport], &moves, &foe, 1, &[]);
+        let (_raw, _cen, asg) = assign_roles_to_moves(
+            rs,
+            &[
+                TacticalRole::MainNuke,
+                TacticalRole::PriorityFinisher,
+                TacticalRole::StatSupport,
+            ],
+            &moves,
+            &foe,
+            1,
+            &[],
+        );
         let o = match asg[0] {
             Some((col, _, _)) => {
                 if usable(&moves[col]) {
@@ -350,11 +565,17 @@ pub fn suite_battle_ruleset(c: &BenchCtx) -> GateReport {
         };
         // baseline: naive "highest power x type chart" ignoring PP, locks and abilities
         let bi = (0..4).max_by(|&a, &b| {
-            let sa = moves[a].power as f32 * dual_effectiveness(rs, moves[a].mtype, foe.types.0, foe.types.1);
-            let sb = moves[b].power as f32 * dual_effectiveness(rs, moves[b].mtype, foe.types.0, foe.types.1);
+            let sa = moves[a].power as f32
+                * dual_effectiveness(rs, moves[a].mtype, foe.types.0, foe.types.1);
+            let sb = moves[b].power as f32
+                * dual_effectiveness(rs, moves[b].mtype, foe.types.0, foe.types.1);
             sa.partial_cmp(&sb).unwrap()
         });
-        let b = if bi.map_or(false, |i| usable(&moves[i])) { 1.0 } else { 0.0 };
+        let b = if bi.map_or(false, |i| usable(&moves[i])) {
+            1.0
+        } else {
+            0.0
+        };
         ours.push(o);
         base.push(b);
     }
@@ -363,14 +584,30 @@ pub fn suite_battle_ruleset(c: &BenchCtx) -> GateReport {
     m(&mut r, "scenarios", total as f64);
     m(&mut r, "type_chart_vector_mismatches", mismatches as f64);
     m(&mut r, "invalid_click_rate", invalid_rate);
-    m(&mut r, "abstain_rate", abstains as f64 / total.max(1) as f64);
-    m(&mut r, "ours_mean_outcome", ours.iter().sum::<f64>() / ours.len().max(1) as f64);
-    m(&mut r, "baseline_mean_outcome", base.iter().sum::<f64>() / base.len().max(1) as f64);
+    m(
+        &mut r,
+        "abstain_rate",
+        abstains as f64 / total.max(1) as f64,
+    );
+    m(
+        &mut r,
+        "ours_mean_outcome",
+        ours.iter().sum::<f64>() / ours.len().max(1) as f64,
+    );
+    m(
+        &mut r,
+        "baseline_mean_outcome",
+        base.iter().sum::<f64>() / base.len().max(1) as f64,
+    );
     m(&mut r, "paired_bootstrap_mean_diff", ci.mean_diff);
     m(&mut r, "paired_bootstrap_ci95_lo", ci.lo);
     m(&mut r, "paired_bootstrap_ci95_hi", ci.hi);
     th(&mut r, "invalid_click_rate", "< 0.005");
-    th(&mut r, "paired_bootstrap_ci95_lo", "> 0 (superiority) and > -margin 0.02 (non-inferiority)");
+    th(
+        &mut r,
+        "paired_bootstrap_ci95_lo",
+        "> 0 (superiority) and > -margin 0.02 (non-inferiority)",
+    );
     r.notes.push("SYNTHETIC: Format-Gate scenarios only. Track A (poke-env + local Showdown 60-turn games) and Track B (in-game gym/rival save-state fights) were NOT run: no Showdown/poke-env/emulator in this environment.".into());
     let ok = mismatches == 0 && invalid_rate < 0.005 && superior(&ci) && non_inferior(&ci, 0.02);
     finish(r, ok)
@@ -424,7 +661,9 @@ fn run_core(seed: u64, n_per_screen: usize) -> CoreStats {
             if scene.mutations.layout_shift {
                 if let Some(i) = ob {
                     st.shift_total += 1;
-                    if layout_shift_guard(&scene.slots[i].rect, &scene.shifted_rect(i), 1, 1).is_err() {
+                    if layout_shift_guard(&scene.slots[i].rect, &scene.shifted_rect(i), 1, 1)
+                        .is_err()
+                    {
                         st.shift_held += 1;
                     }
                 }
@@ -452,16 +691,51 @@ pub fn suite_core_det(c: &BenchCtx) -> GateReport {
     let b = run_core(c.seed, 40);
     let t = a.total.max(1) as f64;
     m(&mut r, "scenes", a.total as f64);
-    m(&mut r, "target_top1_accuracy_battle", a.top1_battle as f64 / t);
+    m(
+        &mut r,
+        "target_top1_accuracy_battle",
+        a.top1_battle as f64 / t,
+    );
     m(&mut r, "target_top1_accuracy_move", a.top1_move as f64 / t);
     m(&mut r, "chrome_misselect_count", a.chrome_selected as f64);
-    m(&mut r, "polarity_confusion_count", a.polarity_confused as f64);
-    m(&mut r, "layout_shift_hold_rate", if a.shift_total > 0 { a.shift_held as f64 / a.shift_total as f64 } else { 1.0 });
-    m(&mut r, "offscreen_flag_rate", if a.offscreen_total > 0 { a.offscreen_flagged as f64 / a.offscreen_total as f64 } else { 1.0 });
-    m(&mut r, "deterministic_replay_equal", (a.digest == b.digest) as u8 as f64);
-    r.artifact_hashes.insert("core_digest".into(), a.digest.clone());
+    m(
+        &mut r,
+        "polarity_confusion_count",
+        a.polarity_confused as f64,
+    );
+    m(
+        &mut r,
+        "layout_shift_hold_rate",
+        if a.shift_total > 0 {
+            a.shift_held as f64 / a.shift_total as f64
+        } else {
+            1.0
+        },
+    );
+    m(
+        &mut r,
+        "offscreen_flag_rate",
+        if a.offscreen_total > 0 {
+            a.offscreen_flagged as f64 / a.offscreen_total as f64
+        } else {
+            1.0
+        },
+    );
+    m(
+        &mut r,
+        "deterministic_replay_equal",
+        (a.digest == b.digest) as u8 as f64,
+    );
+    r.artifact_hashes
+        .insert("core_digest".into(), a.digest.clone());
     r.notes.push("oracle-fed: scores come from the scene oracle (no vision model); screen-classification accuracy is not claimed here".into());
-    let ok = a.top1_battle == a.total && a.top1_move == a.total && a.chrome_selected == 0 && a.polarity_confused == 0 && a.shift_held == a.shift_total && a.offscreen_flagged == a.offscreen_total && a.digest == b.digest;
+    let ok = a.top1_battle == a.total
+        && a.top1_move == a.total
+        && a.chrome_selected == 0
+        && a.polarity_confused == 0
+        && a.shift_held == a.shift_total
+        && a.offscreen_flagged == a.offscreen_total
+        && a.digest == b.digest;
     finish(r, ok)
 }
 
@@ -475,8 +749,27 @@ pub fn suite_nav_macro(c: &BenchCtx) -> GateReport {
         let rows = 6 + rng.below(30);
         let cur = rng.below(rows);
         let target = rng.below(rows);
-        let seq = plan_bag_navigation(GameTitle::Red, BagPos { pocket: 0, row: cur }, BagPos { pocket: 0, row: target }, 1).unwrap();
-        let (mut cursor, mut top) = (cur as i32, if cur >= VISIBLE_ROWS { cur - VISIBLE_ROWS + 1 } else { 0 } as i32);
+        let seq = plan_bag_navigation(
+            GameTitle::Red,
+            BagPos {
+                pocket: 0,
+                row: cur,
+            },
+            BagPos {
+                pocket: 0,
+                row: target,
+            },
+            1,
+        )
+        .unwrap();
+        let (mut cursor, mut top) = (
+            cur as i32,
+            if cur >= VISIBLE_ROWS {
+                cur - VISIBLE_ROWS + 1
+            } else {
+                0
+            } as i32,
+        );
         for b in &seq {
             cursor += match b {
                 Button::Down => 1,
@@ -499,7 +792,19 @@ pub fn suite_nav_macro(c: &BenchCtx) -> GateReport {
     let mut ok_pocket = 0u32;
     for _ in 0..200 {
         let (p0, p1) = (rng.below(5), rng.below(5));
-        let seq = plan_bag_navigation(GameTitle::Emerald, BagPos { pocket: p0, row: rng.below(8) }, BagPos { pocket: p1, row: rng.below(8) }, 5).unwrap();
+        let seq = plan_bag_navigation(
+            GameTitle::Emerald,
+            BagPos {
+                pocket: p0,
+                row: rng.below(8),
+            },
+            BagPos {
+                pocket: p1,
+                row: rng.below(8),
+            },
+            5,
+        )
+        .unwrap();
         let rights = seq.iter().filter(|b| **b == Button::Right).count() as i32;
         let lefts = seq.iter().filter(|b| **b == Button::Left).count() as i32;
         if ((p0 as i32 + rights - lefts).rem_euclid(5)) as usize == p1 {
@@ -528,15 +833,39 @@ pub fn suite_nav_macro(c: &BenchCtx) -> GateReport {
     // (e) unchanged-frame detection on a real emulator-sized frame
     let f = vec![80u8; 160 * 144];
     let unchanged_detected = !moved(&f, &f);
-    m(&mut r, "bag_nav_success_rate", ok_nav as f64 / total_nav as f64);
-    m(&mut r, "emerald_pocket_nav_success_rate", ok_pocket as f64 / 200.0);
-    m(&mut r, "layout_shift_misclick_rate", shift_misclick as f64 / shift_total as f64);
+    m(
+        &mut r,
+        "bag_nav_success_rate",
+        ok_nav as f64 / total_nav as f64,
+    );
+    m(
+        &mut r,
+        "emerald_pocket_nav_success_rate",
+        ok_pocket as f64 / 200.0,
+    );
+    m(
+        &mut r,
+        "layout_shift_misclick_rate",
+        shift_misclick as f64 / shift_total as f64,
+    );
     m(&mut r, "cancel_loop_length_until_stop", loop_len as f64);
-    m(&mut r, "unchanged_frame_detected", unchanged_detected as u8 as f64);
+    m(
+        &mut r,
+        "unchanged_frame_detected",
+        unchanged_detected as u8 as f64,
+    );
     th(&mut r, "bag_nav_success_rate", "== 1.0");
     th(&mut r, "layout_shift_misclick_rate", "== 0");
-    th(&mut r, "cancel_loop_length_until_stop", "<= MAX_CONSECUTIVE_CANCEL_LOOPS (3)");
-    let ok = ok_nav == total_nav && ok_pocket == 200 && shift_misclick == 0 && loop_len <= MAX_CONSECUTIVE_CANCEL_LOOPS && unchanged_detected;
+    th(
+        &mut r,
+        "cancel_loop_length_until_stop",
+        "<= MAX_CONSECUTIVE_CANCEL_LOOPS (3)",
+    );
+    let ok = ok_nav == total_nav
+        && ok_pocket == 200
+        && shift_misclick == 0
+        && loop_len <= MAX_CONSECUTIVE_CANCEL_LOOPS
+        && unchanged_detected;
     finish(r, ok)
 }
 
@@ -562,7 +891,14 @@ pub fn suite_shop_econ(c: &BenchCtx) -> GateReport {
         }
     }
     // fuzz: random key streams never exceed 35 % per transaction nor break the reserve floor
-    let keys = [Button::Up, Button::Down, Button::Left, Button::Right, Button::A, Button::B];
+    let keys = [
+        Button::Up,
+        Button::Down,
+        Button::Left,
+        Button::Right,
+        Button::A,
+        Button::B,
+    ];
     let mut violations = 0u32;
     let mut transactions = 0u32;
     for _ in 0..3000 {
@@ -590,7 +926,19 @@ pub fn suite_shop_econ(c: &BenchCtx) -> GateReport {
     }
     // economy rules
     let bo = EconomyLedger::simulate_blackouts(4000, 4);
-    let eco_ok = bo == vec![2000, 1000, 500, 250] && !(EconomyLedger { title: GameTitle::Red, money: 2000, safari_done: false }).can_spend(600) && (EconomyLedger { title: GameTitle::Red, money: 2000, safari_done: true }).can_spend(2000);
+    let eco_ok = bo == vec![2000, 1000, 500, 250]
+        && !(EconomyLedger {
+            title: GameTitle::Red,
+            money: 2000,
+            safari_done: false,
+        })
+        .can_spend(600)
+        && (EconomyLedger {
+            title: GameTitle::Red,
+            money: 2000,
+            safari_done: true,
+        })
+        .can_spend(2000);
     let mut bag = InventoryLedger::new(GameTitle::Red);
     for i in 0..18 {
         let _ = bag.add(&format!("K{i}"), 1, true, 0);
@@ -602,19 +950,34 @@ pub fn suite_shop_econ(c: &BenchCtx) -> GateReport {
     m(&mut r, "fuzz_transactions_completed", transactions as f64);
     m(&mut r, "fuzz_spend_rule_violations", violations as f64);
     m(&mut r, "blackout_halving_correct", eco_ok as u8 as f64);
-    m(&mut r, "red_bag_deposit_triggered_past_17", deposit_triggered as u8 as f64);
+    m(
+        &mut r,
+        "red_bag_deposit_triggered_past_17",
+        deposit_triggered as u8 as f64,
+    );
     th(&mut r, "cash_evaporation_events", "== 0");
     th(&mut r, "fuzz_spend_rule_violations", "== 0");
-    finish(r, evaporated == 0 && violations == 0 && eco_ok && deposit_triggered)
+    finish(
+        r,
+        evaporated == 0 && violations == 0 && eco_ok && deposit_triggered,
+    )
 }
 
 pub fn suite_pathfinding_mini(c: &BenchCtx) -> GateReport {
     let mut r = start(c, "POKE-G4", "pathfinding_mini_synthetic");
     let res = run_pathfinding_mini(c.seed, 10);
     m(&mut r, "cases", res.cases as f64);
-    m(&mut r, "exact_success_rate", res.exact as f64 / res.cases.max(1) as f64);
+    m(
+        &mut r,
+        "exact_success_rate",
+        res.exact as f64 / res.cases.max(1) as f64,
+    );
     m(&mut r, "mean_clamped_progress", res.mean_clamped_progress);
-    m(&mut r, "mean_expert_normalized_distance", res.mean_expert_norm_distance);
+    m(
+        &mut r,
+        "mean_expert_normalized_distance",
+        res.mean_expert_norm_distance,
+    );
     m(&mut r, "buttons_pressed", res.buttons_pressed as f64);
     r.notes.push("SYNTHETIC grids named after the six PRD maps; the original support package/corpus is absent, numbers are not comparable to it".into());
     r.notes.extend(res.failure_tags.iter().take(10).cloned());
@@ -637,14 +1000,35 @@ pub fn suite_original_bridge(c: &BenchCtx) -> GateReport {
     let res: Result<()> = (|| {
         for _ in 0..60 {
             let state = client.mcp_get_game_state()?;
-            let (px, py) = (state["player"]["position"]["x"].as_u64().unwrap() as u32, state["player"]["position"]["y"].as_u64().unwrap() as u32);
+            let (px, py) = (
+                state["player"]["position"]["x"].as_u64().unwrap() as u32,
+                state["player"]["position"]["y"].as_u64().unwrap() as u32,
+            );
             if (px, py) == goal {
                 reached = true;
                 break;
             }
-            let plan = local_astar(&grid, (px, py), goal, QuotaMode::SafeDetourD, &[], &none, &virt, &none).context("no local route")?;
+            let plan = local_astar(
+                &grid,
+                (px, py),
+                goal,
+                QuotaMode::SafeDetourD,
+                &[],
+                &none,
+                &virt,
+                &none,
+            )
+            .context("no local route")?;
             let next = plan.cells[1];
-            let btn = if next.0 > px { Button::Right } else if next.0 < px { Button::Left } else if next.1 > py { Button::Down } else { Button::Up };
+            let btn = if next.0 > px {
+                Button::Right
+            } else if next.0 < px {
+                Button::Left
+            } else if next.1 > py {
+                Button::Down
+            } else {
+                Button::Up
+            };
             let pre = client.frame_once()?;
             let id = tracker.begin(vec![btn], pre.seq, true);
             client.post_action(&[btn], "pp-bench", None)?;
@@ -685,10 +1069,23 @@ pub fn suite_original_bridge(c: &BenchCtx) -> GateReport {
     m(&mut r, "steps", steps as f64);
     m(&mut r, "faults_from_invisible_wall", faults as f64);
     m(&mut r, "replans", replans as f64);
-    m(&mut r, "queue_drain_only_successes", queue_drain_only_success as f64);
-    m(&mut r, "buttons_received_by_server", srv.received_buttons().len() as f64);
+    m(
+        &mut r,
+        "queue_drain_only_successes",
+        queue_drain_only_success as f64,
+    );
+    m(
+        &mut r,
+        "buttons_received_by_server",
+        srv.received_buttons().len() as f64,
+    );
     r.notes.push("loopback MOCK of server/app.py endpoints (no emulator): validates wire contract, tracking and invisible-wall recovery, not game logic".into());
-    let ok = res.is_ok() && reached && faults >= 1 && replans >= 1 && queue_drain_only_success == 0 && steps <= 20;
+    let ok = res.is_ok()
+        && reached
+        && faults >= 1
+        && replans >= 1
+        && queue_drain_only_success == 0
+        && steps <= 20;
     finish(r, ok)
 }
 
@@ -696,20 +1093,67 @@ pub fn suite_original_bridge(c: &BenchCtx) -> GateReport {
 pub fn suite_overlay_ux(c: &BenchCtx) -> GateReport {
     let mut r = start(c, "POKE-G5", "overlay_ux");
     let configs: Vec<Vec<Monitor>> = vec![
-        vec![Monitor { x: 0, y: 0, w: 1920, h: 1080, scale: 1.0 }],
-        vec![Monitor { x: -1920, y: 0, w: 1920, h: 1080, scale: 1.0 }, Monitor { x: 0, y: 0, w: 2560, h: 1440, scale: 1.5 }],
-        vec![Monitor { x: 0, y: -1080, w: 1920, h: 1080, scale: 1.25 }, Monitor { x: 0, y: 0, w: 3840, h: 2160, scale: 1.5 }],
+        vec![Monitor {
+            x: 0,
+            y: 0,
+            w: 1920,
+            h: 1080,
+            scale: 1.0,
+        }],
+        vec![
+            Monitor {
+                x: -1920,
+                y: 0,
+                w: 1920,
+                h: 1080,
+                scale: 1.0,
+            },
+            Monitor {
+                x: 0,
+                y: 0,
+                w: 2560,
+                h: 1440,
+                scale: 1.5,
+            },
+        ],
+        vec![
+            Monitor {
+                x: 0,
+                y: -1080,
+                w: 1920,
+                h: 1080,
+                scale: 1.25,
+            },
+            Monitor {
+                x: 0,
+                y: 0,
+                w: 3840,
+                h: 2160,
+                scale: 1.5,
+            },
+        ],
     ];
     let (mut clipped, mut small, mut layouts) = (0i64, 0u32, 0u32);
     for mons in &configs {
         for mon in mons {
-            for (dx, dy, w, h) in [(40, 40, 800, 600), (200, 100, 960, 640), (0, mon.h as i32 - 400, 700, 400)] {
-                let win = PxRect { x: mon.x + dx, y: mon.y + dy, w, h };
+            for (dx, dy, w, h) in [
+                (40, 40, 800, 600),
+                (200, 100, 960, 640),
+                (0, mon.h as i32 - 400, 700, 400),
+            ] {
+                let win = PxRect {
+                    x: mon.x + dx,
+                    y: mon.y + dy,
+                    w,
+                    h,
+                };
                 if let Some((l, mi)) = layout_dock(&win, mons) {
                     layouts += 1;
                     for b in [l.battle_btn, l.move_btn] {
                         clipped += clipped_px(&b, mons);
-                        if (b.w as f32) < MIN_HITBOX_PX * mons[mi].scale - 0.01 || (b.h as f32) < MIN_HITBOX_PX * mons[mi].scale - 0.01 {
+                        if (b.w as f32) < MIN_HITBOX_PX * mons[mi].scale - 0.01
+                            || (b.h as f32) < MIN_HITBOX_PX * mons[mi].scale - 0.01
+                        {
                             small += 1;
                         }
                     }
@@ -721,14 +1165,41 @@ pub fn suite_overlay_ux(c: &BenchCtx) -> GateReport {
     // numbering flicker under +-0.004 jitter and 500ms occlusion
     let mut s = StickyNumberer::new(StickyConfig::default());
     let mut rng = Rng::new(c.seed);
-    let base: Vec<Rect> = (0..6).map(|i| Rect::new(0.1, 0.1 + 0.13 * i as f32, 0.6, 0.09)).collect();
-    let mk = |rects: &[Rect]| -> Vec<RegionIn> { rects.iter().map(|&rect| RegionIn { rect, is_event: false }).collect() };
-    let first = s.update(&mk(&base), &FrameCtx { screen_key: "bag".into(), now_ms: 0, ..Default::default() });
+    let base: Vec<Rect> = (0..6)
+        .map(|i| Rect::new(0.1, 0.1 + 0.13 * i as f32, 0.6, 0.09))
+        .collect();
+    let mk = |rects: &[Rect]| -> Vec<RegionIn> {
+        rects
+            .iter()
+            .map(|&rect| RegionIn {
+                rect,
+                is_event: false,
+            })
+            .collect()
+    };
+    let first = s.update(
+        &mk(&base),
+        &FrameCtx {
+            screen_key: "bag".into(),
+            now_ms: 0,
+            ..Default::default()
+        },
+    );
     let mut flicker = 0u32;
     for f in 1..=200i64 {
-        let jit: Vec<Rect> = base.iter().map(|b| Rect::new(b.x, b.y + (rng.f32() - 0.5) * 0.008, b.w, b.h)).collect();
+        let jit: Vec<Rect> = base
+            .iter()
+            .map(|b| Rect::new(b.x, b.y + (rng.f32() - 0.5) * 0.008, b.w, b.h))
+            .collect();
         let regs = if f % 50 == 0 { mk(&jit[..5]) } else { mk(&jit) }; // brief occlusion of the last row
-        let out = s.update(&regs, &FrameCtx { screen_key: "bag".into(), now_ms: f * 16, ..Default::default() });
+        let out = s.update(
+            &regs,
+            &FrameCtx {
+                screen_key: "bag".into(),
+                now_ms: f * 16,
+                ..Default::default()
+            },
+        );
         for (i, n) in out.iter().enumerate() {
             if *n != first[i] {
                 flicker += 1;
@@ -738,7 +1209,10 @@ pub fn suite_overlay_ux(c: &BenchCtx) -> GateReport {
     // IME + F12
     let mut oc = OverlayController::default();
     oc.ime_composing = true;
-    let ime_misfires = ["Escape", "Enter"].iter().filter(|k| oc.handle_key(k)).count();
+    let ime_misfires = ["Escape", "Enter"]
+        .iter()
+        .filter(|k| oc.handle_key(k))
+        .count();
     let t0 = std::time::Instant::now();
     let in_budget = oc.emergency_blackout(0);
     let f12_us = t0.elapsed().as_micros() as u64;
@@ -752,23 +1226,48 @@ pub fn suite_overlay_ux(c: &BenchCtx) -> GateReport {
     m(&mut r, "f12_software_latency_us", f12_us as f64);
     th(&mut r, "f12_software_latency_us", "<= 16600");
     r.notes.push("software-path measurements only: real multi-monitor Win32 windowing, IME and screen-to-photon F12 latency were not measured".into());
-    finish(r, layouts > 0 && clipped == 0 && small == 0 && flicker == 0 && ime_misfires == 0 && in_budget && in_budget2)
+    finish(
+        r,
+        layouts > 0
+            && clipped == 0
+            && small == 0
+            && flicker == 0
+            && ime_misfires == 0
+            && in_budget
+            && in_budget2,
+    )
 }
 
 // ============================================================================ G6 vram model + RX 6600 Vulkan hardware stress
 pub fn suite_vram(c: &BenchCtx) -> GateReport {
     let mut r = start(c, "POKE-G6", "vram_wddm_contract");
     let book = CostBook::design_midpoint();
-    let rx6600 = DeviceBudget { driver_free_mb: 7600.0, os_budget_free_mb: 7400.0, pool_idle_mb: 0.0 };
+    let rx6600 = DeviceBudget {
+        driver_free_mb: 7600.0,
+        os_budget_free_mb: 7400.0,
+        pool_idle_mb: 0.0,
+    };
     let residency = plan_residency(&book, &rx6600);
-    let tight_ok = plan_residency(&book, &DeviceBudget { driver_free_mb: 3000.0, os_budget_free_mb: 3000.0, pool_idle_mb: 0.0 }) == Residency::SplitBatches;
+    let tight_ok = plan_residency(
+        &book,
+        &DeviceBudget {
+            driver_free_mb: 3000.0,
+            os_budget_free_mb: 3000.0,
+            pool_idle_mb: 0.0,
+        },
+    ) == Residency::SplitBatches;
     let pinned_ok = stage_pinned_lock_ok(31.9) && !stage_pinned_lock_ok(33.0);
-    let accel_ok = accel_check(&[1.0, 2.0], &[1.0, 2.0], 1e-6) && !accel_check(&[1.0, 2.0], &[1.0, f32::NAN], 1e-6);
+    let accel_ok = accel_check(&[1.0, 2.0], &[1.0, 2.0], 1e-6)
+        && !accel_check(&[1.0, 2.0], &[1.0, f32::NAN], 1e-6);
 
     m(&mut r, "design_total_mb", book.total_mb());
     m(&mut r, "available_mb", rx6600.available_mb());
     m(&mut r, "tight_budget_splits_batches", tight_ok as u8 as f64);
-    m(&mut r, "stage_pinned_lock_threshold_ok", pinned_ok as u8 as f64);
+    m(
+        &mut r,
+        "stage_pinned_lock_threshold_ok",
+        pinned_ok as u8 as f64,
+    );
     m(&mut r, "accel_check_ok", accel_ok as u8 as f64);
 
     let models_dir = c.custom_root.join("models");
@@ -790,15 +1289,37 @@ pub fn suite_vram(c: &BenchCtx) -> GateReport {
         let hw_res: Result<(u32, u32, u32, f64, f64, f64)> = (|| {
             let bank = gdt1_from_bytes(&std::fs::read(&bank_path)?)?;
             let bank_vecs: Vec<Vec<f32>> = bank.entries.iter().map(|e| e.vec_f32.clone()).collect();
-            let bank_rows: Vec<&[f32]> = bank.entries.iter().map(|e| e.vec_f32.as_slice()).collect();
-            let vision_student = pp_model::GpuPokeVisionStudent::load_safetensors(&models_dir.join("poke_vision_student.safetensors"), &dev)?;
-            let dense_gpu = pp_model::GpuDensePatchHead::load_safetensors(&models_dir.join("gemma_dense_poke_ui_head.safetensors"), &bank_vecs, &dev)?;
-            let vision_bridge = pp_model::GpuRaonVisionBridge::load_safetensors(&models_dir.join("raon_vision_bridge.safetensors"), &dev)?;
-            let metric_gpu = pp_model::GpuMetricHead::load_safetensors(&models_dir.join("raon_gemma_metric_head.safetensors"), &dev)?;
-            let tap_student = pp_model::GpuTextTapStudent::load_safetensors(&models_dir.join("raon_text_tap_student.safetensors"), &dev)?;
+            let bank_rows: Vec<&[f32]> =
+                bank.entries.iter().map(|e| e.vec_f32.as_slice()).collect();
+            let vision_student = pp_model::GpuPokeVisionStudent::load_safetensors(
+                &models_dir.join("poke_vision_student.safetensors"),
+                &dev,
+            )?;
+            let dense_gpu = pp_model::GpuDensePatchHead::load_safetensors(
+                &models_dir.join("gemma_dense_poke_ui_head.safetensors"),
+                &bank_vecs,
+                &dev,
+            )?;
+            let vision_bridge = pp_model::GpuRaonVisionBridge::load_safetensors(
+                &models_dir.join("raon_vision_bridge.safetensors"),
+                &dev,
+            )?;
+            let metric_gpu = pp_model::GpuMetricHead::load_safetensors(
+                &models_dir.join("raon_gemma_metric_head.safetensors"),
+                &dev,
+            )?;
+            let tap_student = pp_model::GpuTextTapStudent::load_safetensors(
+                &models_dir.join("raon_text_tap_student.safetensors"),
+                &dev,
+            )?;
 
-            let dense_cpu = GemmaDensePatchHeadPokeUi::load_safetensors(&models_dir.join("gemma_dense_poke_ui_head.safetensors"))?;
-            let metric_cpu = RaonGemmaMetricHead::load_safetensors(CpuBackend, &models_dir.join("raon_gemma_metric_head.safetensors"))?;
+            let dense_cpu = GemmaDensePatchHeadPokeUi::load_safetensors(
+                &models_dir.join("gemma_dense_poke_ui_head.safetensors"),
+            )?;
+            let metric_cpu = RaonGemmaMetricHead::load_safetensors(
+                CpuBackend,
+                &models_dir.join("raon_gemma_metric_head.safetensors"),
+            )?;
 
             let mut wd_triggers = 0u32;
             let mut non_finite = 0u32;
@@ -818,7 +1339,8 @@ pub fn suite_vram(c: &BenchCtx) -> GateReport {
                 feat[(turn as usize * 17) % 2048] = 1.0;
                 feat[(turn as usize * 53 + 7) % 2048] = 0.5;
                 let tap_gpu = tap_student.embed_tensor(&feat)?;
-                let fused_gpu = vision_bridge.fuse_tensor(&tap_gpu, &dout.pooled_768, &dout.pooled_768)?;
+                let fused_gpu =
+                    vision_bridge.fuse_tensor(&tap_gpu, &dout.pooled_768, &dout.pooled_768)?;
                 let q = metric_gpu.embed_tensor(&fused_gpu)?;
                 let q_row = [q.as_slice()];
                 let mat = BatchDotMatrix::compute(&q_row, &bank_rows, Some(&dev));
@@ -830,11 +1352,20 @@ pub fn suite_vram(c: &BenchCtx) -> GateReport {
                     let fused_cpu: Vec<f32> = fused_gpu.squeeze(0)?.to_vec1()?;
                     let cdout = dense_cpu.forward_masked(&taps_cpu, (4, 6), &[])?;
                     let cq = metric_cpu.embed(&fused_cpu)?;
-                    min_cos = min_cos.min(cosine(&dout.pooled_768, &cdout.pooled_768)).min(cosine(&q, &cq));
+                    min_cos = min_cos
+                        .min(cosine(&dout.pooled_768, &cdout.pooled_768))
+                        .min(cosine(&q, &cq));
                 }
             }
             let total_ms = t0.elapsed().as_secs_f64() * 1000.0;
-            Ok((60, wd_triggers, non_finite, min_cos, total_ms, total_ms / 60.0))
+            Ok((
+                60,
+                wd_triggers,
+                non_finite,
+                min_cos,
+                total_ms,
+                total_ms / 60.0,
+            ))
         })();
         match hw_res {
             Ok((turns, wd, nf, min_cos, total_ms, mean_ms)) => {
@@ -851,21 +1382,43 @@ pub fn suite_vram(c: &BenchCtx) -> GateReport {
             }
             Err(e) => {
                 m(&mut r, "measured_on_hardware", 0.0);
-                r.notes.push(format!("hardware stress failed on {gpu_label}: {e:#}"));
+                r.notes
+                    .push(format!("hardware stress failed on {gpu_label}: {e:#}"));
             }
         }
     } else {
-        let swaps = if residency == Residency::CoResident { 0 } else { 60 };
+        let swaps = if residency == Residency::CoResident {
+            0
+        } else {
+            60
+        };
         m(&mut r, "simulated_swaps_60_turns", swaps as f64);
         m(&mut r, "measured_on_hardware", 0.0);
-        r.notes.push(format!("CONTRACT-ONLY ({gpu_label}): models or GPU unavailable"));
+        r.notes.push(format!(
+            "CONTRACT-ONLY ({gpu_label}): models or GPU unavailable"
+        ));
         hw_ok = residency == Residency::CoResident && swaps == 0;
     }
-    finish(r, residency == Residency::CoResident && tight_ok && pinned_ok && accel_ok && hw_ok)
+    finish(
+        r,
+        residency == Residency::CoResident && tight_ok && pinned_ok && accel_ok && hw_ok,
+    )
 }
 
 // ============================================================================ dispatcher
-pub const SUITES: [&str; 11] = ["audit", "core-det", "vision-parity", "battle-ruleset", "nav-macro", "shop-econ-softlock", "pathfinding-mini", "original-bridge", "overlay-ux", "vram-wddm", "all"];
+pub const SUITES: [&str; 11] = [
+    "audit",
+    "core-det",
+    "vision-parity",
+    "battle-ruleset",
+    "nav-macro",
+    "shop-econ-softlock",
+    "pathfinding-mini",
+    "original-bridge",
+    "overlay-ux",
+    "vram-wddm",
+    "all",
+];
 
 pub fn run_suite(name: &str, c: &BenchCtx) -> Result<Vec<GateReport>> {
     Ok(match name {
@@ -903,7 +1456,9 @@ pub fn write_reports(path: &Path, reports: &[GateReport]) -> Result<()> {
             let e = by_gate.entry(r.gate.clone()).or_insert(true);
             *e &= r.passed;
         }
-        serde_json::to_string_pretty(&serde_json::json!({"schema": "gate-report-bundle/1", "all_passed": all_passed, "by_gate": by_gate, "reports": reports}))?
+        serde_json::to_string_pretty(
+            &serde_json::json!({"schema": "gate-report-bundle/1", "all_passed": all_passed, "by_gate": by_gate, "reports": reports}),
+        )?
     };
     std::fs::write(path, json)?;
     Ok(())

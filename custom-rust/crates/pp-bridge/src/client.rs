@@ -17,13 +17,16 @@ pub struct QueueStatus {
 }
 
 pub fn decode_png_rgb(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
-    let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Png).context("decode png")?;
+    let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
+        .context("decode png")?;
     let rgb = img.to_rgb8();
     Ok((rgb.width(), rgb.height(), rgb.into_raw()))
 }
 
 pub fn decode_b64_png(b64: &str) -> Result<(u32, u32, Vec<u8>)> {
-    let bytes = base64::engine::general_purpose::STANDARD.decode(b64.trim()).context("base64")?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64.trim())
+        .context("base64")?;
     decode_png_rgb(&bytes)
 }
 
@@ -37,12 +40,23 @@ pub struct ContinualHarnessClient {
 
 impl ContinualHarnessClient {
     pub fn new(base: &str, title: GameTitle) -> Self {
-        let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(30)).build();
-        ContinualHarnessClient { base: base.trim_end_matches('/').to_string(), title, agent, ws: None }
+        let agent = ureq::AgentBuilder::new()
+            .timeout(Duration::from_secs(30))
+            .build();
+        ContinualHarnessClient {
+            base: base.trim_end_matches('/').to_string(),
+            title,
+            agent,
+            ws: None,
+        }
     }
 
     fn get_json(&self, path: &str) -> Result<Value> {
-        let r = self.agent.get(&format!("{}{}", self.base, path)).call().map_err(|e| anyhow!("GET {path}: {e}"))?;
+        let r = self
+            .agent
+            .get(&format!("{}{}", self.base, path))
+            .call()
+            .map_err(|e| anyhow!("GET {path}: {e}"))?;
         Ok(serde_json::from_str(&r.into_string()?)?)
     }
 
@@ -94,7 +108,10 @@ impl ContinualHarnessClient {
             }
             empty_streak = 0;
             if start.elapsed().as_millis() as u64 >= max_wait_ms {
-                bail!("queue wait timeout after {max_wait_ms}ms (len={})", q.queue_length);
+                bail!(
+                    "queue wait timeout after {max_wait_ms}ms (len={})",
+                    q.queue_length
+                );
             }
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -112,7 +129,10 @@ impl ContinualHarnessClient {
                 return Ok(());
             }
             if start.elapsed().as_millis() as u64 >= max_wait_ms {
-                bail!("queue wait timeout after {max_wait_ms}ms (len={})", q.queue_length);
+                bail!(
+                    "queue wait timeout after {max_wait_ms}ms (len={})",
+                    q.queue_length
+                );
             }
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -131,7 +151,12 @@ impl ContinualHarnessClient {
             bail!("server returned an empty frame");
         }
         let (w, h, rgb) = decode_b64_png(b64)?;
-        Ok(Frame { seq: v.get("frame_count").and_then(|c| c.as_u64()).unwrap_or(0), w, h, rgb })
+        Ok(Frame {
+            seq: v.get("frame_count").and_then(|c| c.as_u64()).unwrap_or(0),
+            w,
+            h,
+            rgb,
+        })
     }
 
     /// Strict validation: unknown strings and L/R on Red are errors, never rewritten.
@@ -146,7 +171,12 @@ impl ContinualHarnessClient {
     }
 
     /// `POST /action` (queues only; completion must be tracked separately).
-    pub fn post_action(&self, buttons: &[Button], source: &str, speed: Option<&str>) -> Result<Value> {
+    pub fn post_action(
+        &self,
+        buttons: &[Button],
+        source: &str,
+        speed: Option<&str>,
+    ) -> Result<Value> {
         self.post_action_timed(buttons, source, speed, None, None)
     }
 
@@ -183,7 +213,10 @@ impl ContinualHarnessClient {
     pub fn mcp_press_buttons(&self, buttons: &[Button], reasoning: &str) -> Result<Value> {
         self.validate_buttons(buttons)?;
         let names: Vec<&str> = buttons.iter().map(|b| b.as_str()).collect();
-        self.post_json("/mcp/press_buttons", &json!({"buttons": names, "reasoning": reasoning}))
+        self.post_json(
+            "/mcp/press_buttons",
+            &json!({"buttons": names, "reasoning": reasoning}),
+        )
     }
 
     pub fn mcp_get_game_state(&self) -> Result<Value> {
@@ -191,7 +224,10 @@ impl ContinualHarnessClient {
     }
 
     pub fn mcp_navigate_to(&self, x: i32, y: i32, reason: &str) -> Result<Value> {
-        self.post_json("/mcp/navigate_to", &json!({"x": x, "y": y, "reason": reason}))
+        self.post_json(
+            "/mcp/navigate_to",
+            &json!({"x": x, "y": y, "reason": reason}),
+        )
     }
 
     pub fn load_state(&self, filepath: &str) -> Result<Value> {
@@ -208,7 +244,8 @@ impl ContinualHarnessClient {
 
     fn ensure_ws(&mut self) -> Result<()> {
         if self.ws.is_none() {
-            let (ws, _resp) = tungstenite::connect(self.ws_url()).map_err(|e| anyhow!("ws connect: {e}"))?;
+            let (ws, _resp) =
+                tungstenite::connect(self.ws_url()).map_err(|e| anyhow!("ws connect: {e}"))?;
             self.ws = Some(ws);
         }
         Ok(())
@@ -219,7 +256,12 @@ impl FrameSource for ContinualHarnessClient {
     fn next_frame(&mut self) -> Result<Frame> {
         self.ensure_ws()?;
         loop {
-            let msg = self.ws.as_mut().unwrap().read().map_err(|e| anyhow!("ws read: {e}"))?;
+            let msg = self
+                .ws
+                .as_mut()
+                .unwrap()
+                .read()
+                .map_err(|e| anyhow!("ws read: {e}"))?;
             if let tungstenite::Message::Text(t) = msg {
                 let v: Value = serde_json::from_str(t.as_str())?;
                 let b64 = v.get("frame").and_then(|f| f.as_str()).unwrap_or("");
@@ -227,7 +269,12 @@ impl FrameSource for ContinualHarnessClient {
                     continue;
                 }
                 let (w, h, rgb) = decode_b64_png(b64)?;
-                return Ok(Frame { seq: v.get("frame_count").and_then(|c| c.as_u64()).unwrap_or(0), w, h, rgb });
+                return Ok(Frame {
+                    seq: v.get("frame_count").and_then(|c| c.as_u64()).unwrap_or(0),
+                    w,
+                    h,
+                    rgb,
+                });
             }
         }
     }

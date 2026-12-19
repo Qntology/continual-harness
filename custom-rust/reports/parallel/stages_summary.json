@@ -1,0 +1,82 @@
+{
+  "schema": "parallel-stages-summary/1",
+  "stages_passed": 1,
+  "stages_total": 3,
+  "all_passed": false,
+  "auto_stopped": 0,
+  "total_wall_clock_s": 2288.02,
+  "clear_counts": {
+    "stage_01": 0,
+    "stage_02": 0,
+    "stage_03": 1,
+    "stage_04": 0,
+    "stage_05": 0,
+    "stage_06": 0,
+    "stage_07": 0,
+    "stage_08": 0,
+    "stage_09": 0
+  },
+  "results": [
+    {
+      "stage": "stage_03",
+      "port": 8003,
+      "rc": 0,
+      "passed": true,
+      "auto_stopped": false,
+      "stall_reason": null,
+      "report": {
+        "badges": 3,
+        "battles_seen": 8,
+        "cognitive_calls": 1,
+        "cognitive_fallbacks": 0,
+        "cognitive_hits_live": 1,
+        "cognitive_hits_vulkan": 0,
+        "in_game_60fps_s": 252.75,
+        "is_champion": false,
+        "offset_frames": 0,
+        "passed": true,
+        "saved_next_state": "custom-rust/reports/parallel/cleared_stage_03.state",
+        "schema": "stage-run/1",
+        "stage": "stage_03",
+        "steps": 1658,
+        "vision_watchdog_triggers": 0,
+        "wall_clock_s": 184.78
+      }
+    },
+    {
+      "stage": "stage_01",
+      "port": 8001,
+      "rc": 4294967295,
+      "passed": false,
+      "auto_stopped": false,
+      "stall_reason": null,
+      "report": null
+    },
+    {
+      "stage": "stage_02",
+      "port": 8002,
+      "rc": 1,
+      "passed": false,
+      "auto_stopped": false,
+      "stall_reason": null,
+      "report": {
+        "badges": 1,
+        "battles_seen": 19,
+        "cognitive_calls": 39,
+        "cognitive_fallbacks": 0,
+        "cognitive_hits_live": 39,
+        "cognitive_hits_vulkan": 0,
+        "in_game_60fps_s": 2099.0,
+        "is_champion": false,
+        "offset_frames": 0,
+        "passed": false,
+        "saved_next_state": null,
+        "schema": "stage-run/1",
+        "stage": "stage_02",
+        "steps": 8279,
+        "vision_watchdog_triggers": 0,
+        "wall_clock_s": 2284.64
+      }
+    }
+  ]
+}

@@ -19,7 +19,10 @@ pub enum TxState {
 
 impl TxState {
     pub fn is_terminal(self) -> bool {
-        matches!(self, TxState::Completed | TxState::Fault | TxState::Cancelled)
+        matches!(
+            self,
+            TxState::Completed | TxState::Fault | TxState::Cancelled
+        )
     }
 }
 
@@ -43,16 +46,33 @@ pub struct ActionTransactionTracker {
 
 impl ActionTransactionTracker {
     pub fn new() -> Self {
-        Self { next_id: 1, generation: 1, txs: vec![] }
+        Self {
+            next_id: 1,
+            generation: 1,
+            txs: vec![],
+        }
     }
     pub fn generation(&self) -> u64 {
         self.generation
     }
 
-    pub fn begin(&mut self, buttons: Vec<Button>, expected_frame_seq: u64, expect_change: bool) -> u64 {
+    pub fn begin(
+        &mut self,
+        buttons: Vec<Button>,
+        expected_frame_seq: u64,
+        expect_change: bool,
+    ) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
-        self.txs.push(ActionTx { action_id: id, generation: self.generation, expected_frame_seq, buttons, expect_change, state: TxState::Queued, fault: None });
+        self.txs.push(ActionTx {
+            action_id: id,
+            generation: self.generation,
+            expected_frame_seq,
+            buttons,
+            expect_change,
+            state: TxState::Queued,
+            fault: None,
+        });
         id
     }
 
@@ -74,7 +94,9 @@ impl ActionTransactionTracker {
     }
 
     pub fn is_stale(&self, id: u64) -> bool {
-        self.get(id).map_or(true, |t| t.generation != self.generation || t.state == TxState::Cancelled)
+        self.get(id).map_or(true, |t| {
+            t.generation != self.generation || t.state == TxState::Cancelled
+        })
     }
 
     pub fn cancel(&mut self, id: u64) {
@@ -89,7 +111,11 @@ impl ActionTransactionTracker {
     pub fn on_queue_status(&mut self, q: &QueueStatus) {
         let busy = !q.queue_empty;
         let gen = self.generation;
-        if let Some(t) = self.txs.iter_mut().find(|t| !t.state.is_terminal() && t.generation == gen) {
+        if let Some(t) = self
+            .txs
+            .iter_mut()
+            .find(|t| !t.state.is_terminal() && t.generation == gen)
+        {
             match (t.state, busy) {
                 (TxState::Queued, true) => t.state = TxState::Started,
                 (TxState::Started, false) => t.state = TxState::Draining,
@@ -110,7 +136,9 @@ impl ActionTransactionTracker {
             }
             if t.expect_change && delta < DELTA_MOVE_TOL {
                 t.state = TxState::Fault;
-                t.fault = Some(format!("no visible change after action (delta {delta:.5} < {DELTA_MOVE_TOL})"));
+                t.fault = Some(format!(
+                    "no visible change after action (delta {delta:.5} < {DELTA_MOVE_TOL})"
+                ));
             } else {
                 t.state = TxState::Completed;
             }
@@ -123,7 +151,12 @@ mod tests {
     use super::*;
 
     fn q(empty: bool) -> QueueStatus {
-        QueueStatus { queue_empty: empty, queue_length: if empty { 0 } else { 2 }, action_frames_remaining: 0, release_frames_remaining: 0 }
+        QueueStatus {
+            queue_empty: empty,
+            queue_length: if empty { 0 } else { 2 },
+            action_frames_remaining: 0,
+            release_frames_remaining: 0,
+        }
     }
 
     #[test]
@@ -140,7 +173,13 @@ mod tests {
         // fresh frame but nothing changed -> fault
         t.on_post_frame(id, 11, 0.0);
         assert_eq!(t.get(id).unwrap().state, TxState::Fault);
-        assert!(t.get(id).unwrap().fault.as_ref().unwrap().contains("no visible change"));
+        assert!(t
+            .get(id)
+            .unwrap()
+            .fault
+            .as_ref()
+            .unwrap()
+            .contains("no visible change"));
     }
 
     #[test]

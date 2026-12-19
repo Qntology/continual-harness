@@ -131,6 +131,11 @@ record schema are in `MANUAL_REVIEW_PROTOCOL.md`. Each pass checks:
 
 Each pass appends `custom-rust/reports/parallel/manual_reviews.jsonl`.
 
+Development-only manual play is logged separately by `tools/manual_play_session.py` under
+`custom-rust/reports/manual/<session>/`. It records input execution, before/after RAM, screenshots,
+UI predictions, map/warps/objects, party/items/money/badges, battle/dialog state, and improvement
+hints. These records never count as final clear evidence and must not be mixed into harness traces.
+
 A stage is stopped only after that review, not by an automatic timer. This avoids killing a
 legitimate battle, dialog, or slow exploration just because a heuristic threshold was reached.
 
@@ -139,7 +144,7 @@ legitimate battle, dialog, or slow exploration just because a heuristic threshol
 ### Build and tests
 
 - Release binary: `custom-rust/target/release/raon-pokepilot.exe`
-- Binary timestamp: 2026-12-19 16:58:41 KST
+- Binary timestamp: 2026-12-19 18:06:03 KST
 - `cargo test -p pp-app`: 141/141 passed
 - `cargo test -p pp-model`: 20/20 passed
 - `cargo test --release -p pp-app`: 141/141 passed
@@ -186,6 +191,8 @@ Active model files:
 - Real dialog evidence is RAM text, battle, or a strong visual signature
   (`dialog_wait_spinner` score >= 0.80 plus bottom-box geometry). White-box-only bright floors
   no longer enter dialog recovery or the B-escape loop.
+- Empty-party wall sweep and `SWEEP_ROOM` recovery are disabled after `CLOCK_SET`; pre-clock
+  clock discovery remains allowed.
 - Routine JEV `GOTO_MAP` remains advisory; only SDS `stall`/`blocked` recovery may export a map target.
 - No stage-specific runtime branches are allowed.
 

@@ -45,7 +45,11 @@ pub fn detect_battle_panel_mode(rgb: &[u8], w: u32, h: u32) -> BattlePanelMode {
                 tot += 1;
             }
         }
-        if tot == 0 { 0.0 } else { wh as f32 / tot as f32 }
+        if tot == 0 {
+            0.0
+        } else {
+            wh as f32 / tot as f32
+        }
     };
 
     let left_white = white_ratio(lx0, lx1);
@@ -77,7 +81,10 @@ impl PatchTapProjector {
             bail!("tensor 'proj' dtype {:?} is not F32", t.dtype());
         }
         if t.shape() != [FEAT_DIM, TAP_DIM] {
-            bail!("tensor 'proj' shape {:?} != [{FEAT_DIM}, {TAP_DIM}]", t.shape());
+            bail!(
+                "tensor 'proj' shape {:?} != [{FEAT_DIM}, {TAP_DIM}]",
+                t.shape()
+            );
         }
         let proj: Vec<f32> = t
             .data()
@@ -135,8 +142,16 @@ impl PatchTapProjector {
                 let blk = by * 4 + bx;
                 let l = luma[y * CELL + x];
                 luma_mean[blk] += l / 49.0;
-                let gx = if x == 0 { 0.0 } else { (l - luma[y * CELL + (x - 1)]).abs() };
-                let gy = if y == 0 { 0.0 } else { (l - luma[(y - 1) * CELL + x]).abs() };
+                let gx = if x == 0 {
+                    0.0
+                } else {
+                    (l - luma[y * CELL + (x - 1)]).abs()
+                };
+                let gy = if y == 0 {
+                    0.0
+                } else {
+                    (l - luma[(y - 1) * CELL + x]).abs()
+                };
                 gxs[blk] += gx / 49.0;
                 gys[blk] += gy / 49.0;
 
@@ -209,7 +224,8 @@ impl PatchTapProjector {
                     let sy = r * CELL + y;
                     let src_off = (sy * (tw as usize) + c * CELL) * 3;
                     let dst_off = y * CELL * 3;
-                    cell[dst_off..dst_off + CELL * 3].copy_from_slice(&raw[src_off..src_off + CELL * 3]);
+                    cell[dst_off..dst_off + CELL * 3]
+                        .copy_from_slice(&raw[src_off..src_off + CELL * 3]);
                 }
                 let feat = Self::cell_descriptor(&cell, r, c);
                 let out_slice = &mut taps[(r * GW + c) * TAP_DIM..(r * GW + c + 1) * TAP_DIM];
@@ -255,7 +271,10 @@ mod tests {
                 root[i..i + 3].copy_from_slice(&[245, 245, 245]);
             }
         }
-        assert_eq!(detect_battle_panel_mode(&root, 240, 160), BattlePanelMode::Root);
+        assert_eq!(
+            detect_battle_panel_mode(&root, 240, 160),
+            BattlePanelMode::Root
+        );
         let mut moves = vec![30u8; 240 * 160 * 3];
         for y in 116..154 {
             for x in 8..152 {
@@ -263,6 +282,9 @@ mod tests {
                 moves[i..i + 3].copy_from_slice(&[245, 245, 245]);
             }
         }
-        assert_eq!(detect_battle_panel_mode(&moves, 240, 160), BattlePanelMode::Moves);
+        assert_eq!(
+            detect_battle_panel_mode(&moves, 240, 160),
+            BattlePanelMode::Moves
+        );
     }
 }

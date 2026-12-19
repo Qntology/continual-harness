@@ -3866,13 +3866,32 @@ class PokemonEmeraldReader:
             logger.warning(f"Failed to read flags: {e}")
             return {}
 
+    def read_game_var(self, var_id: int) -> int:
+        """Read a 16-bit Emerald game variable from SaveBlock1.
+
+        Emerald stores vars 0x4000..0x40FF at SaveBlock1 + 0x139C.
+        Returns 0 on any read failure so callers can treat it as unknown.
+        """
+        try:
+            if not 0x4000 <= int(var_id) <= 0x40FF:
+                return 0
+            sb1 = self._read_u32(ADDRESSES["gSaveBlock1Ptr"])
+            if not sb1:
+                return 0
+            addr = sb1 + 0x139C + 2 * (int(var_id) - 0x4000)
+            return int(self._read_u16(addr))
+        except Exception:
+            return 0
+
     def get_game_progress_context(self) -> Dict[str, Any]:
         """Get context about game progress for better dialog understanding"""
         try:
             flags = self.read_flags()
             badges = self.read_badges()
             party = self.read_party_pokemon()
-            
+            littleroot_intro = self.read_game_var(0x4092)
+            littleroot_town = self.read_game_var(0x4050)
+
             context = {
                 "badges_obtained": len(badges),
                 "badge_names": badges,
@@ -3880,6 +3899,9 @@ class PokemonEmeraldReader:
                 "has_pokedex": flags.get("has_pokedex", False),
                 "is_champion": flags.get("is_champion", False),
                 "visited_locations": [k for k, v in flags.items() if k.startswith("visited_") and v],
+                "littleroot_intro_state": littleroot_intro,
+                "littleroot_town_state": littleroot_town,
+                "clock_set": littleroot_intro >= 6,
                 "flags": flags
             }
             

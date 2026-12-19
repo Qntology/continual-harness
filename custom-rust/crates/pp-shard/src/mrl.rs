@@ -7,7 +7,11 @@ pub const MRL_MIN_DIM: usize = 256;
 pub const RAON_TAP_DIM: usize = 1536;
 
 pub fn unit_64_inplace(v: &mut [f32]) {
-    let norm = v.iter().map(|&x| (x as f64) * (x as f64)).sum::<f64>().sqrt();
+    let norm = v
+        .iter()
+        .map(|&x| (x as f64) * (x as f64))
+        .sum::<f64>()
+        .sqrt();
     if norm > 1e-12 && norm.is_finite() {
         let inv = 1.0 / norm;
         for x in v.iter_mut() {
@@ -27,7 +31,10 @@ pub fn truncate_mrl_unit_64(v: &[f32], target_dim: usize) -> Result<Vec<f32>> {
         bail!("target_dim {target_dim} is below MRL preservation floor {MRL_MIN_DIM}");
     }
     if target_dim > v.len() {
-        bail!("target_dim {target_dim} exceeds embedding length {}", v.len());
+        bail!(
+            "target_dim {target_dim} exceeds embedding length {}",
+            v.len()
+        );
     }
     Ok(unit_64(&v[..target_dim]))
 }

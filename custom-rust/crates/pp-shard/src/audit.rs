@@ -43,7 +43,10 @@ impl AuditReport {
     }
 }
 
-const TEXT_EXT: [&str; 14] = ["rs", "md", "toml", "json", "jsonl", "py", "html", "css", "js", "lock", "txt", "ps1", "yml", "yaml"];
+const TEXT_EXT: [&str; 14] = [
+    "rs", "md", "toml", "json", "jsonl", "py", "html", "css", "js", "lock", "txt", "ps1", "yml",
+    "yaml",
+];
 const FORBIDDEN_EXT: [&str; 8] = ["pt", "pth", "pkl", "pickle", "gba", "gbc", "gb", "sav"];
 const BANNED_CRATES: [&str; 6] = ["mgba", "libmgba", "pyboy", "rboy", "gb-emu", "mgba-sys"];
 
@@ -73,7 +76,9 @@ fn rom_markers() -> (Vec<u8>, Vec<u8>) {
 
 fn looks_like_rom(bytes: &[u8]) -> bool {
     let (t, c) = rom_markers();
-    bytes.len() >= 0xB0 && bytes[0xA0..0xA0 + t.len()] == t[..] && bytes[0xAC..0xAC + c.len()] == c[..]
+    bytes.len() >= 0xB0
+        && bytes[0xA0..0xA0 + t.len()] == t[..]
+        && bytes[0xAC..0xAC + c.len()] == c[..]
 }
 
 /// Scan a workspace root: forbidden extensions, FP16 tensors, ROM bytes, GPL-family crates.
@@ -83,10 +88,15 @@ pub fn audit_workspace_hygiene(root: &Path) -> AuditReport {
     let mut rep = AuditReport::default();
     for p in files {
         rep.files_scanned += 1;
-        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        let ext = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
         let disp = p.display().to_string();
         if FORBIDDEN_EXT.contains(&ext.as_str()) {
-            rep.violations.push(format!("forbidden file type .{ext}: {disp}"));
+            rep.violations
+                .push(format!("forbidden file type .{ext}: {disp}"));
             continue;
         }
         if ext == "safetensors" {
@@ -103,7 +113,8 @@ pub fn audit_workspace_hygiene(root: &Path) -> AuditReport {
                     let q2 = format!("\n{b} =");
                     let q3 = format!("\n{b}.");
                     if s.contains(&q1) || s.contains(&q2) || s.contains(&q3) {
-                        rep.violations.push(format!("banned emulator crate '{b}' in {disp}"));
+                        rep.violations
+                            .push(format!("banned emulator crate '{b}' in {disp}"));
                     }
                 }
             }
@@ -112,7 +123,8 @@ pub fn audit_workspace_hygiene(root: &Path) -> AuditReport {
         if !TEXT_EXT.contains(&ext.as_str()) {
             if let Ok(bytes) = fs::read(&p) {
                 if bytes.len() == 16 * 1024 * 1024 || looks_like_rom(&bytes) {
-                    rep.violations.push(format!("possible commercial ROM bytes: {disp}"));
+                    rep.violations
+                        .push(format!("possible commercial ROM bytes: {disp}"));
                 }
             }
         }
@@ -124,7 +136,13 @@ pub fn audit_workspace_hygiene(root: &Path) -> AuditReport {
 pub fn scan_web_asset(name: &str, text: &str) -> Vec<String> {
     let mut v = vec![];
     let lower = text.to_ascii_lowercase();
-    for (pat, why) in [("http://", "external URL"), ("https://", "external URL"), ("eval(", "eval"), ("innerhtml", "innerHTML"), ("document.write", "document.write")] {
+    for (pat, why) in [
+        ("http://", "external URL"),
+        ("https://", "external URL"),
+        ("eval(", "eval"),
+        ("innerhtml", "innerHTML"),
+        ("document.write", "document.write"),
+    ] {
         if lower.contains(pat) {
             v.push(format!("{name}: {why} ({pat})"));
         }
@@ -133,7 +151,10 @@ pub fn scan_web_asset(name: &str, text: &str) -> Vec<String> {
     let b = lower.as_bytes();
     let mut i = 0;
     while i + 4 < b.len() {
-        if (b[i] == b' ' || b[i] == b'\t' || b[i] == b'\n' || b[i] == b'"' || b[i] == b'\'') && b[i + 1] == b'o' && b[i + 2] == b'n' {
+        if (b[i] == b' ' || b[i] == b'\t' || b[i] == b'\n' || b[i] == b'"' || b[i] == b'\'')
+            && b[i + 1] == b'o'
+            && b[i + 2] == b'n'
+        {
             let mut j = i + 3;
             while j < b.len() && b[j].is_ascii_lowercase() {
                 j += 1;
@@ -154,7 +175,8 @@ pub fn audit_web_assets(dir: &Path) -> AuditReport {
     for p in files {
         if let Ok(t) = fs::read_to_string(&p) {
             rep.files_scanned += 1;
-            rep.violations.extend(scan_web_asset(&p.display().to_string(), &t));
+            rep.violations
+                .extend(scan_web_asset(&p.display().to_string(), &t));
         }
     }
     rep
@@ -166,7 +188,10 @@ mod tests {
     use pp_types::UI_NN_DIAG_SEED;
 
     fn st_bytes(dtype: &str, n: usize, elem: usize) -> Vec<u8> {
-        let hdr = format!("{{\"w\":{{\"dtype\":\"{dtype}\",\"shape\":[{n}],\"data_offsets\":[0,{}]}}}}", n * elem);
+        let hdr = format!(
+            "{{\"w\":{{\"dtype\":\"{dtype}\",\"shape\":[{n}],\"data_offsets\":[0,{}]}}}}",
+            n * elem
+        );
         let mut v = (hdr.len() as u64).to_le_bytes().to_vec();
         v.extend(hdr.bytes());
         v.extend(vec![0u8; n * elem]);
@@ -175,7 +200,10 @@ mod tests {
 
     #[test]
     fn f32_ok_f16_rejected() {
-        assert_eq!(validate_safetensors_f32_only_bytes(&st_bytes("F32", 4, 4)).unwrap(), 1);
+        assert_eq!(
+            validate_safetensors_f32_only_bytes(&st_bytes("F32", 4, 4)).unwrap(),
+            1
+        );
         assert!(validate_safetensors_f32_only_bytes(&st_bytes("F16", 4, 2)).is_err());
     }
 
@@ -191,7 +219,9 @@ mod tests {
     fn web_scan_catches_violations() {
         let bad = "<div onclick=\"x()\"></div><script>eval('1');el.innerHTML='a';</script><link href=\"https://cdn.x/a.css\">";
         assert!(scan_web_asset("t", bad).len() >= 4);
-        assert!(scan_web_asset("t", "<div id=\"a\"></div><script src=\"dock.js\"></script>").is_empty());
+        assert!(
+            scan_web_asset("t", "<div id=\"a\"></div><script src=\"dock.js\"></script>").is_empty()
+        );
     }
 
     #[test]

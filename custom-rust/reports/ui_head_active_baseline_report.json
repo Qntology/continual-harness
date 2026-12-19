@@ -1,0 +1,18 @@
+{
+  "params": 5913600,
+  "val_scene_top1": 0.995049,
+  "val_crop_top1": 0.993907,
+  "val_global_cos": 0.974434,
+  "vha_merge_cos_pool": 0.99999982,
+  "vha_merge_cos_patch": 0.99999976,
+  "vha_singular_value_range": [
+    0.969,
+    1.1368
+  ],
+  "val_watchdog_triggers": 0,
+  "watchdog_bounds": [
+    1.0476956367492676,
+    629.6769409179688
+  ],
+  "fp16_tensors": 0
+}

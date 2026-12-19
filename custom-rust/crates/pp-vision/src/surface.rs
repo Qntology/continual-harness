@@ -6,7 +6,9 @@ use pp_types::ScreenKind;
 pub const DELTA_MOVE_TOL: f32 = 0.002;
 
 pub fn luma_from_rgb(rgb: &[u8]) -> Vec<u8> {
-    rgb.chunks_exact(3).map(|p| ((p[0] as u32 * 299 + p[1] as u32 * 587 + p[2] as u32 * 114) / 1000) as u8).collect()
+    rgb.chunks_exact(3)
+        .map(|p| ((p[0] as u32 * 299 + p[1] as u32 * 587 + p[2] as u32 * 114) / 1000) as u8)
+        .collect()
 }
 
 /// Mean absolute luma difference normalised to 0..1.
@@ -14,7 +16,11 @@ pub fn frame_luma_delta(prev: &[u8], curr: &[u8]) -> f32 {
     if prev.len() != curr.len() || prev.is_empty() {
         return 1.0;
     }
-    let s: u64 = prev.iter().zip(curr).map(|(a, b)| (*a as i32 - *b as i32).unsigned_abs() as u64).sum();
+    let s: u64 = prev
+        .iter()
+        .zip(curr)
+        .map(|(a, b)| (*a as i32 - *b as i32).unsigned_abs() as u64)
+        .sum();
     s as f32 / (prev.len() as f32 * 255.0)
 }
 

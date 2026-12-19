@@ -150,6 +150,18 @@ During each run, the assistant performs the multi-layer review defined in
 
 No automatic watchdog is used.
 
+## Manual progression evidence
+
+Use `tools/manual_play_session.py` for development-only direct play through blockers.
+
+- Keep manual logs under `custom-rust/reports/manual/<session>/`, separate from harness traces.
+- Record input execution, before/after RAM, screenshots, UI predictions, map/warps/objects,
+  party/items/money/badges, battle/dialog state, and improvement hints.
+- Feed confirmed visual failures into the hard-negative dataset and progression findings into
+  SDS/JEV/policy hypotheses.
+- Manual/Fly evidence guides development but never counts as final clear evidence.
+- Final validation restarts all servers and uses clean checkpoints plus a frozen model set.
+
 ## Phase 8: Acceptance, ledger, and rollback
 
 A current clear requires a fresh post-reset `stage_XX.json` with `passed=true`,

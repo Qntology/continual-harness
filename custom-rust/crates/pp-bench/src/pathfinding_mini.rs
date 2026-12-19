@@ -6,7 +6,14 @@ use crate::util::Rng;
 use pp_nms::{local_astar, Dir, QuotaMode, TileGrid};
 use std::collections::{HashSet, VecDeque};
 
-pub const MAPS: [&str; 6] = ["Route 104 North", "Petalburg Woods", "Slateport City", "Rustboro Gym", "Littleroot Town", "Oldale Town"];
+pub const MAPS: [&str; 6] = [
+    "Route 104 North",
+    "Petalburg Woods",
+    "Slateport City",
+    "Rustboro Gym",
+    "Littleroot Town",
+    "Oldale Town",
+];
 pub const CASES: [&str; 2] = ["warp_to_warp", "intermediate_to_adjacent"];
 
 fn gen_grid(rng: &mut Rng) -> TileGrid {
@@ -86,7 +93,10 @@ pub fn run_pathfinding_mini(seed: u64, per_map_case: usize) -> MiniResult {
             while made < per_map_case && guard < 500 {
                 guard += 1;
                 let g = gen_grid(&mut rng);
-                let (s, t) = ((rng.below(20) as u32, rng.below(16) as u32), (rng.below(20) as u32, rng.below(16) as u32));
+                let (s, t) = (
+                    (rng.below(20) as u32, rng.below(16) as u32),
+                    (rng.below(20) as u32, rng.below(16) as u32),
+                );
                 if !passable(&g, s.0, s.1) || !passable(&g, t.0, t.1) || s == t {
                     continue;
                 }
@@ -110,7 +120,16 @@ pub fn run_pathfinding_mini(seed: u64, per_map_case: usize) -> MiniResult {
                 };
                 made += 1;
                 res.cases += 1;
-                let plan = local_astar(&g, s, goal, QuotaMode::SafeDetourD, &[], &none, &none, &none);
+                let plan = local_astar(
+                    &g,
+                    s,
+                    goal,
+                    QuotaMode::SafeDetourD,
+                    &[],
+                    &none,
+                    &none,
+                    &none,
+                );
                 match plan {
                     Some(p) => {
                         let steps = p.steps();

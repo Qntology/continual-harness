@@ -56,7 +56,9 @@ fn render_png(st: &MockState) -> Vec<u8> {
         }
     }
     let mut out = vec![];
-    image::DynamicImage::ImageRgb8(img).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+    image::DynamicImage::ImageRgb8(img)
+        .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+        .unwrap();
     out
 }
 
@@ -73,7 +75,12 @@ fn apply(st: &mut MockState, b: &str) {
         "RIGHT" => nx += 1,
         _ => return,
     }
-    if nx < 0 || ny < 0 || nx as u32 >= cols || ny as u32 >= rows || (nx as u32, ny as u32) == st.wall {
+    if nx < 0
+        || ny < 0
+        || nx as u32 >= cols
+        || ny as u32 >= rows
+        || (nx as u32, ny as u32) == st.wall
+    {
         return;
     }
     st.px = nx as u32;
@@ -86,7 +93,16 @@ impl MockServer {
         let addr = format!("http://{}", listener.local_addr().unwrap());
         listener.set_nonblocking(true).unwrap();
         let stop = Arc::new(AtomicBool::new(false));
-        let state = Arc::new(Mutex::new(MockState { title, queue: VecDeque::new(), current: None, px: 3, py: 4, wall: (6, 4), frame_count: 1, received: vec![] }));
+        let state = Arc::new(Mutex::new(MockState {
+            title,
+            queue: VecDeque::new(),
+            current: None,
+            px: 3,
+            py: 4,
+            wall: (6, 4),
+            frame_count: 1,
+            received: vec![],
+        }));
         let mut handles = vec![];
 
         // emulator tick
@@ -125,7 +141,12 @@ impl MockServer {
                 }
             }));
         }
-        MockServer { addr, stop, state, handles }
+        MockServer {
+            addr,
+            stop,
+            state,
+            handles,
+        }
     }
 
     pub fn received_buttons(&self) -> Vec<String> {
@@ -169,7 +190,13 @@ fn read_request(stream: &mut TcpStream) -> std::io::Result<(String, String, Vec<
     let path = it.next().unwrap_or("").to_string();
     let lower = head.to_ascii_lowercase();
     let is_ws = lower.contains("upgrade: websocket");
-    let clen = lower.lines().find_map(|l| l.strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok())).unwrap_or(0);
+    let clen = lower
+        .lines()
+        .find_map(|l| {
+            l.strip_prefix("content-length:")
+                .and_then(|v| v.trim().parse::<usize>().ok())
+        })
+        .unwrap_or(0);
     let mut body = buf[header_end..].to_vec();
     while body.len() < clen {
         let n = stream.read(&mut tmp)?;
@@ -188,7 +215,11 @@ fn respond(stream: &mut TcpStream, code: u16, v: &Value) -> std::io::Result<()> 
     stream.flush()
 }
 
-fn handle(mut stream: TcpStream, state: Arc<Mutex<MockState>>, stop: Arc<AtomicBool>) -> std::io::Result<()> {
+fn handle(
+    mut stream: TcpStream,
+    state: Arc<Mutex<MockState>>,
+    stop: Arc<AtomicBool>,
+) -> std::io::Result<()> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     // WebSocket upgrade: peek so tungstenite sees the whole handshake.
@@ -218,18 +249,30 @@ fn handle(mut stream: TcpStream, state: Arc<Mutex<MockState>>, stop: Arc<AtomicB
     let (method, path, body, _) = read_request(&mut stream)?;
     match (method.as_str(), path.as_str()) {
         ("GET", "/health") => respond(&mut stream, 200, &json!({"status": "healthy"})),
-        ("GET", "/status") => respond(&mut stream, 200, &json!({"status": "running", "step_count": state.lock().unwrap().frame_count})),
+        ("GET", "/status") => respond(
+            &mut stream,
+            200,
+            &json!({"status": "running", "step_count": state.lock().unwrap().frame_count}),
+        ),
         ("GET", "/queue_status") => {
             let s = state.lock().unwrap();
             let empty = s.queue.is_empty() && s.current.is_none();
-            respond(&mut stream, 200, &json!({"queue_empty": empty, "queue_length": s.queue.len(), "current_action": s.current, "action_frames_remaining": 0, "release_frames_remaining": 0}))
+            respond(
+                &mut stream,
+                200,
+                &json!({"queue_empty": empty, "queue_length": s.queue.len(), "current_action": s.current, "action_frames_remaining": 0, "release_frames_remaining": 0}),
+            )
         }
         ("GET", "/api/frame") => {
             let (png, fc) = {
                 let s = state.lock().unwrap();
                 (render_png(&s), s.frame_count)
             };
-            respond(&mut stream, 200, &json!({"frame": base64::engine::general_purpose::STANDARD.encode(png), "frame_count": fc}))
+            respond(
+                &mut stream,
+                200,
+                &json!({"frame": base64::engine::general_purpose::STANDARD.encode(png), "frame_count": fc}),
+            )
         }
         ("POST", "/action") => {
             let v: Value = serde_json::from_slice(&body).unwrap_or(json!({}));
@@ -242,11 +285,19 @@ fn handle(mut stream: TcpStream, state: Arc<Mutex<MockState>>, stop: Arc<AtomicB
                     added += 1;
                 }
             }
-            respond(&mut stream, 200, &json!({"success": true, "actions_added": added, "queue_length": s.queue.len()}))
+            respond(
+                &mut stream,
+                200,
+                &json!({"success": true, "actions_added": added, "queue_length": s.queue.len()}),
+            )
         }
         ("POST", "/mcp/get_game_state") => {
             let s = state.lock().unwrap();
-            respond(&mut stream, 200, &json!({"success": true, "player": {"position": {"x": s.px, "y": s.py}}}))
+            respond(
+                &mut stream,
+                200,
+                &json!({"success": true, "player": {"position": {"x": s.px, "y": s.py}}}),
+            )
         }
         _ => respond(&mut stream, 404, &json!({"error": "not found"})),
     }
@@ -285,14 +336,18 @@ mod tests {
         assert!(frame_luma_delta(&luma_from_rgb(&f0.rgb), &luma_from_rgb(&f1.rgb)) > 0.002);
         assert_eq!(srv.player_cell(), (4, 4));
         // walk into the invisible wall at (6,4): third RIGHT does nothing
-        c.send(&[Button::Right, Button::Right, Button::Right], "test").unwrap();
+        c.send(&[Button::Right, Button::Right, Button::Right], "test")
+            .unwrap();
         wait_empty(&c);
         assert_eq!(srv.player_cell(), (5, 4));
         let f2 = c.frame_once().unwrap();
         c.send(&[Button::Right], "test").unwrap();
         wait_empty(&c);
         let f3 = c.frame_once().unwrap();
-        assert!(frame_luma_delta(&luma_from_rgb(&f2.rgb), &luma_from_rgb(&f3.rgb)) < 0.002, "wall bump leaves frame unchanged");
+        assert!(
+            frame_luma_delta(&luma_from_rgb(&f2.rgb), &luma_from_rgb(&f3.rgb)) < 0.002,
+            "wall bump leaves frame unchanged"
+        );
         assert_eq!(srv.received_buttons().len(), 5);
     }
 
@@ -300,7 +355,10 @@ mod tests {
     fn strict_buttons_and_websocket_frames() {
         let srv = MockServer::start(GameTitle::Red);
         let mut c = ContinualHarnessClient::new(&srv.addr, GameTitle::Red);
-        assert!(c.send(&[Button::L], "t").is_err(), "Red rejects L/R before hitting the server");
+        assert!(
+            c.send(&[Button::L], "t").is_err(),
+            "Red rejects L/R before hitting the server"
+        );
         assert!(c.send(&[], "t").is_err());
         assert!(srv.received_buttons().is_empty());
         let a = c.next_frame().unwrap();

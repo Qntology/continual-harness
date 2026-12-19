@@ -76,10 +76,22 @@ pub fn plan_1hop_halo_indices_with_cap(
             }
         }
     }
-    Some(HaloPlan { kept_patch_indices: kp, kept_group_indices: kg, rep_blank_group: rep as u32, total_groups: total })
+    Some(HaloPlan {
+        kept_patch_indices: kp,
+        kept_group_indices: kg,
+        rep_blank_group: rep as u32,
+        total_groups: total,
+    })
 }
 
-pub fn plan_1hop_halo_indices(patches: &[f32], grid_h: usize, grid_w: usize, merge_size: usize, patch_len: usize, thresh: f32) -> Option<HaloPlan> {
+pub fn plan_1hop_halo_indices(
+    patches: &[f32],
+    grid_h: usize,
+    grid_w: usize,
+    merge_size: usize,
+    patch_len: usize,
+    thresh: f32,
+) -> Option<HaloPlan> {
     plan_1hop_halo_indices_with_cap(patches, grid_h, grid_w, merge_size, patch_len, thresh, 92)
 }
 
@@ -92,7 +104,12 @@ pub fn snap_points_1hop_halo(points: &[(u32, u32)], cols: usize, rows: usize) ->
             active[r as usize * cols + c as usize] = true;
         }
     }
-    halo_1hop_mask(&active, rows, cols).iter().enumerate().filter(|(_, &k)| k).map(|(i, _)| i).collect()
+    halo_1hop_mask(&active, rows, cols)
+        .iter()
+        .enumerate()
+        .filter(|(_, &k)| k)
+        .map(|(i, _)| i)
+        .collect()
 }
 
 #[cfg(test)]
@@ -107,7 +124,8 @@ mod tests {
         let ge = merge * merge * plen;
         let mut patches = vec![1.0f32; hm * wm * ge];
         patches[(5 * wm + 5) * ge] = -1.0;
-        let plan = plan_1hop_halo_indices(&patches, hm * merge, wm * merge, merge, plen, 0.05).expect("sparse ink");
+        let plan = plan_1hop_halo_indices(&patches, hm * merge, wm * merge, merge, plen, 0.05)
+            .expect("sparse ink");
         assert_eq!(plan.kept_group_indices.len(), 10);
         for dr in 4..=6 {
             for dc in 4..=6 {
@@ -115,7 +133,9 @@ mod tests {
             }
         }
         let blank = vec![0.5f32; hm * wm * ge];
-        assert!(plan_1hop_halo_indices(&blank, hm * merge, wm * merge, merge, plen, 0.05).is_none());
+        assert!(
+            plan_1hop_halo_indices(&blank, hm * merge, wm * merge, merge, plen, 0.05).is_none()
+        );
     }
 
     #[test]

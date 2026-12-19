@@ -3,7 +3,9 @@
 //! (`PrefixCsBound` + `lazy_sparse_dag_cosine_nms` + single-pass Gram `semantic_nms_batched`),
 //! with `Qntology/candle-rocm-vulkan` GPU matmul acceleration.
 
-use crate::spatial::{NmsItem, CENSORED_TAU_CAP, DUPLICATE_CENSOR_COS, MAD_SIGMAS, MAD_TO_SD, MIN_BG_PAIRS};
+use crate::spatial::{
+    NmsItem, CENSORED_TAU_CAP, DUPLICATE_CENSOR_COS, MAD_SIGMAS, MAD_TO_SD, MIN_BG_PAIRS,
+};
 use candle_core::{Device, Tensor};
 use std::cmp::Ordering;
 
@@ -42,14 +44,25 @@ impl BatchDotMatrix {
         let n = rows.len();
         let m = cols.len();
         if n == 0 || m == 0 {
-            return Self { rows: n, cols: m, vals: vec![] };
+            return Self {
+                rows: n,
+                cols: m,
+                vals: vec![],
+            };
         }
         let d = rows[0].len();
-        let uniform = d > 0 && rows.iter().all(|r| r.len() == d) && cols.iter().all(|c| c.len() == d);
+        let uniform =
+            d > 0 && rows.iter().all(|r| r.len() == d) && cols.iter().all(|c| c.len() == d);
         if uniform {
-            if let Some(dev) = gpu.filter(|d_| !matches!(d_, Device::Cpu) && n * m >= GPU_MIN_DOT_ELEMS) {
+            if let Some(dev) =
+                gpu.filter(|d_| !matches!(d_, Device::Cpu) && n * m >= GPU_MIN_DOT_ELEMS)
+            {
                 if let Ok(vals) = Self::compute_gpu(rows, cols, n, m, d, dev) {
-                    return Self { rows: n, cols: m, vals };
+                    return Self {
+                        rows: n,
+                        cols: m,
+                        vals,
+                    };
                 }
             }
         }
@@ -59,7 +72,11 @@ impl BatchDotMatrix {
                 vals[i * m + j] = dot_f32(r, c);
             }
         }
-        Self { rows: n, cols: m, vals }
+        Self {
+            rows: n,
+            cols: m,
+            vals,
+        }
     }
 
     fn compute_gpu(
@@ -160,8 +177,10 @@ impl PrefixCsBound {
             idot += (a.prefix_q8[i] as i32) * (b.prefix_q8[i] as i32);
         }
         let dot_hat = (idot as f64) * (a.scale as f64) * (b.scale as f64);
-        let err_ab = (a.recon_err as f64) * (b.prefix_norm as f64) + (a.hat_norm as f64) * (b.recon_err as f64);
-        let err_ba = (b.recon_err as f64) * (a.prefix_norm as f64) + (b.hat_norm as f64) * (a.recon_err as f64);
+        let err_ab = (a.recon_err as f64) * (b.prefix_norm as f64)
+            + (a.hat_norm as f64) * (b.recon_err as f64);
+        let err_ba = (b.recon_err as f64) * (a.prefix_norm as f64)
+            + (b.hat_norm as f64) * (a.recon_err as f64);
         let tail_bound = (a.tail_norm as f64) * (b.tail_norm as f64);
         (dot_hat + err_ab.min(err_ba) + tail_bound + 1e-5).clamp(-1.0, 1.0) as f32
     }
@@ -307,7 +326,10 @@ pub fn score_patches_bank_neutral(
         all_cols.push(t);
     }
     let dots = BatchDotMatrix::compute(patch_embeds, &all_cols, gpu);
-    let zero_patch: Vec<bool> = patch_embeds.iter().map(|p| p.iter().all(|&x| x == 0.0)).collect();
+    let zero_patch: Vec<bool> = patch_embeds
+        .iter()
+        .map(|p| p.iter().all(|&x| x == 0.0))
+        .collect();
 
     // Max trap prejudice per patch
     let mut trap_max = vec![f32::MIN; n];
@@ -471,17 +493,30 @@ fn compete_patches(net_scores: &[Vec<f32>], active: &[bool], n: usize) -> Vec<Pa
                 (Some(_), None) => best,
                 _ => 0.0,
             };
-            PatchVerdict { owner: best_hi, runner_up: second_hi, margin }
+            PatchVerdict {
+                owner: best_hi,
+                runner_up: second_hi,
+                margin,
+            }
         })
         .collect()
 }
 
 /// Multi-round exclusive patch competition (`logis-center::nms_arena::run_arena`).
-pub fn run_patch_arena(categories: &[String], net_scores: &[Vec<f32>], protected: &[&str]) -> PatchArenaResult {
+pub fn run_patch_arena(
+    categories: &[String],
+    net_scores: &[Vec<f32>],
+    protected: &[&str],
+) -> PatchArenaResult {
     let k = categories.len().min(net_scores.len());
     let n = net_scores.first().map_or(0, Vec::len);
     if k == 0 || n == 0 {
-        return PatchArenaResult { verdicts: vec![], territories: vec![], rounds: 0, margin_gate: 0.0 };
+        return PatchArenaResult {
+            verdicts: vec![],
+            territories: vec![],
+            rounds: 0,
+            margin_gate: 0.0,
+        };
     }
     let mut active = vec![true; k];
     let mut verdicts = compete_patches(net_scores, &active, n);
@@ -539,7 +574,12 @@ pub fn run_patch_arena(categories: &[String], net_scores: &[Vec<f32>], protected
             }
         })
         .collect();
-    PatchArenaResult { verdicts, territories, rounds, margin_gate }
+    PatchArenaResult {
+        verdicts,
+        territories,
+        rounds,
+        margin_gate,
+    }
 }
 
 #[cfg(test)]
@@ -570,7 +610,11 @@ mod tests {
                 v[0] += 0.005 * ((i % 4) as f32);
                 v = unit_vec(&v);
             }
-            items.push(NmsItem { id: i, vec: v, score: 1.0 - (i as f32) * 0.01 });
+            items.push(NmsItem {
+                id: i,
+                vec: v,
+                score: 1.0 - (i as f32) * 0.01,
+            });
         }
         let scalar = semantic_nms(&items, 0.85);
         let cpu_batched = semantic_nms_batched(&items, 0.85, None);
@@ -606,10 +650,14 @@ mod tests {
             ("ghost".to_string(), noise.as_slice()),
         ];
         let gpu = Device::new_vulkan(0).ok();
-        let (cats, net) = score_patches_bank_neutral(&p_refs, &pos, &[trap.as_slice()], gpu.as_ref());
+        let (cats, net) =
+            score_patches_bank_neutral(&p_refs, &pos, &[trap.as_slice()], gpu.as_ref());
         let arena = run_patch_arena(&cats, &net, &[]);
         assert!(!arena.territories[0].absent);
         assert!(!arena.territories[1].absent);
-        assert!(arena.territories[2].absent, "ghost noise category must be eliminated by arena");
+        assert!(
+            arena.territories[2].absent,
+            "ghost noise category must be eliminated by arena"
+        );
     }
 }

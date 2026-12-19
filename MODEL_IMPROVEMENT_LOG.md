@@ -228,11 +228,56 @@ Antigravity used a failure-driven distillation loop:
 - Dialog entry now uses strong visual evidence (`dialog_wait_spinner` score >= 0.80 plus
   bottom-box geometry) in addition to RAM text/battle; white-box-only bright floors no longer
   drive dialog/B-escape loops.
-- Group A final 50x validation is restarting after the visual-evidence fix and refreeze; prior
-  runs are recorded as aborted, not clears.
+- Added `tools/manual_play_session.py` and `MANUAL_PROGRESSION_ANALYSIS.md` for development-only
+  direct play. Manual logs are separated from harness traces and include input execution,
+  RAM/UI/map before-after evidence, screenshots, outcomes, and improvement hints.
+- Empty-party wall sweep and `SWEEP_ROOM` recovery are now disabled after `CLOCK_SET`; pre-clock
+  clock discovery remains allowed.
+- Group A final 50x validation is restarting after the visual-evidence and progression-semantics
+  fixes and refreeze; prior runs are recorded as aborted, not clears.
+- Mauville Gym exposed a visual-only dialog false positive: a barrier produced
+  `dialog_wait_spinner=0.987` with bottom-white geometry and no RAM text, causing an A-only
+  loop. `advance_or_escape_dialog` now receives raw RAM `has_dl` for escape decisions, so
+  visual-only dialogs can sidestep after the grace period; goal-less white-box states can
+  also use sidestep/corridor escape.
+- Added `tools/dev_fast_play.py` and `tools/dev_state_diff.py` for development-only headless
+  acceleration. The authentic Stage 00 chain now reaches Route 102 with the Pokédex and
+  Running Shoes; no RAM writes or Fly were used. Final validation remains isolated.
+- Clock capability is now read from RAM (`VAR_LITTLEROOT_INTRO_STATE` 0x4092 >= 6)
+  through `progress_context` instead of relying only on the missing `CLOCK_SET`
+  milestone. Capability changes also clear the active goal, preventing stale
+  pre-clock wall-sweep goals from surviving after the clock is set.
+- Indoor A-only loops at Birch Lab and Route 104 Mr. Briney's house kept the
+  stuck counter at 1 because `is_real_ui` was true and A is not a move. The
+  stuck gate now uses raw RAM dialog text (`!has_dl || last_action_was_move`),
+  so visual-only UI can no longer suppress no-progress accounting.
+- Empty-party post-clock house decorations no longer keep warp rooms attractive:
+  SDS ignores pending-object distance and macro urgency when `party_size == 0`
+  and `clock_set` is true. This targets the 1F/2F warp ping-pong directly.
+- Visual UI flicker could still reset the stuck counter through `ui_streak`
+  transitions, so a separate `stationary_turns` counter now tracks same-tile,
+  no-RAM-text frames and drives dialog/goal-less escape independently of UI
+  flicker.
+- Visual Yes/No handling now escalates to Yes after six stationary turns on
+  the same prompt. This breaks progression-required loops such as the lab's
+  repeated `DontBeThatWay` prompt while keeping safe No for one-shot optional
+  prompts.
+- Hidden-UI and overworld unstick branches now use the UI-independent
+  `stationary_turns` counter for cadence and direction rotation, so visual
+  flicker cannot reset escape progress.
+- Transition/intra-map-jump/battle-exit settle guards now defer only for a
+  battle or RAM-backed dialog. Weak visual-only bottom-box evidence falls
+  through to the normal soft dialog escape instead of causing an actionless
+  loop.
+- Non-border warp edges now try alternate walkable neighbor approaches with
+  turn-aware one-tile movement before marking the edge blocked, covering
+  directional stair/door warps.
+- Entry/arrival edges are suppressed for 12 steps after a map transition to
+  prevent 1F/2F warp ping-pong, then become available again if the room has no
+  other exit.
 - Current frozen manifest SHA-256:
-  `39F808C256AB35AB42C0DC507962ACB365C491CF2E7C5E45A3ED858986B16BDE`.
+  `54F98F52E90FF8FA57E0639023196B569BEDF0DDC2AFD909C4FA3502172D38DF`.
 - Previous frozen manifest SHA-256:
-  `B9AEEFEB920D6BB48639B935FD9D03AD618BF192332024C1B5BDA4F8BE792D16`.
+  `39F808C256AB35AB42C0DC507962ACB365C491CF2E7C5E45A3ED858986B16BDE`.
 - Manual multi-layer cross-stage reviews are recorded in
   `custom-rust/reports/parallel/manual_reviews.jsonl`.

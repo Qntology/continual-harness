@@ -213,7 +213,7 @@ impl CognitiveManager {
         event_reason: &str,
         cur_map: &str,
         ranked_candidates: &[String],
-        room_pend: &str,
+        allow_sweep: bool,
         _arena_wo: u32,
         potions: u32,
         money: u32,
@@ -232,7 +232,7 @@ impl CognitiveManager {
         }
         if event_reason == "blocked" {
             let mut opts = Vec::new();
-            if room_pend != "none" {
+            if allow_sweep {
                 opts.push("SWEEP_ROOM".to_string());
             }
             opts.push("ADVANCE_FRONTIER".to_string());
@@ -248,7 +248,7 @@ impl CognitiveManager {
         }
         if event_reason == "stall" {
             let mut opts = Vec::new();
-            if room_pend != "none" {
+            if allow_sweep {
                 opts.push("SWEEP_ROOM".to_string());
             }
             opts.push("ADVANCE_FRONTIER".to_string());
@@ -263,7 +263,7 @@ impl CognitiveManager {
             return opts;
         }
         let mut opts = Vec::new();
-        if room_pend != "none" {
+        if allow_sweep {
             opts.push("SWEEP_ROOM".to_string());
         }
         opts.push("ADVANCE_FRONTIER".to_string());
@@ -592,10 +592,10 @@ mod tests {
         disc.insert("MAP_B".to_string());
         let ranked = vec!["MAP_B".to_string()];
         let opts =
-            CognitiveManager::build_options("cap_change", "MAP_A", &ranked, "none", 0, 1, 1000);
+            CognitiveManager::build_options("cap_change", "MAP_A", &ranked, false, 0, 1, 1000);
         assert!(opts.iter().any(|o| o == "GOTO_MAP:MAP_B"));
         let opts_stall =
-            CognitiveManager::build_options("stall", "MAP_A", &ranked, "none", 0, 1, 1000);
+            CognitiveManager::build_options("stall", "MAP_A", &ranked, false, 0, 1, 1000);
         assert!(opts_stall.iter().any(|o| o == "ADVANCE_FRONTIER"));
         assert!(opts_stall.iter().any(|o| o == "HEAL_AT_CENTER"));
         assert!(opts_stall.iter().any(|o| o == "GOTO_MAP:MAP_B"));
@@ -695,18 +695,15 @@ mod tests {
             Some("blocked")
         );
         let ranked = vec!["PETALBURGCITYGYM".into(), "ROUTE102".into()];
-        let opts = CognitiveManager::build_options(
-            "blocked",
-            "PETALBURGCITY",
-            &ranked,
-            "none",
-            0,
-            1,
-            1000,
-        );
+        let opts =
+            CognitiveManager::build_options("blocked", "PETALBURGCITY", &ranked, false, 0, 1, 1000);
         assert!(opts.iter().any(|o| o == "ADVANCE_FRONTIER"));
         assert!(opts.iter().any(|o| o == "GOTO_MAP:PETALBURGCITYGYM"));
         assert!(opts.iter().any(|o| o == "HEAL_AT_CENTER"));
+        assert!(!opts.iter().any(|o| o == "SWEEP_ROOM"));
+        let opts_sweep =
+            CognitiveManager::build_options("stall", "PETALBURGCITY", &ranked, true, 0, 1, 1000);
+        assert!(opts_sweep.iter().any(|o| o == "SWEEP_ROOM"));
     }
 
     #[test]

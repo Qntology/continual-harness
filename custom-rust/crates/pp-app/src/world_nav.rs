@@ -271,7 +271,10 @@ impl LiveMapData {
     }
 
     pub fn is_walkable_tile(ch: char) -> bool {
-        matches!(ch, '.' | '~' | 'D' | 'S' | '&' | 'P' | 'I' | '^' | '*')
+        matches!(
+            ch,
+            '.' | '~' | 'D' | 'S' | '&' | 'P' | 'I' | 'N' | '^' | '*'
+        )
     }
 
     pub fn max_walkable_y(&self) -> i32 {
@@ -356,6 +359,10 @@ impl LiveMapData {
             .count();
         self.objects
             .iter()
+            // Runtime save-block scans can leave ghost objects with numeric
+            // (non-Porymap) movement types. They are not reliable collision
+            // geometry; treating them as solid can seal a whole corridor.
+            .filter(|o| !o.movement_type.trim().is_empty())
             .filter(|o| !(var_count >= 4 && o.graphics_id.contains("VAR_")))
             .filter(|o| Self::is_hm_or_static_blocker(o) || !Self::is_wandering_npc(o))
             .collect()
@@ -1058,6 +1065,12 @@ pub enum ExploreGoal {
     },
 }
 
+/// After a map transition, suppress the arrival/entry edge briefly so a
+/// two-map house or stair pair cannot be ping-ponged every step. If the new
+/// room has no other exit, the edge becomes available again after this many
+/// steps.
+pub const ENTRY_WARP_COOLDOWN_STEPS: u64 = 12;
+
 /// Online-discovered Hoenn world graph (starts empty; builds purely from Visual SLAM).
 pub struct DynamicWorldGraph {
     pub edges: HashMap<String, Vec<DynamicEdge>>,
@@ -1088,6 +1101,8 @@ pub struct DynamicWorldGraph {
     pub blocked_moves: HashSet<(String, i32, i32, i32, i32)>,
     pub current_map: String,
     pub prev_map: String,
+    pub current_step: u64,
+    pub entry_warp_cooldown_until: u64,
     pub grass_maps: HashSet<String>,
     pub arena_whiteouts: HashMap<String, (u32, u32)>,
     pub arena_retreat_maps: HashSet<String>,
@@ -1168,6 +1183,8 @@ impl DynamicWorldGraph {
             blocked_moves: HashSet::new(),
             current_map: String::new(),
             prev_map: String::new(),
+            current_step: 0,
+            entry_warp_cooldown_until: 0,
             grass_maps: HashSet::new(),
             arena_whiteouts: HashMap::new(),
             arena_retreat_maps: HashSet::new(),
@@ -1622,6 +1639,11 @@ impl DynamicWorldGraph {
             }
             self.prev_map = self.current_map.clone();
             self.current_map = map.map_key.clone();
+            self.entry_warp_cooldown_until = if self.current_step > 0 {
+                self.current_step.saturating_add(ENTRY_WARP_COOLDOWN_STEPS)
+            } else {
+                0
+            };
             let cur_mk = map.map_key.clone();
             self.goal_attempt_steps.retain(|k, _| !k.contains(&cur_mk));
             let vc_now = {
@@ -4213,6 +4235,61 @@ mod axis1_live_ram_tests {
         assert_eq!(
             path,
             vec![Button::Up, Button::Right, Button::Right, Button::Down]
+        );
+    }
+
+    #[test]
+    fn lab_runtime_ghost_does_not_seal_exit_but_stationary_npc_still_blocks() {
+        // Birch Lab corridor from the saved stage-01 stuck state. Runtime
+        // save-block scans can report numeric movement types, which from_json
+        // stores as an empty string; those ghosts must not become collision
+        // geometry. Porymap's named movement types remain solid.
+        let mut m = mk(
+            &[
+                "#############",
+                "#############",
+                "#.#........##",
+                "#...........#",
+                ".........##..",
+                ".............",
+                "####......##.",
+                "####......###",
+                ".PN..........",
+                ".#.........##",
+                "##.........#^",
+                "##.........##",
+                "...#..DD.....",
+                "######DD#####",
+            ],
+            (1, 8),
+        );
+        m.warps = vec![WarpInfo {
+            x: 6,
+            y: 13,
+            dest_map: "MAP_LITTLEROOT_TOWN".into(),
+        }];
+        m.objects = vec![ObjInfo {
+            x: 2,
+            y: 8,
+            graphics_id: String::new(),
+            movement_type: String::new(),
+            trainer_type: "TRAINER_TYPE_NONE".into(),
+            range_x: 0,
+            range_y: 0,
+        }];
+
+        assert!(m.solid_obstacles().is_empty());
+        assert!(
+            astar_exact(&m, (6, 13), &HashSet::new(), false).is_some(),
+            "runtime ghost on an N tile must not seal the lab exit"
+        );
+
+        m.objects[0].graphics_id = "OBJ_EVENT_GFX_NINJA_BOY".into();
+        m.objects[0].movement_type = "MOVEMENT_TYPE_FACE_DOWN".into();
+        assert_eq!(m.solid_obstacles().len(), 1);
+        assert!(
+            astar_exact(&m, (6, 13), &HashSet::new(), false).is_none(),
+            "a real stationary Porymap NPC must remain solid"
         );
     }
 

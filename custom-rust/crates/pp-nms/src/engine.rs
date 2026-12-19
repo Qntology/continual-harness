@@ -74,7 +74,10 @@ pub struct PokeNmsBattleEngine;
 
 impl PokeNmsBattleEngine {
     /// Format Gate (tactical) / spatial dedup. Returns survivors and (id, reason) rejects.
-    pub fn filter(screen: ScreenKind, cands: &[UiCandidate]) -> (Vec<UiCandidate>, Vec<(u32, String)>) {
+    pub fn filter(
+        screen: ScreenKind,
+        cands: &[UiCandidate],
+    ) -> (Vec<UiCandidate>, Vec<(u32, String)>) {
         let mut rejected = vec![];
         let mut alive: Vec<UiCandidate> = vec![];
         for c in cands {
@@ -92,16 +95,26 @@ impl PokeNmsBattleEngine {
                 None
             };
             match bad {
-                Some(r) if route(screen) == NmsMode::TacticalAssign => rejected.push((c.id, r.to_string())),
+                Some(r) if route(screen) == NmsMode::TacticalAssign => {
+                    rejected.push((c.id, r.to_string()))
+                }
                 _ => alive.push(c.clone()),
             }
         }
         if route(screen) == NmsMode::SpatialDedup {
             // box NMS on overlapping tiles: keep the higher hint
-            alive.sort_by(|a, b| b.score_hint.partial_cmp(&a.score_hint).unwrap_or(Ordering::Equal).then(a.id.cmp(&b.id)));
+            alive.sort_by(|a, b| {
+                b.score_hint
+                    .partial_cmp(&a.score_hint)
+                    .unwrap_or(Ordering::Equal)
+                    .then(a.id.cmp(&b.id))
+            });
             let mut kept: Vec<UiCandidate> = vec![];
             for c in alive {
-                if let Some(k) = kept.iter().find(|k| k.rect.iou(&c.rect) >= 0.5 && k.label == c.label) {
+                if let Some(k) = kept
+                    .iter()
+                    .find(|k| k.rect.iou(&c.rect) >= 0.5 && k.label == c.label)
+                {
                     rejected.push((c.id, format!("duplicate_of_{}", k.id)));
                 } else {
                     kept.push(c);
@@ -113,9 +126,20 @@ impl PokeNmsBattleEngine {
         (alive, rejected)
     }
 
-    fn rank(survivors: &[UiCandidate], scores: &HashMap<u32, f32>, top: usize) -> Vec<RankedCandidate> {
-        let mut v: Vec<(&UiCandidate, f32)> = survivors.iter().filter_map(|c| scores.get(&c.id).filter(|s| s.is_finite()).map(|s| (c, *s))).collect();
-        v.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(Ordering::Equal).then(a.0.id.cmp(&b.0.id)));
+    fn rank(
+        survivors: &[UiCandidate],
+        scores: &HashMap<u32, f32>,
+        top: usize,
+    ) -> Vec<RankedCandidate> {
+        let mut v: Vec<(&UiCandidate, f32)> = survivors
+            .iter()
+            .filter_map(|c| scores.get(&c.id).filter(|s| s.is_finite()).map(|s| (c, *s)))
+            .collect();
+        v.sort_by(|a, b| {
+            b.1.partial_cmp(&a.1)
+                .unwrap_or(Ordering::Equal)
+                .then(a.0.id.cmp(&b.0.id))
+        });
         let runner = |i: usize| v.get(i + 1).map(|x| x.1);
         v.iter()
             .enumerate()
@@ -135,11 +159,20 @@ impl PokeNmsBattleEngine {
             .collect()
     }
 
-    pub fn build_queues(screen: ScreenKind, cands: &[UiCandidate], scores: &[Scored]) -> DualQueues {
+    pub fn build_queues(
+        screen: ScreenKind,
+        cands: &[UiCandidate],
+        scores: &[Scored],
+    ) -> DualQueues {
         let (survivors, rejected) = Self::filter(screen, cands);
         let b: HashMap<u32, f32> = scores.iter().map(|s| (s.id, s.battle)).collect();
         let m: HashMap<u32, f32> = scores.iter().map(|s| (s.id, s.mv)).collect();
-        DualQueues { mode: route(screen), battle: Self::rank(&survivors, &b, 3), mv: Self::rank(&survivors, &m, 3), rejected }
+        DualQueues {
+            mode: route(screen),
+            battle: Self::rank(&survivors, &b, 3),
+            mv: Self::rank(&survivors, &m, 3),
+            rejected,
+        }
     }
 }
 
@@ -167,7 +200,28 @@ mod tests {
         c.fainted = false;
         let mut d = cand(3, "Surf", 0.8);
         d.locked = true;
-        let scores = vec![Scored { id: 0, battle: 0.99, mv: 0.1 }, Scored { id: 1, battle: 0.8, mv: 0.3 }, Scored { id: 2, battle: 0.5, mv: 0.9 }, Scored { id: 3, battle: 0.95, mv: 0.2 }];
+        let scores = vec![
+            Scored {
+                id: 0,
+                battle: 0.99,
+                mv: 0.1,
+            },
+            Scored {
+                id: 1,
+                battle: 0.8,
+                mv: 0.3,
+            },
+            Scored {
+                id: 2,
+                battle: 0.5,
+                mv: 0.9,
+            },
+            Scored {
+                id: 3,
+                battle: 0.95,
+                mv: 0.2,
+            },
+        ];
         let q = PokeNmsBattleEngine::build_queues(ScreenKind::BattleMoves, &[a, b, c, d], &scores);
         assert_eq!(q.rejected.len(), 2);
         assert_eq!(q.battle[0].id, 1);
@@ -183,7 +237,23 @@ mod tests {
         let mut b = cand(1, "item_ball", 0.31);
         b.score_hint = 0.5;
         let c = cand(2, "portal", 0.7);
-        let scores = vec![Scored { id: 0, battle: 0.2, mv: 0.9 }, Scored { id: 1, battle: 0.2, mv: 0.9 }, Scored { id: 2, battle: 0.8, mv: 0.4 }];
+        let scores = vec![
+            Scored {
+                id: 0,
+                battle: 0.2,
+                mv: 0.9,
+            },
+            Scored {
+                id: 1,
+                battle: 0.2,
+                mv: 0.9,
+            },
+            Scored {
+                id: 2,
+                battle: 0.8,
+                mv: 0.4,
+            },
+        ];
         let q = PokeNmsBattleEngine::build_queues(ScreenKind::FieldOverworld, &[a, b, c], &scores);
         assert_eq!(q.rejected.len(), 1);
         assert_eq!(q.rejected[0].0, 1);
@@ -196,7 +266,18 @@ mod tests {
         let mut a = cand(0, "Super Potion", 0.1);
         a.visible_ratio = 0.2;
         let b = cand(1, "Potion", 0.3);
-        let scores = vec![Scored { id: 0, battle: 0.9, mv: 0.9 }, Scored { id: 1, battle: f32::NAN, mv: 0.1 }];
+        let scores = vec![
+            Scored {
+                id: 0,
+                battle: 0.9,
+                mv: 0.9,
+            },
+            Scored {
+                id: 1,
+                battle: f32::NAN,
+                mv: 0.1,
+            },
+        ];
         let q = PokeNmsBattleEngine::build_queues(ScreenKind::BagScroll, &[a, b], &scores);
         assert!(q.battle[0].require_pre_scroll);
         assert_eq!(q.battle.len(), 1, "NaN-scored candidate dropped");

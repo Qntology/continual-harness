@@ -65,6 +65,9 @@ Never use a report produced before the current binary/model as a current clear.
 - Recovery exception: `stall`/`blocked` events may export a map target to help SDS escape.
 - Empty-party active-world map dropouts must wait for map recovery; only title/no-location or
   save-preview states without a matching cached Porymap may use cutscene A/Start fallback.
+- For progression blockers, record synchronized manual evidence with
+  `tools/manual_play_session.py`: input execution, RAM, UI prediction, map/warps/objects,
+  party/items/money/badges, battle, dialog, and improvement hints.
 - Routine orientation is SDS-owned; JEV is event-driven, not a periodic planner.
 - JEV SDS row advice is scaled by `JEV_SDS_ADVISORY_SCALE=0.5`.
 - JEV handles semantic Yes/No and recovery advice, not pixel movement or UI recovery.

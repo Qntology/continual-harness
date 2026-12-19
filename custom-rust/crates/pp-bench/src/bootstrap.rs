@@ -17,7 +17,12 @@ pub fn paired_bootstrap_ci95(a: &[f64], b: &[f64], resamples: usize, seed: u64) 
     let diffs: Vec<f64> = a.iter().zip(b).map(|(x, y)| x - y).collect();
     let mean = diffs.iter().sum::<f64>() / n.max(1) as f64;
     if n == 0 {
-        return BootCi { mean_diff: 0.0, lo: 0.0, hi: 0.0, n: 0 };
+        return BootCi {
+            mean_diff: 0.0,
+            lo: 0.0,
+            hi: 0.0,
+            n: 0,
+        };
     }
     let mut rng = Rng::new(seed);
     let mut means: Vec<f64> = (0..resamples)
@@ -31,7 +36,12 @@ pub fn paired_bootstrap_ci95(a: &[f64], b: &[f64], resamples: usize, seed: u64) 
         .collect();
     means.sort_by(|x, y| x.partial_cmp(y).unwrap());
     let q = |p: f64| means[((p * (resamples as f64 - 1.0)).round() as usize).min(resamples - 1)];
-    BootCi { mean_diff: mean, lo: q(0.025), hi: q(0.975), n }
+    BootCi {
+        mean_diff: mean,
+        lo: q(0.025),
+        hi: q(0.975),
+        n,
+    }
 }
 
 /// Non-inferiority: lower bound of (ours - baseline) must exceed `-margin`.
@@ -50,11 +60,17 @@ mod tests {
     #[test]
     fn clear_improvement_is_superior_and_noise_is_not() {
         let ours = vec![1.0; 200];
-        let base: Vec<f64> = (0..200).map(|i| if i % 10 == 0 { 0.0 } else { 1.0 }).collect();
+        let base: Vec<f64> = (0..200)
+            .map(|i| if i % 10 == 0 { 0.0 } else { 1.0 })
+            .collect();
         let ci = paired_bootstrap_ci95(&ours, &base, 1000, 7);
         assert!(ci.mean_diff > 0.09 && superior(&ci), "{ci:?}");
         let same = paired_bootstrap_ci95(&base, &base, 1000, 7);
         assert!(!superior(&same) && non_inferior(&same, 0.01));
-        assert_eq!(paired_bootstrap_ci95(&ours, &base, 1000, 7), ci, "deterministic by seed");
+        assert_eq!(
+            paired_bootstrap_ci95(&ours, &base, 1000, 7),
+            ci,
+            "deterministic by seed"
+        );
     }
 }

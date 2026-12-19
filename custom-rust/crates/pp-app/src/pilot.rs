@@ -113,6 +113,15 @@ pub struct VisionEval {
     pub bottom_right_luma: f32,
     pub bottom_white_frac: f32,
     pub bottom_left_cool_frac: f32,
+    pub upper_right_white_frac: f32,
+    pub upper_text_frac: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BrightEditorState {
+    Main,
+    WordGrid,
+    Confirm,
 }
 
 #[allow(dead_code)]
@@ -527,6 +536,41 @@ impl PilotModels {
         } else {
             0.0
         };
+        // Generic visual-layout probes for modal editors (word grids) and the
+        // standard upper-right Yes/No box. These are geometry, not map/stage rules.
+        let mut ur_white_cnt = 0usize;
+        let mut ur_white_tot = 0usize;
+        let mut upper_text_cnt = 0usize;
+        let mut upper_text_tot = 0usize;
+        if rgb.len() == wu * hu * 3 && wu >= 20 && hu >= 20 {
+            for y in (42 * hu / 100)..(68 * hu / 100) {
+                for x in (65 * wu / 100)..(92 * wu / 100) {
+                    let idx = (y * wu + x) * 3;
+                    if rgb[idx] >= 232 && rgb[idx + 1] >= 232 && rgb[idx + 2] >= 232 {
+                        ur_white_cnt += 1;
+                    }
+                    ur_white_tot += 1;
+                }
+            }
+            for y in (18 * hu / 100)..(35 * hu / 100) {
+                for x in (5 * wu / 100)..(50 * wu / 100) {
+                    if luma[y * wu + x] < 100 {
+                        upper_text_cnt += 1;
+                    }
+                    upper_text_tot += 1;
+                }
+            }
+        }
+        let upper_right_white_frac = if ur_white_tot > 0 {
+            ur_white_cnt as f32 / ur_white_tot as f32
+        } else {
+            0.0
+        };
+        let upper_text_frac = if upper_text_tot > 0 {
+            upper_text_cnt as f32 / upper_text_tot as f32
+        } else {
+            0.0
+        };
         // Combine whole-scene `pooled_768` AND `run_patch_arena` consensus + Surprisal abstention
         let top_proto = self
             .proto_names
@@ -761,6 +805,8 @@ impl PilotModels {
             bottom_right_luma,
             bottom_white_frac,
             bottom_left_cool_frac,
+            upper_right_white_frac,
+            upper_text_frac,
         })
     }
 
@@ -1085,6 +1131,7 @@ pub struct RustPilot<'a> {
     edge_ui_interrupts: HashMap<String, u32>,
     last_milestone_epoch: usize,
     same_pos_dialog_turns: u32,
+    stationary_turns: u32,
     last_hp_ratio: f32,
     last_atk_pp: u32,
     map_hazards: HashMap<String, MapHazardStats>,
@@ -1216,6 +1263,7 @@ impl<'a> RustPilot<'a> {
             edge_ui_interrupts: HashMap::new(),
             last_milestone_epoch: 0,
             same_pos_dialog_turns: 0,
+            stationary_turns: 0,
             last_hp_ratio: 1.0,
             last_atk_pp: 0,
             map_hazards: HashMap::new(),
@@ -1376,10 +1424,7 @@ impl<'a> RustPilot<'a> {
     ) -> bool {
         // RAM dialog text, battle, or a strong learned dialog-box signature are
         // real dialog evidence. A bright floor alone is not.
-        has_dl
-            || in_battle
-            || strong_visual_dialog
-            || (party_size > 0 && !map_present)
+        has_dl || in_battle || strong_visual_dialog || (party_size > 0 && !map_present)
     }
 
     fn strong_visual_dialog_evidence(
@@ -1388,15 +1433,87 @@ impl<'a> RustPilot<'a> {
         bottom_white_frac: f32,
         bottom_left_luma: f32,
         bottom_right_luma: f32,
+        bottom_arena_family: &str,
     ) -> bool {
         // Real text boxes (including intro/NPC dialogs whose text is not in the
-        // RAM dialog field) produce a strong dialog_wait_spinner prototype and
-        // a bright bottom text region. Bright floors do not satisfy all of these.
+        // RAM dialog field) produce a dialog_wait_spinner prototype and a bright
+        // bottom text region. The lower tier still requires bottom-row patch
+        // consensus, so bright floors with only a white-box signature stay out.
         proto_name == "dialog_wait_spinner"
-            && score >= 0.80
             && bottom_white_frac >= 0.55
             && bottom_left_luma >= 0.80
             && bottom_right_luma >= 0.80
+            && (score >= 0.80 || (score >= 0.60 && bottom_arena_family == "dialog"))
+    }
+
+    fn yes_no_repeat_needs_yes(stationary_turns: u32) -> bool {
+        // Some story prompts loop on NO (for example, an NPC insisting that
+        // the player accept a request). Escalate to YES only after the same
+        // position has shown the prompt for several turns.
+        stationary_turns >= 6
+    }
+
+    fn visual_yes_no_prompt(vis: &VisionEval) -> bool {
+        // Standard Gen-3 Yes/No windows occupy the upper-right, above the
+        // bottom text box. A normal dialog has no such second white box.
+        vis.proto_name == "dialog_wait_spinner"
+            && vis.bottom_white_frac >= 0.55
+            && vis.bottom_left_luma >= 0.80
+            && vis.bottom_right_luma >= 0.80
+            && (0.35..=0.75).contains(&vis.upper_right_white_frac)
+    }
+
+    fn bright_editor_state(vis: &VisionEval) -> Option<BrightEditorState> {
+        // Full-screen word/phrase editors are bright, have a bottom instruction
+        // box, and an upper-right white panel. This is a layout signature, not a
+        // stage or map rule. Confirmation/quit prompts have a taller white box.
+        if vis.mean_luma < 0.75
+            || vis.bottom_white_frac < 0.55
+            || !(0.25..=0.75).contains(&vis.upper_right_white_frac)
+        {
+            return None;
+        }
+        if vis.screen_family == "start_menu"
+            && vis.proto_name == "modal_cancel_no"
+            && vis.bottom_arena_family == "start_menu"
+        {
+            return Some(BrightEditorState::Confirm);
+        }
+        if vis.screen_family == "modal_confirm" && vis.proto_name == "modal_confirm_yes" {
+            if vis.bottom_white_frac >= 0.80 {
+                Some(BrightEditorState::Confirm)
+            } else {
+                Some(BrightEditorState::Main)
+            }
+        } else if vis.screen_family == "dialog"
+            && vis.proto_name == "field_path_progress"
+            && vis.mean_luma >= 0.84
+            && vis.bottom_white_frac < 0.80
+            && vis.bottom_left_luma >= 0.85
+            && vis.bottom_right_luma >= 0.80
+            && vis.upper_right_white_frac <= 0.45
+            && vis.upper_text_frac >= 0.004
+        {
+            Some(BrightEditorState::WordGrid)
+        } else {
+            None
+        }
+    }
+
+    fn bright_editor_action(vis: &VisionEval) -> Option<Vec<Button>> {
+        match Self::bright_editor_state(vis)? {
+            BrightEditorState::WordGrid => Some(vec![Button::B]),
+            BrightEditorState::Confirm => Some(vec![Button::Up, Button::A]),
+            BrightEditorState::Main => {
+                if vis.upper_text_frac >= 0.015 {
+                    // Open the editor's delete-all confirmation first.
+                    Some(vec![Button::Up, Button::A])
+                } else {
+                    // Empty editor: B opens the quit confirmation.
+                    Some(vec![Button::B])
+                }
+            }
+        }
     }
 
     fn ram_world_has_cached_map(cur_loc_key: &str, cached_map_key: Option<&str>) -> bool {
@@ -1446,6 +1563,7 @@ impl<'a> RustPilot<'a> {
         has_dl: bool,
         is_white_dialog_box: bool,
         sidestep: Option<Button>,
+        stationary_turns: u32,
     ) -> Result<()> {
         let esc_turns = if party_size == 0 {
             25
@@ -1454,13 +1572,13 @@ impl<'a> RustPilot<'a> {
         } else {
             18
         };
-        let stuck_in_ui = self.same_pos_dialog_turns >= esc_turns
+        let stuck_in_ui = stationary_turns >= esc_turns
             || (party_size > 0 && !(in_heal_center && need_heal_flag) && self.ui_streak >= 55);
         if !lvup_active
             && Self::dialog_should_sidestep(
                 has_dl,
                 is_white_dialog_box,
-                self.same_pos_dialog_turns,
+                stationary_turns,
                 self.dialog_streak,
                 esc_turns,
             )
@@ -1472,11 +1590,7 @@ impl<'a> RustPilot<'a> {
                 return Ok(());
             }
         }
-        if !lvup_active
-            && party_size > 0
-            && self.same_pos_dialog_turns >= 24
-            && self.same_pos_dialog_turns % 8 == 0
-        {
+        if !lvup_active && party_size > 0 && stationary_turns >= 24 && stationary_turns % 8 == 0 {
             self.send_and_wait(
                 &[Button::Start, Button::A],
                 Some(5),
@@ -1486,7 +1600,7 @@ impl<'a> RustPilot<'a> {
         } else if !lvup_active
             && (party_size > 0 || has_map)
             && stuck_in_ui
-            && self.same_pos_dialog_turns % 4 != 3
+            && stationary_turns % 4 != 3
         {
             self.send_and_wait(&[Button::B; 4], Some(4), Some(14), "model_dialog_b_escape")
         } else {
@@ -1986,6 +2100,13 @@ impl<'a> RustPilot<'a> {
         *unbox_reset_streak
     }
 
+    fn should_count_stuck(has_dl: bool, last_action_was_move: bool) -> bool {
+        // A visual-only dialog/white box must not hide a stationary A-button
+        // loop. RAM text is the only evidence that keeps A-only no-progress
+        // from incrementing the stuck counter.
+        !has_dl || last_action_was_move
+    }
+
     fn step_dialog_counters(
         dlg_txt: &str,
         prev_dlg_text: &mut String,
@@ -2109,6 +2230,14 @@ impl<'a> RustPilot<'a> {
             || (vis.bottom_white_frac >= 0.55
                 && vis.bottom_left_luma >= 0.80
                 && vis.bottom_right_luma >= 0.80)
+    }
+
+    fn transition_settle_interrupted(st: &Value, vis: &VisionEval) -> bool {
+        // Weak visual-only bottom-box evidence must not trap the pilot in the
+        // transition-settle early return: that path never reaches the normal
+        // dialog-advance/escape logic. Only a battle or RAM-backed dialog is a
+        // hard reason to defer the rest of the step.
+        Self::is_vision_battle(vis) || Self::has_hard_dialog_evidence(st)
     }
 
     fn battle_anchor_moved(
@@ -2778,6 +2907,7 @@ impl<'a> RustPilot<'a> {
 
     /// Single genuine Model + Batch-NMS control step (NO stage/coordinate/NPC hardcoding).
     pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
+        self.graph.current_step = self.steps;
         if milestone_epoch > self.last_milestone_epoch {
             self.last_milestone_epoch = milestone_epoch;
             self.steps_since_progress = 0;
@@ -2940,7 +3070,11 @@ impl<'a> RustPilot<'a> {
             Self::party_atk_pp_and_drain(&st, &self.models.dex);
         let (potions, first_potion_slot, revives, first_revive_slot, _bag_slots, _has_loot) =
             Self::inventory_summary(&st, &self.models.dex);
-        let caps = Self::extract_capabilities(&st, &self.models.dex);
+        let mut caps = Self::extract_capabilities(&st, &self.models.dex);
+        caps.clock_set = self.last_completed.contains("CLOCK_SET")
+            || st["game"]["progress_context"]["clock_set"]
+                .as_bool()
+                .unwrap_or(false);
         let cap_changed = self
             .macro_planner
             .on_capability_change(&mut self.graph, &caps);
@@ -3058,6 +3192,15 @@ impl<'a> RustPilot<'a> {
             && vis.bottom_white_frac >= 0.55
             && vis.bottom_left_luma >= 0.80
             && vis.bottom_right_luma >= 0.80;
+        let strong_visual_dialog = Self::strong_visual_dialog_evidence(
+            &vis.proto_name,
+            vis.score,
+            vis.bottom_white_frac,
+            vis.bottom_left_luma,
+            vis.bottom_right_luma,
+            vis.bottom_arena_family,
+        );
+        let visual_yes_no = Self::visual_yes_no_prompt(&vis);
         let hp_pct = (hp_ratio * 100.0).round() as u32;
 
         // Honest independent Vision Confusion Telemetry (truth NEVER reads vis.screen_family)
@@ -3534,7 +3677,11 @@ impl<'a> RustPilot<'a> {
         let mut heal_hops_cur = 99usize;
         let mut heal_dist = 20usize;
         let mut mart_dist = 99usize;
-        if !in_battle && !has_dl && !is_white_dialog_box && !loc_raw.is_empty() {
+        let visual_ui_blocks_map = has_dl
+            || strong_visual_dialog
+            || visual_yes_no
+            || Self::bright_editor_state(&vis).is_some();
+        if !in_battle && !visual_ui_blocks_map && !loc_raw.is_empty() {
             let prev_map_key = self.graph.current_map.clone();
             let mut active_w = fw;
             let mut active_h = fh;
@@ -3624,9 +3771,7 @@ impl<'a> RustPilot<'a> {
                 py_opt = st["player"]["position"]["y"].as_i64().map(|v| v as i32);
                 ram_xy = px_opt.zip(py_opt);
                 is_transition = !cur_loc_key.is_empty() && cur_loc_key != self.graph.current_map;
-                let now_in_battle = Self::is_vision_battle(&vis);
-                let now_dlg = Self::is_vision_dialog(&st, &vis);
-                if now_in_battle || now_dlg {
+                if Self::transition_settle_interrupted(&st, &vis) {
                     return Ok(());
                 }
             }
@@ -3678,9 +3823,7 @@ impl<'a> RustPilot<'a> {
                         active_frgb = fr2.rgb;
                     }
                 }
-                let now_in_battle = Self::is_vision_battle(&vis);
-                let now_dlg = Self::is_vision_dialog(&st, &vis);
-                if now_in_battle || now_dlg {
+                if Self::transition_settle_interrupted(&st, &vis) {
                     return Ok(());
                 }
             } else if exited_battle_this_step
@@ -3737,9 +3880,7 @@ impl<'a> RustPilot<'a> {
                         active_frgb = fr2.rgb;
                     }
                 }
-                let now_in_battle = Self::is_vision_battle(&vis);
-                let now_dlg = Self::is_vision_dialog(&st, &vis);
-                if now_in_battle || now_dlg {
+                if Self::transition_settle_interrupted(&st, &vis) {
                     return Ok(());
                 }
             }
@@ -4228,6 +4369,7 @@ impl<'a> RustPilot<'a> {
                         self.edge_moved_since_ui = false;
                         self.ui_streak = 0;
                         self.stuck = 0;
+                        self.stationary_turns = 0;
                         self.heal_interact_tries = 0;
                         self.same_pos_dialog_turns = 0;
                         self.prev_dlg_text.clear();
@@ -4239,6 +4381,11 @@ impl<'a> RustPilot<'a> {
                         self.same_map_iters += 1;
                     }
                     let obs_xy = map.player;
+                    if !in_battle && !has_dl && self.last_xy == Some(obs_xy) {
+                        self.stationary_turns = self.stationary_turns.saturating_add(1);
+                    } else {
+                        self.stationary_turns = 0;
+                    }
                     if ((hp_ratio >= 0.99 && self.last_hp_ratio < 0.95)
                         || (self.last_atk_pp > 0 && atk_pp > self.last_atk_pp + 2))
                         && map.is_ground_service_facility()
@@ -4257,7 +4404,7 @@ impl<'a> RustPilot<'a> {
                         self.heal_interact_tries = 0;
                     }
                     if self.last_xy == Some(obs_xy) {
-                        if !is_real_ui || self.last_action_was_move {
+                        if Self::should_count_stuck(has_dl, self.last_action_was_move) {
                             self.stuck += 1;
                         }
                         if self.stuck >= 18 {
@@ -4442,13 +4589,6 @@ impl<'a> RustPilot<'a> {
             is_white_dialog_box,
             party_size,
         );
-        let strong_visual_dialog = Self::strong_visual_dialog_evidence(
-            &vis.proto_name,
-            vis.score,
-            vis.bottom_white_frac,
-            vis.bottom_left_luma,
-            vis.bottom_right_luma,
-        );
         let eff_has_dl = !in_battle
             && (has_dl
                 || strong_visual_dialog
@@ -4625,11 +4765,12 @@ impl<'a> RustPilot<'a> {
                     8,
                 )
             });
+            let allow_sweep = room_pend != "none" && !(caps.party_size == 0 && caps.clock_set);
             let opts = CognitiveManager::build_options(
                 ev,
                 &self.graph.current_map,
                 &ranked_cands,
-                room_pend,
+                allow_sweep,
                 arena_wo,
                 potions,
                 money,
@@ -4872,6 +5013,56 @@ impl<'a> RustPilot<'a> {
             && !in_heal_center
             && ((revives > 0 && first_fainted_idx.is_some())
                 || (potions > 0 && lowest_alive_ratio < 0.68));
+        if !in_battle && visual_yes_no && party_size > 0 {
+            // Visual-only Yes/No prompts have no RAM text. Prefer the safe
+            // default (No) for optional prompts, while healing and JEV-approved
+            // prompts explicitly select Yes.
+            let jev_yes = self.cognitive.active.as_ref().and_then(|s| s.yes_no) == Some(true);
+            let jev_no = self.cognitive.active.as_ref().and_then(|s| s.yes_no) == Some(false);
+            let heal_context = map_opt
+                .as_ref()
+                .or_else(|| {
+                    self.cached_map
+                        .as_ref()
+                        .filter(|m| m.map_key == cur_loc_key)
+                })
+                .is_some_and(|m| {
+                    m.is_ground_service_facility() && !self.graph.non_heal_hubs.contains(&m.map_key)
+                });
+            let needs_heal_now = heal_context
+                && (hp_ratio < 0.995
+                    || lowest_alive_ratio < 0.995
+                    || first_fainted_idx.is_some()
+                    || atk_pp <= 3);
+            let choose_yes = (heal_context && needs_heal_now)
+                || (jev_yes && !jev_no)
+                || Self::yes_no_repeat_needs_yes(self.stationary_turns);
+            if jev_yes || jev_no {
+                self.cognitive.active = None;
+            }
+            if choose_yes {
+                self.send_and_wait(
+                    &[Button::Up, Button::A],
+                    Some(4),
+                    Some(6),
+                    "model_visual_yes_no_yes",
+                )?;
+            } else {
+                self.send_and_wait(
+                    &[Button::Down, Button::A],
+                    Some(4),
+                    Some(6),
+                    "model_visual_yes_no_no",
+                )?;
+            }
+            return Ok(());
+        }
+        if !in_battle {
+            if let Some(seq) = Self::bright_editor_action(&vis) {
+                self.send_and_wait(&seq, Some(6), Some(10), "model_bright_editor_escape")?;
+                return Ok(());
+            }
+        }
         if !in_battle
             && party_size > 0
             && !eff_has_dl
@@ -5291,8 +5482,10 @@ impl<'a> RustPilot<'a> {
                 if in_battle {
                     self.advance_battle_nonmenu()?;
                 } else {
-                    let dialog_evidence = has_dl || strong_visual_dialog;
-                    let dialog_sidestep = if !dialog_evidence {
+                    // Strong visual dialog is enough to advance pages, but it must
+                    // not suppress the no-RAM-text escape forever: gym
+                    // barriers and bright floors can mimic a dialog box.
+                    let dialog_sidestep = if !has_dl {
                         map_opt
                             .as_ref()
                             .and_then(|m| self.pick_sidestep_button(m, true))
@@ -5305,9 +5498,10 @@ impl<'a> RustPilot<'a> {
                         in_heal_center,
                         need_heal_flag,
                         lvup_active,
-                        dialog_evidence,
+                        has_dl,
                         is_white_dialog_box,
                         dialog_sidestep,
+                        self.stationary_turns,
                     )?;
                 }
                 return Ok(());
@@ -5315,8 +5509,9 @@ impl<'a> RustPilot<'a> {
             _ => {}
         }
         if !in_battle && (has_dl || strong_visual_dialog) {
-            let dialog_evidence = has_dl || strong_visual_dialog;
-            let dialog_sidestep = if !dialog_evidence {
+            // Visual-only dialog evidence is soft: after a grace period the
+            // pilot may step off the tile to escape false dialog boxes.
+            let dialog_sidestep = if !has_dl {
                 map_opt
                     .as_ref()
                     .and_then(|m| self.pick_sidestep_button(m, true))
@@ -5329,9 +5524,10 @@ impl<'a> RustPilot<'a> {
                 in_heal_center,
                 need_heal_flag,
                 lvup_active,
-                dialog_evidence,
+                has_dl,
                 is_white_dialog_box,
                 dialog_sidestep,
+                self.stationary_turns,
             )?;
             return Ok(());
         }
@@ -5462,21 +5658,21 @@ impl<'a> RustPilot<'a> {
                 }
                 return Ok(());
             }
-            if self.stuck >= 3 && !is_white_dialog_box && !is_real_ui {
-                if let Some(step_btn) = self.pick_sidestep_button(&map, self.stuck < 6) {
+            if self.stationary_turns >= 3 && !has_dl && !strong_visual_dialog {
+                if let Some(step_btn) = self.pick_sidestep_button(&map, self.stationary_turns < 6) {
                     self.last_dir = step_btn;
                     self.last_action_was_move = true;
                     self.send_and_wait(&[step_btn], Some(10), Some(8), "model_explore_sidestep")?;
                     return Ok(());
                 }
             }
-            if self.stuck >= 6 && !is_white_dialog_box && !is_real_ui {
+            if self.stationary_turns >= 6 && !has_dl {
                 if self.use_visual_slam {
                     self.slam.clear_live_npcs(&cur_loc_key);
                     self.slam.clear_bumps_near(&cur_loc_key, map.player);
                 }
                 let probes = [Button::Down, Button::Left, Button::Right, Button::Up];
-                let step_btn = probes[((self.stuck / 3) as usize) % probes.len()];
+                let step_btn = probes[((self.stationary_turns / 3) as usize) % probes.len()];
                 self.last_dir = step_btn;
                 self.last_action_was_move = true;
                 self.send_and_wait(&[step_btn], Some(10), Some(8), "model_corridor_escape")?;
@@ -5503,8 +5699,8 @@ impl<'a> RustPilot<'a> {
             && !has_dl
             && !is_white_dialog_box
             && !lvup_active
-            && self.stuck >= 6
-            && self.stuck % 3 == 0
+            && self.stationary_turns >= 6
+            && self.stationary_turns % 3 == 0
         {
             let hidden_scope = format!("{cur_loc_key}@{rx},{ry}#hidden_ui#l{luma_bin}");
             if let Some(act) = self.menu_sds.select_action(&hidden_scope, 6) {
@@ -5516,11 +5712,11 @@ impl<'a> RustPilot<'a> {
 
         // General unstick if stuck on an undetected menu/PC/dialog in overworld (never press A on PC when party_size > 0)
         if (vis.screen_family == "field_overworld" || self.last_action_was_move)
-            && self.stuck >= 4
-            && self.stuck % 3 == 1
+            && self.stationary_turns >= 4
+            && self.stationary_turns % 3 == 1
         {
             if party_size == 0 && map.connections.is_empty() {
-                let phase = (self.stuck / 3) % 3;
+                let phase = (self.stationary_turns / 3) % 3;
                 if phase == 1 {
                     self.send_and_wait(&[Button::A], Some(6), Some(40), "model_tutorial_ui_a")?;
                     self.send_and_wait(
@@ -5555,14 +5751,14 @@ impl<'a> RustPilot<'a> {
                         return Ok(());
                     }
                 }
-            } else if (self.stuck / 3) % 2 == 0 {
+            } else if (self.stationary_turns / 3) % 2 == 0 {
                 let dirs = [
                     (-1, 0, Button::Left),
                     (1, 0, Button::Right),
                     (0, 1, Button::Down),
                     (0, -1, Button::Up),
                 ];
-                let rot = ((self.stuck / 3) as usize) % 4;
+                let rot = ((self.stationary_turns / 3) as usize) % 4;
                 if let Some((dx, dy, btn)) =
                     (0..4).map(|i| dirs[(rot + i) % 4]).find(|&(dx, dy, b)| {
                         let nx = map.player.0 + dx;
@@ -5962,6 +6158,130 @@ impl<'a> RustPilot<'a> {
                                         if bat_w || loc_w != map.map_key || jumped {
                                             warped = true;
                                             break;
+                                        }
+                                    }
+                                }
+                            }
+                            if !warped && !hard_ui_open && !edge_id.contains("->border:") {
+                                // A door/stair warp can be approachable only
+                                // from a side tile (or the direct approach can
+                                // be occupied). Try the other walkable
+                                // neighbors of the warp instead of repeatedly
+                                // pushing into the blocked face.
+                                let (wdx, wdy) = match pbtn {
+                                    Button::Up => (0, -1),
+                                    Button::Down => (0, 1),
+                                    Button::Left => (-1, 0),
+                                    Button::Right => (1, 0),
+                                    _ => (0, 0),
+                                };
+                                let warp_xy = (tile.0 + wdx, tile.1 + wdy);
+                                let mut approaches: Vec<((i32, i32), Vec<Button>)> = Vec::new();
+                                for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                                    let a = (warp_xy.0 + dx, warp_xy.1 + dy);
+                                    if a == tile || a == map.player {
+                                        continue;
+                                    }
+                                    if !map
+                                        .cell(a.0, a.1)
+                                        .is_some_and(LiveMapData::is_walkable_tile)
+                                    {
+                                        continue;
+                                    }
+                                    let path = astar_path_field(
+                                        &map,
+                                        a,
+                                        &self.graph.virtual_obstacles,
+                                        !allow_grass,
+                                        Some(&self.graph.visit_heat),
+                                        Some(&self.graph.blocked_moves),
+                                    );
+                                    if !path.is_empty() {
+                                        approaches.push((a, path));
+                                    }
+                                }
+                                approaches.sort_by_key(|(_, path)| path.len());
+                                if let Some((approach, path)) = approaches.into_iter().next() {
+                                    // Emerald turns in place before walking.
+                                    // Use short one-tile steps and press twice
+                                    // when the path changes direction.
+                                    let mut facing = pbtn;
+                                    for step_btn in path {
+                                        let presses = if step_btn == facing { 1 } else { 2 };
+                                        for _ in 0..presses {
+                                            self.last_dir = step_btn;
+                                            self.send_and_wait(
+                                                &[step_btn],
+                                                Some(4),
+                                                Some(12),
+                                                "model_warp_approach",
+                                            )?;
+                                        }
+                                        facing = step_btn;
+                                    }
+                                    // The 50x server can serve a cached state
+                                    // for a few frames after a fast path. Wait
+                                    // for the settled position before deciding
+                                    // which way to push.
+                                    std::thread::sleep(std::time::Duration::from_millis(120));
+                                    let st_a = self.client.get_state()?;
+                                    let apos = (
+                                        st_a["player"]["position"]["x"]
+                                            .as_i64()
+                                            .unwrap_or(map.player.0 as i64)
+                                            as i32
+                                            - ox2,
+                                        st_a["player"]["position"]["y"]
+                                            .as_i64()
+                                            .unwrap_or(map.player.1 as i64)
+                                            as i32
+                                            - oy2,
+                                    );
+                                    if apos == approach {
+                                        let into = if approach == (warp_xy.0 - 1, warp_xy.1) {
+                                            Some(Button::Right)
+                                        } else if approach == (warp_xy.0 + 1, warp_xy.1) {
+                                            Some(Button::Left)
+                                        } else if approach == (warp_xy.0, warp_xy.1 - 1) {
+                                            Some(Button::Down)
+                                        } else if approach == (warp_xy.0, warp_xy.1 + 1) {
+                                            Some(Button::Up)
+                                        } else {
+                                            None
+                                        };
+                                        if let Some(btn) = into {
+                                            let presses = if btn == facing { 1 } else { 2 };
+                                            for _ in 0..presses {
+                                                self.last_dir = btn;
+                                                self.send_and_wait(
+                                                    &[btn],
+                                                    Some(4),
+                                                    Some(12),
+                                                    "model_warp_push",
+                                                )?;
+                                            }
+                                            std::thread::sleep(std::time::Duration::from_millis(
+                                                120,
+                                            ));
+                                            let st_b = self.client.get_state()?;
+                                            let loc_b = LiveMapData::canonical_key(
+                                                st_b["player"]["location"].as_str().unwrap_or(""),
+                                            );
+                                            let bpos = (
+                                                st_b["player"]["position"]["x"]
+                                                    .as_i64()
+                                                    .unwrap_or(map.player.0 as i64)
+                                                    as i32
+                                                    - ox2,
+                                                st_b["player"]["position"]["y"]
+                                                    .as_i64()
+                                                    .unwrap_or(map.player.1 as i64)
+                                                    as i32
+                                                    - oy2,
+                                            );
+                                            if loc_b != map.map_key || bpos != approach {
+                                                warped = true;
+                                            }
                                         }
                                     }
                                 }
@@ -6834,6 +7154,43 @@ pub fn run_jev_serve(
 mod battle_tests {
     use super::*;
 
+    #[allow(clippy::too_many_arguments)]
+    fn layout_vis(
+        proto_name: &str,
+        screen_family: &'static str,
+        bottom_arena_family: &'static str,
+        score: f32,
+        mean_luma: f32,
+        bottom_white_frac: f32,
+        bottom_left_luma: f32,
+        bottom_right_luma: f32,
+        upper_right_white_frac: f32,
+        upper_text_frac: f32,
+    ) -> VisionEval {
+        VisionEval {
+            proto_id: 0,
+            proto_name: proto_name.to_string(),
+            screen_family,
+            bottom_arena_family,
+            score,
+            margin: 0.0,
+            surprisal_z: 0.0,
+            pooled_768: vec![],
+            arena_768: vec![],
+            watchdog_triggered: false,
+            is_trap: false,
+            surface_sig: 0,
+            mean_luma,
+            center_luma: mean_luma,
+            bottom_left_luma,
+            bottom_right_luma,
+            bottom_white_frac,
+            bottom_left_cool_frac: 0.0,
+            upper_right_white_frac,
+            upper_text_frac,
+        }
+    }
+
     #[test]
     fn arena_stab_move_beats_non_stab_when_foe_unknown() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -6964,7 +7321,9 @@ mod battle_tests {
 
     #[test]
     fn warp_ui_evidence_requires_ram_dialog_text() {
-        assert!(!RustPilot::has_hard_dialog_evidence(&json!({"game": {"dialog_text": ""}})));
+        assert!(!RustPilot::has_hard_dialog_evidence(
+            &json!({"game": {"dialog_text": ""}})
+        ));
         assert!(!RustPilot::has_hard_dialog_evidence(&json!({"game": {}})));
         assert!(RustPilot::has_hard_dialog_evidence(
             &json!({"game": {"dialog_text": "NURSE: Shall we heal your Pokemon?"}})
@@ -6993,6 +7352,8 @@ mod battle_tests {
                 bottom_right_luma: br,
                 bottom_white_frac: wf,
                 bottom_left_cool_frac: 0.0,
+                upper_right_white_frac: 0.0,
+                upper_text_frac: 0.0,
             };
         assert!(RustPilot::is_vision_battle(&mk_v(
             "battle_root",
@@ -7213,6 +7574,8 @@ mod battle_tests {
                 bottom_right_luma: 0.5,
                 bottom_white_frac: 0.0,
                 bottom_left_cool_frac: 0.0,
+                upper_right_white_frac: 0.0,
+                upper_text_frac: 0.0,
             };
         let mut in_bat = false;
         let mut bat_s = 0u8;
@@ -7355,6 +7718,8 @@ mod battle_tests {
             bottom_right_luma: 0.5,
             bottom_white_frac: 0.5,
             bottom_left_cool_frac: 0.0,
+            upper_right_white_frac: 0.0,
+            upper_text_frac: 0.0,
         };
         let mut in_bat = false;
         let mut bat_s = 0u8;
@@ -7645,6 +8010,8 @@ mod battle_tests {
                 bottom_right_luma: 0.72,
                 bottom_white_frac: 0.02,
                 bottom_left_cool_frac: 0.36,
+                upper_right_white_frac: 0.0,
+                upper_text_frac: 0.0,
             };
         let mut in_bat = false;
         let mut bat_s = 0u8;
@@ -7771,6 +8138,17 @@ mod battle_tests {
     }
 
     #[test]
+    fn visual_only_ui_does_not_suppress_stuck_counter() {
+        // Indoor white-box/dialog false positives previously kept stuck at 1
+        // because is_real_ui was true and A does not set last_action_was_move.
+        assert!(RustPilot::should_count_stuck(false, false));
+        assert!(RustPilot::should_count_stuck(false, true));
+        // Real RAM dialog text still owns the interaction.
+        assert!(!RustPilot::should_count_stuck(true, false));
+        assert!(RustPilot::should_count_stuck(true, true));
+    }
+
+    #[test]
     fn false_visual_dialog_sidesteps_instead_of_button_spam() {
         // No RAM text and no white box: repeated visual-dialog classifications
         // must eventually step off the tile.
@@ -7787,48 +8165,328 @@ mod battle_tests {
     #[test]
     fn empty_party_dialog_requires_ram_text() {
         // Bright floors must not trap the empty-party intro in a dialog loop.
-        assert!(!RustPilot::dialog_advance_allowed(0, false, false, true, false));
+        assert!(!RustPilot::dialog_advance_allowed(
+            0, false, false, true, false
+        ));
         // Real cutscene text, battles, and strong visual dialog still advance.
-        assert!(RustPilot::dialog_advance_allowed(0, true, false, true, false));
-        assert!(RustPilot::dialog_advance_allowed(0, false, true, true, false));
-        assert!(!RustPilot::dialog_advance_allowed(0, false, false, false, false));
-        assert!(RustPilot::dialog_advance_allowed(0, false, false, false, true));
+        assert!(RustPilot::dialog_advance_allowed(
+            0, true, false, true, false
+        ));
+        assert!(RustPilot::dialog_advance_allowed(
+            0, false, true, true, false
+        ));
+        assert!(!RustPilot::dialog_advance_allowed(
+            0, false, false, false, false
+        ));
+        assert!(RustPilot::dialog_advance_allowed(
+            0, false, false, false, true
+        ));
         // Non-empty parties no longer accept a white box on its own.
-        assert!(!RustPilot::dialog_advance_allowed(1, false, false, true, false));
-        assert!(RustPilot::dialog_advance_allowed(1, false, false, false, false));
-        assert!(RustPilot::dialog_advance_allowed(1, false, false, true, true));
+        assert!(!RustPilot::dialog_advance_allowed(
+            1, false, false, true, false
+        ));
+        assert!(RustPilot::dialog_advance_allowed(
+            1, false, false, false, false
+        ));
+        assert!(RustPilot::dialog_advance_allowed(
+            1, false, false, true, true
+        ));
 
         // During active RAM-world play, an empty-party map dropout waits for
         // recovery instead of sending A/Start. Strong visual dialog evidence
         // overrides the wait so real dialogs can advance.
-        assert!(RustPilot::should_wait_for_ram_map(0, false, false, true, false));
-        assert!(!RustPilot::should_wait_for_ram_map(0, false, false, true, true));
-        assert!(!RustPilot::should_wait_for_ram_map(0, false, false, false, false));
-        assert!(!RustPilot::should_wait_for_ram_map(0, true, false, true, false));
-        assert!(!RustPilot::should_wait_for_ram_map(0, false, true, true, false));
-        assert!(!RustPilot::should_wait_for_ram_map(1, false, false, true, false));
+        assert!(RustPilot::should_wait_for_ram_map(
+            0, false, false, true, false
+        ));
+        assert!(!RustPilot::should_wait_for_ram_map(
+            0, false, false, true, true
+        ));
+        assert!(!RustPilot::should_wait_for_ram_map(
+            0, false, false, false, false
+        ));
+        assert!(!RustPilot::should_wait_for_ram_map(
+            0, true, false, true, false
+        ));
+        assert!(!RustPilot::should_wait_for_ram_map(
+            0, false, true, true, false
+        ));
+        assert!(!RustPilot::should_wait_for_ram_map(
+            1, false, false, true, false
+        ));
 
         // Real dialog boxes satisfy all visual evidence gates; bright floors
         // and unrelated UI prototypes do not.
         assert!(RustPilot::strong_visual_dialog_evidence(
-            "dialog_wait_spinner", 0.92, 0.90, 0.95, 0.95
+            "dialog_wait_spinner",
+            0.92,
+            0.90,
+            0.95,
+            0.95,
+            "field_overworld"
         ));
         assert!(!RustPilot::strong_visual_dialog_evidence(
-            "field_path_progress", 0.99, 0.90, 0.95, 0.95
+            "field_path_progress",
+            0.99,
+            0.90,
+            0.95,
+            0.95,
+            "dialog"
+        ));
+        assert!(RustPilot::strong_visual_dialog_evidence(
+            "dialog_wait_spinner",
+            0.638,
+            0.853,
+            0.940,
+            0.942,
+            "dialog"
         ));
         assert!(!RustPilot::strong_visual_dialog_evidence(
-            "dialog_wait_spinner", 0.70, 0.90, 0.95, 0.95
+            "dialog_wait_spinner",
+            0.70,
+            0.90,
+            0.95,
+            0.95,
+            "field_overworld"
         ));
         assert!(!RustPilot::strong_visual_dialog_evidence(
-            "dialog_wait_spinner", 0.92, 0.20, 0.95, 0.95
+            "dialog_wait_spinner",
+            0.92,
+            0.20,
+            0.95,
+            0.95,
+            "dialog"
         ));
 
         // A title/save-preview RAM location need not match any cached Porymap.
         // Route 101's transient map failure does have a matching cache.
-        assert!(RustPilot::ram_world_has_cached_map("ROUTE101", Some("ROUTE101")));
-        assert!(!RustPilot::ram_world_has_cached_map("PETALBURGCITY", Some("TITLESEQUENCE")));
+        assert!(RustPilot::ram_world_has_cached_map(
+            "ROUTE101",
+            Some("ROUTE101")
+        ));
+        assert!(!RustPilot::ram_world_has_cached_map(
+            "PETALBURGCITY",
+            Some("TITLESEQUENCE")
+        ));
         assert!(!RustPilot::ram_world_has_cached_map("PETALBURGCITY", None));
         assert!(!RustPilot::ram_world_has_cached_map("", None));
+    }
+
+    #[test]
+    fn transition_settle_ignores_weak_visual_only_dialog() {
+        let bright_bottom = layout_vis(
+            "field_path_progress",
+            "field_overworld",
+            "field_overworld",
+            0.69,
+            0.82,
+            0.85,
+            0.88,
+            1.0,
+            0.0,
+            0.0,
+        );
+        let empty_dialog = json!({"game": {"dialog_text": ""}});
+        assert!(!RustPilot::transition_settle_interrupted(
+            &empty_dialog,
+            &bright_bottom
+        ));
+
+        let ram_dialog = json!({"game": {"dialog_text": "Real RAM text"}});
+        assert!(RustPilot::transition_settle_interrupted(
+            &ram_dialog,
+            &bright_bottom
+        ));
+
+        let mut battle = bright_bottom.clone();
+        battle.screen_family = "battle_root";
+        battle.proto_name = "battle_root".to_string();
+        assert!(RustPilot::transition_settle_interrupted(
+            &empty_dialog,
+            &battle
+        ));
+    }
+
+    #[test]
+    fn repeated_visual_yes_no_escalates_to_yes() {
+        assert!(!RustPilot::yes_no_repeat_needs_yes(0));
+        assert!(!RustPilot::yes_no_repeat_needs_yes(5));
+        assert!(RustPilot::yes_no_repeat_needs_yes(6));
+        assert!(RustPilot::yes_no_repeat_needs_yes(30));
+    }
+
+    #[test]
+    fn visual_yes_no_and_bright_editor_layouts_are_generic() {
+        let yes_no = layout_vis(
+            "dialog_wait_spinner",
+            "dialog",
+            "dialog",
+            0.870,
+            0.514,
+            0.817,
+            0.894,
+            0.975,
+            0.526,
+            0.0,
+        );
+        assert!(RustPilot::visual_yes_no_prompt(&yes_no));
+        let nurse = layout_vis(
+            "dialog_wait_spinner",
+            "dialog",
+            "field_overworld",
+            0.994,
+            0.693,
+            0.829,
+            0.944,
+            0.942,
+            0.484,
+            0.0,
+        );
+        assert!(RustPilot::visual_yes_no_prompt(&nurse));
+        let normal_dialog = layout_vis(
+            "dialog_wait_spinner",
+            "dialog",
+            "start_menu",
+            0.992,
+            0.321,
+            0.982,
+            0.988,
+            1.0,
+            0.023,
+            0.0,
+        );
+        assert!(!RustPilot::visual_yes_no_prompt(&normal_dialog));
+        let mays = layout_vis(
+            "dialog_wait_spinner",
+            "dialog",
+            "dialog",
+            0.638,
+            0.507,
+            0.853,
+            0.940,
+            0.942,
+            0.136,
+            0.0,
+        );
+        assert!(!RustPilot::visual_yes_no_prompt(&mays));
+
+        let main_nonempty = layout_vis(
+            "modal_confirm_yes",
+            "modal_confirm",
+            "dialog",
+            0.718,
+            0.877,
+            0.693,
+            0.873,
+            0.911,
+            0.504,
+            0.036,
+        );
+        assert_eq!(
+            RustPilot::bright_editor_state(&main_nonempty),
+            Some(BrightEditorState::Main)
+        );
+        assert_eq!(
+            RustPilot::bright_editor_action(&main_nonempty),
+            Some(vec![Button::Up, Button::A])
+        );
+        let main_empty = layout_vis(
+            "modal_confirm_yes",
+            "modal_confirm",
+            "dialog",
+            0.718,
+            0.877,
+            0.693,
+            0.873,
+            0.911,
+            0.504,
+            0.006,
+        );
+        assert_eq!(
+            RustPilot::bright_editor_action(&main_empty),
+            Some(vec![Button::B])
+        );
+        let word_grid = layout_vis(
+            "field_path_progress",
+            "dialog",
+            "shop_modal",
+            0.018,
+            0.882,
+            0.656,
+            0.915,
+            0.848,
+            0.373,
+            0.036,
+        );
+        assert_eq!(
+            RustPilot::bright_editor_state(&word_grid),
+            Some(BrightEditorState::WordGrid)
+        );
+        assert_eq!(
+            RustPilot::bright_editor_action(&word_grid),
+            Some(vec![Button::B])
+        );
+        let confirm = layout_vis(
+            "modal_confirm_yes",
+            "modal_confirm",
+            "start_menu",
+            0.850,
+            0.881,
+            0.857,
+            0.926,
+            0.968,
+            0.617,
+            0.0,
+        );
+        assert_eq!(
+            RustPilot::bright_editor_state(&confirm),
+            Some(BrightEditorState::Confirm)
+        );
+        assert_eq!(
+            RustPilot::bright_editor_action(&confirm),
+            Some(vec![Button::Up, Button::A])
+        );
+        let delete_confirm = layout_vis(
+            "modal_cancel_no",
+            "start_menu",
+            "start_menu",
+            0.784,
+            0.871,
+            0.708,
+            0.869,
+            0.927,
+            0.617,
+            0.0,
+        );
+        assert_eq!(
+            RustPilot::bright_editor_state(&delete_confirm),
+            Some(BrightEditorState::Confirm)
+        );
+        let naming = layout_vis(
+            "modal_confirm_yes",
+            "modal_confirm",
+            "party_menu",
+            0.993,
+            0.760,
+            0.017,
+            0.663,
+            0.653,
+            0.047,
+            0.50,
+        );
+        assert_eq!(RustPilot::bright_editor_state(&naming), None);
+        let save_prompt = layout_vis(
+            "modal_cancel_no",
+            "start_menu",
+            "shop_modal",
+            0.997,
+            0.846,
+            0.883,
+            0.945,
+            0.966,
+            0.524,
+            0.0,
+        );
+        assert_eq!(RustPilot::bright_editor_state(&save_prompt), None);
     }
 
     #[test]

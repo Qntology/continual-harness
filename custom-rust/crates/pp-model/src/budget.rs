@@ -31,7 +31,12 @@ pub struct CostBook {
 impl CostBook {
     /// Midpoints of the PRD design ranges (design targets, not measurements).
     pub fn design_midpoint() -> CostBook {
-        CostBook { vision_mb: (550.0 + 780.0) / 2.0, raon_mb: (1350.0 + 1680.0) / 2.0, nms_mb: (45.0 + 95.0) / 2.0, activation_mb: (250.0 + 450.0) / 2.0 }
+        CostBook {
+            vision_mb: (550.0 + 780.0) / 2.0,
+            raon_mb: (1350.0 + 1680.0) / 2.0,
+            nms_mb: (45.0 + 95.0) / 2.0,
+            activation_mb: (250.0 + 450.0) / 2.0,
+        }
     }
     pub fn total_mb(&self) -> f64 {
         self.vision_mb + self.raon_mb + self.nms_mb + self.activation_mb
@@ -100,8 +105,18 @@ pub fn accel_check(reference: &[f32], fast: &[f32], rel_tol: f64) -> bool {
     if reference.len() != fast.len() || fast.iter().any(|x| !x.is_finite()) {
         return false;
     }
-    let num: f64 = reference.iter().zip(fast).map(|(a, b)| ((*a - *b) as f64).powi(2)).sum::<f64>().sqrt();
-    let den: f64 = reference.iter().map(|a| (*a as f64).powi(2)).sum::<f64>().sqrt().max(1e-12);
+    let num: f64 = reference
+        .iter()
+        .zip(fast)
+        .map(|(a, b)| ((*a - *b) as f64).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    let den: f64 = reference
+        .iter()
+        .map(|a| (*a as f64).powi(2))
+        .sum::<f64>()
+        .sqrt()
+        .max(1e-12);
     num / den <= rel_tol
 }
 
@@ -111,18 +126,34 @@ mod tests {
 
     #[test]
     fn budget_uses_min_plus_pool() {
-        let b = DeviceBudget { driver_free_mb: 6000.0, os_budget_free_mb: 5000.0, pool_idle_mb: 300.0 };
+        let b = DeviceBudget {
+            driver_free_mb: 6000.0,
+            os_budget_free_mb: 5000.0,
+            pool_idle_mb: 300.0,
+        };
         assert_eq!(b.available_mb(), 5300.0);
     }
 
     #[test]
     fn residency_decisions() {
         let book = CostBook::design_midpoint();
-        let roomy = DeviceBudget { driver_free_mb: 7600.0, os_budget_free_mb: 7600.0, pool_idle_mb: 0.0 };
+        let roomy = DeviceBudget {
+            driver_free_mb: 7600.0,
+            os_budget_free_mb: 7600.0,
+            pool_idle_mb: 0.0,
+        };
         assert_eq!(plan_residency(&book, &roomy), Residency::CoResident);
-        let tight = DeviceBudget { driver_free_mb: 3000.0, os_budget_free_mb: 3000.0, pool_idle_mb: 0.0 };
+        let tight = DeviceBudget {
+            driver_free_mb: 3000.0,
+            os_budget_free_mb: 3000.0,
+            pool_idle_mb: 0.0,
+        };
         assert_eq!(plan_residency(&book, &tight), Residency::SplitBatches);
-        let none = DeviceBudget { driver_free_mb: 1500.0, os_budget_free_mb: 1500.0, pool_idle_mb: 0.0 };
+        let none = DeviceBudget {
+            driver_free_mb: 1500.0,
+            os_budget_free_mb: 1500.0,
+            pool_idle_mb: 0.0,
+        };
         assert_eq!(plan_residency(&book, &none), Residency::Insufficient);
     }
 
@@ -132,7 +163,11 @@ mod tests {
         b.calibrate_from_load(Model::Raon, 6000.0, 4400.0);
         assert_eq!(b.raon_mb, 1600.0);
         assert!(stage_pinned_lock_ok(32.0) && !stage_pinned_lock_ok(32.5));
-        assert!(should_flush(0, 160, u64::MAX) && !should_flush(10, 50, 100) && should_flush(200, 10, 100));
+        assert!(
+            should_flush(0, 160, u64::MAX)
+                && !should_flush(10, 50, 100)
+                && should_flush(200, 10, 100)
+        );
         assert_eq!(copy_mode(1024), CopyMode::Sync);
         assert_eq!(copy_mode(8 * 1024 * 1024), CopyMode::AsyncPinned);
         assert!(accel_check(&[1.0, 2.0], &[1.0, 2.0001], 1e-3));

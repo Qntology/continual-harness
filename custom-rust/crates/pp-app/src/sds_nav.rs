@@ -496,6 +496,14 @@ pub struct SdsDecisionCtx<'a> {
     pub caps: Option<&'a crate::macro_planner::PlayerCapabilities>,
 }
 
+impl SdsDecisionCtx<'_> {
+    /// Empty-party post-clock play should follow story/frontier progression,
+    /// not house decorations that keep warp rooms marked as pending objects.
+    pub fn ignore_pending_objects(&self) -> bool {
+        self.caps.is_some_and(|c| c.party_size == 0 && c.clock_set)
+    }
+}
+
 #[derive(Debug, Clone)]
 enum CandKind {
     HealCounter,
@@ -997,14 +1005,14 @@ fn enumerate_candidates(
         if graph.blocked_edges.contains(&e.edge_id) {
             continue;
         }
-        let Some(g) = graph.resolve_edge_goal(map, &e) else {
+        let Some(mut g) = graph.resolve_edge_goal(map, &e) else {
             continue;
         };
         let tile = match &g {
             ExploreGoal::TraverseEdge { tile, .. } => *tile,
             _ => continue,
         };
-        let path_opt = astar_exact_field(
+        let mut path_opt = astar_exact_field(
             map,
             tile,
             &eff_blk,
@@ -1017,10 +1025,70 @@ fn enumerate_candidates(
             (!eff_blk.iter().any(|(m, _, _)| m == &map.map_key)).then_some(())?;
             astar_exact_field(map, tile, &empty, false, None, None)
         });
+        if path_opt.is_none() {
+            // Door/stair tiles can be valid warp markers but poor A* goals.
+            // Retry from the best walkable neighbor and push toward the warp.
+            if let ExploreGoal::TraverseEdge {
+                tile: ref mut goal_tile,
+                push: ref mut goal_push,
+                ..
+            } = g
+            {
+                let warp_tile = *goal_tile;
+                let mut best: Option<((i32, i32), Button, Vec<Button>)> = None;
+                for (dx, dy, btn) in [
+                    (-1, 0, Button::Right),
+                    (1, 0, Button::Left),
+                    (0, -1, Button::Down),
+                    (0, 1, Button::Up),
+                ] {
+                    let approach = (warp_tile.0 + dx, warp_tile.1 + dy);
+                    if !map
+                        .cell(approach.0, approach.1)
+                        .is_some_and(LiveMapData::is_walkable_tile)
+                    {
+                        continue;
+                    }
+                    let Some(path) = astar_exact_field(
+                        map,
+                        approach,
+                        &eff_blk,
+                        ctx.avoid_grass,
+                        Some(&graph.visit_heat),
+                        Some(&graph.blocked_moves),
+                    )
+                    .or_else(|| {
+                        let empty = HashSet::new();
+                        (!eff_blk.iter().any(|(m, _, _)| m == &map.map_key)).then_some(())?;
+                        astar_exact_field(map, approach, &empty, false, None, None)
+                    }) else {
+                        continue;
+                    };
+                    if best
+                        .as_ref()
+                        .is_none_or(|(_, _, best_path)| path.len() < best_path.len())
+                    {
+                        best = Some((approach, btn, path));
+                    }
+                }
+                if let Some((approach, btn, path)) = best {
+                    *goal_tile = approach;
+                    *goal_push = Some(btn);
+                    path_opt = Some(path);
+                }
+            }
+        }
         let Some(path) = path_opt else {
             continue;
         };
+        let tile = match &g {
+            ExploreGoal::TraverseEdge { tile, .. } => *tile,
+            _ => continue,
+        };
         let is_entry = entry.is_some_and(|ep| (ep.0 - tile.0).abs() + (ep.1 - tile.1).abs() <= 3);
+        if is_entry && graph.current_step < graph.entry_warp_cooldown_until {
+            continue;
+        }
         let dk = e.dest_key.as_str();
         let d_heal = graph.hops_to_heal_hub(dk);
         let d_mart = graph.hops_to_mart_hub(dk);
@@ -1033,13 +1101,17 @@ fn enumerate_candidates(
                 && !graph.epoch_exhausted_rooms.contains(k)
                 && !graph.service_maps.contains(k)
         });
-        let d_pend = graph.bfs_hops_to_pred(dk, |k| {
-            graph.pending_object_maps.contains(k)
-                && !graph.arena_needs_grind(k, ctx.party_lv)
-                && !graph.service_maps.contains(k)
-                && !graph.cleared_minor_rooms.contains(k)
-                && !graph.epoch_exhausted_rooms.contains(k)
-        });
+        let d_pend = if ctx.ignore_pending_objects() {
+            99
+        } else {
+            graph.bfs_hops_to_pred(dk, |k| {
+                graph.pending_object_maps.contains(k)
+                    && !graph.arena_needs_grind(k, ctx.party_lv)
+                    && !graph.service_maps.contains(k)
+                    && !graph.cleared_minor_rooms.contains(k)
+                    && !graph.epoch_exhausted_rooms.contains(k)
+            })
+        };
         let d_ep = graph.bfs_hops_to_pred(dk, |k| {
             !graph.epoch_visited.contains(k)
                 && !graph.arena_needs_grind(k, ctx.party_lv)
@@ -1362,13 +1434,17 @@ pub fn select_goal_sds(
             && !graph.epoch_exhausted_rooms.contains(k)
             && !graph.service_maps.contains(k)
     });
-    let cur_d_pend = graph.bfs_hops_to_pred(&map.map_key, |k| {
-        graph.pending_object_maps.contains(k)
-            && !graph.arena_needs_grind(k, ctx.party_lv)
-            && !graph.service_maps.contains(k)
-            && !graph.cleared_minor_rooms.contains(k)
-            && !graph.epoch_exhausted_rooms.contains(k)
-    });
+    let cur_d_pend = if ctx.ignore_pending_objects() {
+        99
+    } else {
+        graph.bfs_hops_to_pred(&map.map_key, |k| {
+            graph.pending_object_maps.contains(k)
+                && !graph.arena_needs_grind(k, ctx.party_lv)
+                && !graph.service_maps.contains(k)
+                && !graph.cleared_minor_rooms.contains(k)
+                && !graph.epoch_exhausted_rooms.contains(k)
+        })
+    };
     let cur_d_ep = graph.bfs_hops_to_pred(&map.map_key, |k| {
         !graph.epoch_visited.contains(k)
             && !graph.arena_needs_grind(k, ctx.party_lv)
@@ -1473,7 +1549,7 @@ pub fn select_goal_sds(
                 || graph.arena_retreat_maps.contains(t)
                 || graph.visit_counts.get(t).copied().unwrap_or(0) == 0
                 || !graph.epoch_visited.contains(t)
-                || graph.pending_object_maps.contains(t)
+                || (!ctx.ignore_pending_objects() && graph.pending_object_maps.contains(t))
                 || graph.open_frontier_maps.contains(t))
     });
     let macro_has_any_info = macro_has_urgent_priority
@@ -3474,6 +3550,15 @@ mod tests {
         assert_eq!(
             crate::macro_planner::MacroPlanner::room_pending_kind(&g, &m, &caps1),
             "none"
+        );
+        let caps_clock = crate::macro_planner::PlayerCapabilities {
+            clock_set: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            crate::macro_planner::MacroPlanner::room_pending_kind(&g, &m, &caps_clock),
+            "none",
+            "post-clock empty party must not restart wall sweep"
         );
     }
 

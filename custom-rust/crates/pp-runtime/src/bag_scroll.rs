@@ -32,7 +32,12 @@ pub enum BagNavError {
 }
 
 /// Button sequence from the cursor to the target row. Emerald pockets wrap around (shortest direction).
-pub fn plan_bag_navigation(title: GameTitle, from: BagPos, to: BagPos, pockets: usize) -> Result<Vec<Button>, BagNavError> {
+pub fn plan_bag_navigation(
+    title: GameTitle,
+    from: BagPos,
+    to: BagPos,
+    pockets: usize,
+) -> Result<Vec<Button>, BagNavError> {
     let mut out = vec![];
     match title {
         GameTitle::Red => {
@@ -54,7 +59,11 @@ pub fn plan_bag_navigation(title: GameTitle, from: BagPos, to: BagPos, pockets: 
         }
     }
     // row cursor resets to the top of a pocket after a pocket change
-    let start_row = if from.pocket != to.pocket { 0 } else { from.row };
+    let start_row = if from.pocket != to.pocket {
+        0
+    } else {
+        from.row
+    };
     if to.row >= start_row {
         out.extend(std::iter::repeat(Button::Down).take(to.row - start_row));
     } else {
@@ -69,9 +78,13 @@ pub fn plan_pre_scroll(top_row: usize, target_row: usize) -> Vec<Button> {
         return vec![];
     }
     if target_row >= top_row + VISIBLE_ROWS {
-        std::iter::repeat(Button::Down).take(target_row + 1 - (top_row + VISIBLE_ROWS)).collect()
+        std::iter::repeat(Button::Down)
+            .take(target_row + 1 - (top_row + VISIBLE_ROWS))
+            .collect()
     } else {
-        std::iter::repeat(Button::Up).take(top_row - target_row).collect()
+        std::iter::repeat(Button::Up)
+            .take(top_row - target_row)
+            .collect()
     }
 }
 
@@ -109,14 +122,52 @@ mod tests {
 
     #[test]
     fn red_has_no_pocket_switch_emerald_wraps() {
-        let r = plan_bag_navigation(GameTitle::Red, BagPos { pocket: 0, row: 1 }, BagPos { pocket: 0, row: 4 }, 1).unwrap();
+        let r = plan_bag_navigation(
+            GameTitle::Red,
+            BagPos { pocket: 0, row: 1 },
+            BagPos { pocket: 0, row: 4 },
+            1,
+        )
+        .unwrap();
         assert_eq!(r, vec![Button::Down; 3]);
-        assert_eq!(plan_bag_navigation(GameTitle::Red, BagPos { pocket: 0, row: 0 }, BagPos { pocket: 1, row: 0 }, 1), Err(BagNavError::RedHasNoPockets));
-        let e = plan_bag_navigation(GameTitle::Emerald, BagPos { pocket: 0, row: 3 }, BagPos { pocket: 4, row: 2 }, 5).unwrap();
-        assert_eq!(e, vec![Button::Left, Button::Down, Button::Down], "0 -> 4 is one LEFT with wrap; row resets to 0");
-        let e2 = plan_bag_navigation(GameTitle::Emerald, BagPos { pocket: 1, row: 0 }, BagPos { pocket: 3, row: 0 }, 5).unwrap();
+        assert_eq!(
+            plan_bag_navigation(
+                GameTitle::Red,
+                BagPos { pocket: 0, row: 0 },
+                BagPos { pocket: 1, row: 0 },
+                1
+            ),
+            Err(BagNavError::RedHasNoPockets)
+        );
+        let e = plan_bag_navigation(
+            GameTitle::Emerald,
+            BagPos { pocket: 0, row: 3 },
+            BagPos { pocket: 4, row: 2 },
+            5,
+        )
+        .unwrap();
+        assert_eq!(
+            e,
+            vec![Button::Left, Button::Down, Button::Down],
+            "0 -> 4 is one LEFT with wrap; row resets to 0"
+        );
+        let e2 = plan_bag_navigation(
+            GameTitle::Emerald,
+            BagPos { pocket: 1, row: 0 },
+            BagPos { pocket: 3, row: 0 },
+            5,
+        )
+        .unwrap();
         assert_eq!(e2, vec![Button::Right, Button::Right]);
-        assert_eq!(plan_bag_navigation(GameTitle::Emerald, BagPos { pocket: 0, row: 0 }, BagPos { pocket: 9, row: 0 }, 5), Err(BagNavError::PocketOutOfRange));
+        assert_eq!(
+            plan_bag_navigation(
+                GameTitle::Emerald,
+                BagPos { pocket: 0, row: 0 },
+                BagPos { pocket: 9, row: 0 },
+                5
+            ),
+            Err(BagNavError::PocketOutOfRange)
+        );
     }
 
     #[test]

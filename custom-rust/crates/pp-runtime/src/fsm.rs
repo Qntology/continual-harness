@@ -21,7 +21,10 @@ pub enum HoldReason {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum FsmState {
     Notified,
-    Armed { polarity: Polarity, armed_at_ms: i64 },
+    Armed {
+        polarity: Polarity,
+        armed_at_ms: i64,
+    },
     Executed,
     Held(HoldReason),
 }
@@ -58,7 +61,12 @@ pub struct DualButtonFsm {
 
 impl Default for DualButtonFsm {
     fn default() -> Self {
-        DualButtonFsm { state: FsmState::Notified, candidates: [vec![], vec![]], cycle: [0, 0], armed: None }
+        DualButtonFsm {
+            state: FsmState::Notified,
+            candidates: [vec![], vec![]],
+            cycle: [0, 0],
+            armed: None,
+        }
     }
 }
 
@@ -116,7 +124,14 @@ impl DualButtonFsm {
             return self.hold_with(HoldReason::NonFinite);
         }
         // second tap on the armed plan -> verify binding then execute
-        if let (FsmState::Armed { polarity, armed_at_ms }, Some(armed)) = (&self.state, &self.armed) {
+        if let (
+            FsmState::Armed {
+                polarity,
+                armed_at_ms,
+            },
+            Some(armed),
+        ) = (&self.state, &self.armed)
+        {
             if *polarity == p && armed.plan_hash == plan.plan_hash {
                 let (armed, armed_at) = (armed.clone(), *armed_at_ms);
                 if let Some(reason) = Self::verify(&armed, ctx, Some(armed_at)) {
@@ -140,7 +155,10 @@ impl DualButtonFsm {
             return self.hold_with(reason);
         }
         self.armed = Some(plan.clone());
-        self.state = FsmState::Armed { polarity: p, armed_at_ms: ctx.now_ms };
+        self.state = FsmState::Armed {
+            polarity: p,
+            armed_at_ms: ctx.now_ms,
+        };
         TapOutcome::Armed(plan)
     }
 
@@ -156,7 +174,9 @@ impl DualButtonFsm {
         if plan.expected_surface_sig != ctx.surface_sig {
             return Some(HoldReason::SurfaceMismatch);
         }
-        if ctx.now_ms > plan.expires_at_ms || armed_at.map_or(false, |a| ctx.now_ms - a > ARMED_TTL_MS) {
+        if ctx.now_ms > plan.expires_at_ms
+            || armed_at.map_or(false, |a| ctx.now_ms - a > ARMED_TTL_MS)
+        {
             return Some(HoldReason::Expired);
         }
         if plan.compute_hash() != plan.plan_hash {
@@ -205,16 +225,27 @@ pub(crate) mod tests {
     }
 
     fn ctx(now: i64, fast: bool) -> TapCtx {
-        TapCtx { now_ms: now, surface_sig: 42, generation: 1, fast_exit_enabled: fast }
+        TapCtx {
+            now_ms: now,
+            surface_sig: 42,
+            generation: 1,
+            fast_exit_enabled: fast,
+        }
     }
 
     #[test]
     fn two_taps_arm_then_execute() {
         let mut f = DualButtonFsm::new();
         f.set_candidates(Polarity::Battle, vec![plan(1, "FIGHT", 0.05, false)]);
-        assert!(matches!(f.tap(Polarity::Battle, ctx(0, false)), TapOutcome::Armed(_)));
+        assert!(matches!(
+            f.tap(Polarity::Battle, ctx(0, false)),
+            TapOutcome::Armed(_)
+        ));
         assert!(matches!(f.state, FsmState::Armed { .. }));
-        assert!(matches!(f.tap(Polarity::Battle, ctx(100, false)), TapOutcome::Execute(_)));
+        assert!(matches!(
+            f.tap(Polarity::Battle, ctx(100, false)),
+            TapOutcome::Execute(_)
+        ));
         assert_eq!(f.state, FsmState::Executed);
     }
 
@@ -222,13 +253,22 @@ pub(crate) mod tests {
     fn fast_exit_only_for_decisive_without_commit_guard() {
         let mut f = DualButtonFsm::new();
         f.set_candidates(Polarity::Battle, vec![plan(1, "FIGHT", 0.5, false)]);
-        assert!(matches!(f.tap(Polarity::Battle, ctx(0, true)), TapOutcome::Execute(_)));
+        assert!(matches!(
+            f.tap(Polarity::Battle, ctx(0, true)),
+            TapOutcome::Execute(_)
+        ));
         f.reset();
         f.set_candidates(Polarity::Battle, vec![plan(2, "MASTER BALL", 0.5, true)]);
-        assert!(matches!(f.tap(Polarity::Battle, ctx(0, true)), TapOutcome::Armed(_)), "commit_guard disables fast exit");
+        assert!(
+            matches!(f.tap(Polarity::Battle, ctx(0, true)), TapOutcome::Armed(_)),
+            "commit_guard disables fast exit"
+        );
         f.reset();
         f.set_candidates(Polarity::Battle, vec![plan(3, "close", 0.05, false)]);
-        assert!(matches!(f.tap(Polarity::Battle, ctx(0, true)), TapOutcome::Armed(_)));
+        assert!(matches!(
+            f.tap(Polarity::Battle, ctx(0, true)),
+            TapOutcome::Armed(_)
+        ));
     }
 
     #[test]
@@ -238,39 +278,66 @@ pub(crate) mod tests {
         f.tap(Polarity::Battle, ctx(0, false));
         let mut c = ctx(10, false);
         c.surface_sig = 7;
-        assert_eq!(f.tap(Polarity::Battle, c), TapOutcome::Held(HoldReason::SurfaceMismatch));
+        assert_eq!(
+            f.tap(Polarity::Battle, c),
+            TapOutcome::Held(HoldReason::SurfaceMismatch)
+        );
         // fresh arm then expire
         f.reset();
         f.tap(Polarity::Battle, ctx(0, false));
-        assert_eq!(f.tap(Polarity::Battle, ctx(ARMED_TTL_MS + 1, false)), TapOutcome::Held(HoldReason::Expired));
+        assert_eq!(
+            f.tap(Polarity::Battle, ctx(ARMED_TTL_MS + 1, false)),
+            TapOutcome::Held(HoldReason::Expired)
+        );
         // generation
         f.reset();
         let mut c2 = ctx(0, false);
         c2.generation = 9;
-        assert_eq!(f.tap(Polarity::Battle, c2), TapOutcome::Held(HoldReason::GenerationStale));
+        assert_eq!(
+            f.tap(Polarity::Battle, c2),
+            TapOutcome::Held(HoldReason::GenerationStale)
+        );
         // tampered plan
         let mut bad = plan(1, "A", 0.05, false);
         bad.label = "TAMPERED".into();
         let mut g = DualButtonFsm::new();
         g.set_candidates(Polarity::Battle, vec![bad]);
-        assert_eq!(g.tap(Polarity::Battle, ctx(0, false)), TapOutcome::Held(HoldReason::PlanHashMismatch));
+        assert_eq!(
+            g.tap(Polarity::Battle, ctx(0, false)),
+            TapOutcome::Held(HoldReason::PlanHashMismatch)
+        );
     }
 
     #[test]
     fn hold_cycles_top3_and_disarms_and_f12_clears() {
         let mut f = DualButtonFsm::new();
-        f.set_candidates(Polarity::Move, vec![plan(1, "a", 0.1, false), plan(2, "b", 0.1, false), plan(3, "c", 0.1, false), plan(4, "d", 0.1, false)]);
+        f.set_candidates(
+            Polarity::Move,
+            vec![
+                plan(1, "a", 0.1, false),
+                plan(2, "b", 0.1, false),
+                plan(3, "c", 0.1, false),
+                plan(4, "d", 0.1, false),
+            ],
+        );
         assert_eq!(f.current(Polarity::Move).unwrap().candidate_id, 1);
         assert_eq!(f.hold(Polarity::Move, 349).unwrap().candidate_id, 1);
         assert_eq!(f.hold(Polarity::Move, 350).unwrap().candidate_id, 2);
         assert_eq!(f.hold(Polarity::Move, 400).unwrap().candidate_id, 3);
-        assert_eq!(f.hold(Polarity::Move, 400).unwrap().candidate_id, 1, "only Top-3 exist");
+        assert_eq!(
+            f.hold(Polarity::Move, 400).unwrap().candidate_id,
+            1,
+            "only Top-3 exist"
+        );
         f.tap(Polarity::Move, ctx(0, false));
         assert!(matches!(f.state, FsmState::Armed { .. }));
         f.emergency_stop();
         assert_eq!(f.state, FsmState::Notified);
         let mut e = DualButtonFsm::new();
-        assert_eq!(e.tap(Polarity::Battle, ctx(0, false)), TapOutcome::Held(HoldReason::NoCandidate));
+        assert_eq!(
+            e.tap(Polarity::Battle, ctx(0, false)),
+            TapOutcome::Held(HoldReason::NoCandidate)
+        );
     }
 
     #[test]
@@ -279,6 +346,9 @@ pub(crate) mod tests {
         p.net_score = f32::NAN;
         let mut f = DualButtonFsm::new();
         f.set_candidates(Polarity::Battle, vec![p]);
-        assert_eq!(f.tap(Polarity::Battle, ctx(0, false)), TapOutcome::Held(HoldReason::NonFinite));
+        assert_eq!(
+            f.tap(Polarity::Battle, ctx(0, false)),
+            TapOutcome::Held(HoldReason::NonFinite)
+        );
     }
 }

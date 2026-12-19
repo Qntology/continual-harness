@@ -31,6 +31,7 @@ def compact_state(st: dict[str, Any]) -> dict[str, Any]:
     return {
         "location": player.get("location"),
         "position": player.get("position"),
+        "step_number": st.get("step_number"),
         "money": game.get("money", player.get("money")),
         "badges": game.get("badges"),
         "in_battle": bool(game.get("is_in_battle") or game.get("in_battle")),
@@ -87,6 +88,7 @@ def main() -> int:
     base = f"http://127.0.0.1:{args.port}"
     last_state: dict[str, Any] | None = None
     seen_actions: set[tuple[Any, ...]] = set()
+    retry_deadline = time.time() + 60.0
     # Prime the action de-duplicator so old history is not replayed as new.
     try:
         old = get_json(f"{base}/recent_actions").get("recent_buttons") or []
@@ -114,9 +116,14 @@ def main() -> int:
                     seen_actions.add(k)
                     f.write(json.dumps({"kind": "action", "t": time.time(), "action": a}, ensure_ascii=False) + "\n")
                 f.flush()
+                retry_deadline = time.time() + 60.0
             except (urllib.error.URLError, TimeoutError, OSError):
-                # The stage server exits when its run is over.
-                break
+                # A transient relay/server hiccup must not silently end the
+                # evidence stream. Retry for a bounded period, then stop.
+                if time.time() >= retry_deadline:
+                    break
+                time.sleep(0.5)
+                continue
             except Exception as exc:
                 f.write(json.dumps({"kind": "trace_error", "t": time.time(), "error": str(exc)}) + "\n")
                 f.flush()

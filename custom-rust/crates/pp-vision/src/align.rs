@@ -17,10 +17,19 @@ pub fn transform_for(title: GameTitle) -> Option<CoordTransform> {
 
 /// Nearest-neighbour 1.75x upscale of an RGB frame (src 160x144 or 240x160).
 /// Because 16 * 1.75 = 28 exactly, tile edges land on merge-group edges.
-pub fn align_frame_to_merge_grid(rgb: &[u8], w: u32, h: u32, title: GameTitle) -> Result<(Vec<u8>, u32, u32), String> {
-    let t = transform_for(title).ok_or_else(|| "Showdown frames use the padded web transform".to_string())?;
+pub fn align_frame_to_merge_grid(
+    rgb: &[u8],
+    w: u32,
+    h: u32,
+    title: GameTitle,
+) -> Result<(Vec<u8>, u32, u32), String> {
+    let t = transform_for(title)
+        .ok_or_else(|| "Showdown frames use the padded web transform".to_string())?;
     if (w, h) != (t.src_w, t.src_h) {
-        return Err(format!("expected {}x{} frame for {title:?}, got {w}x{h}", t.src_w, t.src_h));
+        return Err(format!(
+            "expected {}x{} frame for {title:?}, got {w}x{h}",
+            t.src_w, t.src_h
+        ));
     }
     if rgb.len() != (w * h * 3) as usize {
         return Err("rgb length mismatch".into());
@@ -67,15 +76,23 @@ pub fn measure_single_tile_purity(title: GameTitle, tile: (u32, u32), aligned: b
         GameTitle::Red => (160.0f32, 144.0f32),
         _ => (240.0, 160.0),
     };
-    let (sx, sy, cell) = if aligned { (1.75f32, 1.75f32, 28.0f32) } else { (224.0 / sw, 224.0 / sh, 14.0) };
+    let (sx, sy, cell) = if aligned {
+        (1.75f32, 1.75f32, 28.0f32)
+    } else {
+        (224.0 / sw, 224.0 / sh, 14.0)
+    };
     let x0 = tile.0 as f32 * 16.0 * sx;
     let y0 = tile.1 as f32 * 16.0 * sy;
     let xs = axis_shares(x0, x0 + 16.0 * sx, cell);
     let ys = axis_shares(y0, y0 + 16.0 * sy, cell);
     let px = xs.iter().cloned().fold(0.0f32, f32::max);
     let py = ys.iter().cloned().fold(0.0f32, f32::max);
-    let touched = (xs.iter().filter(|&&v| v > 1e-4).count() * ys.iter().filter(|&&v| v > 1e-4).count()) as u32;
-    TilePurity { peak_purity: px * py, bleed_cells: touched.saturating_sub(1) }
+    let touched = (xs.iter().filter(|&&v| v > 1e-4).count()
+        * ys.iter().filter(|&&v| v > 1e-4).count()) as u32;
+    TilePurity {
+        peak_purity: px * py,
+        bleed_cells: touched.saturating_sub(1),
+    }
 }
 
 #[cfg(test)]
@@ -88,7 +105,10 @@ mod tests {
             for r in 0..rows {
                 for c in 0..cols {
                     let p = measure_single_tile_purity(title, (c, r), true);
-                    assert!((p.peak_purity - 1.0).abs() < 1e-5, "{title:?} ({c},{r}) {p:?}");
+                    assert!(
+                        (p.peak_purity - 1.0).abs() < 1e-5,
+                        "{title:?} ({c},{r}) {p:?}"
+                    );
                     assert_eq!(p.bleed_cells, 0);
                 }
             }

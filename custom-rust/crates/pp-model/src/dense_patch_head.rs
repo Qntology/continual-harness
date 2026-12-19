@@ -93,15 +93,24 @@ impl GemmaDensePatchHeadPokeUi {
         let mut total = 0usize;
         for (name, v) in st.tensors() {
             if v.dtype() != safetensors::Dtype::F32 {
-                bail!("tensor '{name}' dtype {:?} is not F32 (FP16 forbidden)", v.dtype());
+                bail!(
+                    "tensor '{name}' dtype {:?} is not F32 (FP16 forbidden)",
+                    v.dtype()
+                );
             }
             if name != "watchdog_bounds" {
                 total += v.shape().iter().product::<usize>();
             }
         }
         let get = |n: &str, len: usize| -> Result<Vec<f32>> {
-            let t = st.tensor(n).with_context(|| format!("missing tensor {n}"))?;
-            let v: Vec<f32> = t.data().chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
+            let t = st
+                .tensor(n)
+                .with_context(|| format!("missing tensor {n}"))?;
+            let v: Vec<f32> = t
+                .data()
+                .chunks_exact(4)
+                .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+                .collect();
             if v.len() != len {
                 bail!("tensor {n} has {} elems, expected {len}", v.len());
             }
@@ -109,7 +118,11 @@ impl GemmaDensePatchHeadPokeUi {
         };
         let wd = match st.tensor("watchdog_bounds") {
             Ok(t) => {
-                let v: Vec<f32> = t.data().chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
+                let v: Vec<f32> = t
+                    .data()
+                    .chunks_exact(4)
+                    .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+                    .collect();
                 (v[0], v[1])
             }
             Err(_) => (1e-3, 100.0),
@@ -139,11 +152,19 @@ impl GemmaDensePatchHeadPokeUi {
     fn rms_norm(&self, x: &[f32]) -> Vec<f32> {
         let ms = x.iter().map(|&v| (v as f64).powi(2)).sum::<f64>() / x.len() as f64;
         let inv = 1.0 / (ms as f32 + 1e-6).sqrt();
-        x.iter().zip(&self.tap_norm).map(|(v, w)| v * inv * w).collect()
+        x.iter()
+            .zip(&self.tap_norm)
+            .map(|(v, w)| v * inv * w)
+            .collect()
     }
 
     /// `h_tap`: `[gh*gw, 768]` row-major. `open_cells` empty = all cells.
-    pub fn forward_masked(&self, h_tap: &[f32], grid: (usize, usize), open_cells: &[usize]) -> Result<DensePatchOutput> {
+    pub fn forward_masked(
+        &self,
+        h_tap: &[f32],
+        grid: (usize, usize),
+        open_cells: &[usize],
+    ) -> Result<DensePatchOutput> {
         let (gh, gw) = grid;
         let cells = gh * gw;
         if h_tap.len() != cells * DIM {
@@ -151,7 +172,8 @@ impl GemmaDensePatchHeadPokeUi {
         }
         let mut h_norm = vec![0f32; cells * DIM];
         for c in 0..cells {
-            h_norm[c * DIM..(c + 1) * DIM].copy_from_slice(&self.rms_norm(&h_tap[c * DIM..(c + 1) * DIM]));
+            h_norm[c * DIM..(c + 1) * DIM]
+                .copy_from_slice(&self.rms_norm(&h_tap[c * DIM..(c + 1) * DIM]));
         }
         let mut mask = vec![0u8; cells];
         if open_cells.is_empty() {
@@ -176,7 +198,12 @@ impl GemmaDensePatchHeadPokeUi {
                 for dr in -1isize..=1 {
                     for dc in -1isize..=1 {
                         let (nr, nc) = (r as isize + dr, c as isize + dc);
-                        if nr >= 0 && nr < gh as isize && nc >= 0 && nc < gw as isize && mask[nr as usize * gw + nc as usize] != 0 {
+                        if nr >= 0
+                            && nr < gh as isize
+                            && nc >= 0
+                            && nc < gw as isize
+                            && mask[nr as usize * gw + nc as usize] != 0
+                        {
                             n_p += 1;
                         }
                     }
@@ -202,18 +229,47 @@ impl GemmaDensePatchHeadPokeUi {
                 }
             }
         }
-        let gate: Vec<f32> = self.local_gate.iter().map(|&g| (1.0 / (1.0 + (-(g as f64)).exp())) as f32).collect();
-        let open: Vec<usize> = if open_cells.is_empty() { (0..cells).collect() } else { open_cells.to_vec() };
+        let gate: Vec<f32> = self
+            .local_gate
+            .iter()
+            .map(|&g| (1.0 / (1.0 + (-(g as f64)).exp())) as f32)
+            .collect();
+        let open: Vec<usize> = if open_cells.is_empty() {
+            (0..cells).collect()
+        } else {
+            open_cells.to_vec()
+        };
         let m = open.len();
-        let x_open: Vec<Vec<f32>> = open.iter().map(|&p| (0..DIM).map(|ch| h_norm[p * DIM + ch] + dw[p * DIM + ch] * gate[ch]).collect()).collect();
-        let v: Vec<Vec<f32>> = x_open.iter().map(|x| lin(&self.v_w, Some(&self.v_b), x, DIM, DIM)).collect();
-        let k: Vec<Vec<f32>> = x_open.iter().map(|x| lin(&self.k_w, Some(&self.k_b), x, DIM, DIM)).collect();
+        let x_open: Vec<Vec<f32>> = open
+            .iter()
+            .map(|&p| {
+                (0..DIM)
+                    .map(|ch| h_norm[p * DIM + ch] + dw[p * DIM + ch] * gate[ch])
+                    .collect()
+            })
+            .collect();
+        let v: Vec<Vec<f32>> = x_open
+            .iter()
+            .map(|x| lin(&self.v_w, Some(&self.v_b), x, DIM, DIM))
+            .collect();
+        let k: Vec<Vec<f32>> = x_open
+            .iter()
+            .map(|x| lin(&self.k_w, Some(&self.k_b), x, DIM, DIM))
+            .collect();
         // MAP attention per head
         let mut u_pool = vec![0f32; DIM];
         let mut probe = vec![0f32; m];
         for h in 0..HEADS {
             let q = &self.q_probe[h * HD..(h + 1) * HD];
-            let mut sc: Vec<f64> = (0..m).map(|i| q.iter().zip(&k[i][h * HD..(h + 1) * HD]).map(|(a, b)| *a as f64 * *b as f64).sum::<f64>() / (HD as f64).sqrt()).collect();
+            let mut sc: Vec<f64> = (0..m)
+                .map(|i| {
+                    q.iter()
+                        .zip(&k[i][h * HD..(h + 1) * HD])
+                        .map(|(a, b)| *a as f64 * *b as f64)
+                        .sum::<f64>()
+                        / (HD as f64).sqrt()
+                })
+                .collect();
             let mx = sc.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
             let mut z = 0.0;
             for s in sc.iter_mut() {
@@ -230,12 +286,17 @@ impl GemmaDensePatchHeadPokeUi {
         }
         let g_raw = lin(&self.out_w, Some(&self.out_b), &u_pool, DIM, DIM);
         let ctx = lin(&self.ctx_w, None, &g_raw, DIM, DIM);
-        let mut wd = norm(&g_raw) < self.watchdog.0 as f64 || norm(&g_raw) > self.watchdog.1 as f64 || g_raw.iter().any(|x| !x.is_finite());
+        let mut wd = norm(&g_raw) < self.watchdog.0 as f64
+            || norm(&g_raw) > self.watchdog.1 as f64
+            || g_raw.iter().any(|x| !x.is_finite());
         let mut patch_embeds = Vec::with_capacity(m * DIM);
         for i in 0..m {
             let vp = lin(&self.out_w, Some(&self.out_b), &v[i], DIM, DIM);
             let pin: Vec<f32> = vp.iter().zip(&ctx).map(|(a, b)| a + b).collect();
-            let h: Vec<f32> = lin(&self.fc1_w, Some(&self.fc1_b), &pin, MLP_HIDDEN, DIM).into_iter().map(gelu_tanh).collect();
+            let h: Vec<f32> = lin(&self.fc1_w, Some(&self.fc1_b), &pin, MLP_HIDDEN, DIM)
+                .into_iter()
+                .map(gelu_tanh)
+                .collect();
             let m2 = lin(&self.fc2_w, Some(&self.fc2_b), &h, DIM, MLP_HIDDEN);
             let raw: Vec<f32> = pin.iter().zip(&m2).map(|(a, b)| a + b).collect();
             let n = norm(&raw);
@@ -244,7 +305,12 @@ impl GemmaDensePatchHeadPokeUi {
             }
             patch_embeds.extend(unit(&raw));
         }
-        Ok(DensePatchOutput { patch_embeds, pooled_768: unit(&g_raw), probe_weights: probe, watchdog_triggered: wd })
+        Ok(DensePatchOutput {
+            patch_embeds,
+            pooled_768: unit(&g_raw),
+            probe_weights: probe,
+            watchdog_triggered: wd,
+        })
     }
 }
 
@@ -255,7 +321,9 @@ mod tests {
     fn synth_bytes() -> Vec<u8> {
         let mut s = 12345u64;
         let mut rnd = move |scale: f32| {
-            s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             (((s >> 33) as f32) / (1u64 << 31) as f32 - 0.5) * scale
         };
         let specs: Vec<(&str, Vec<usize>, f32, f32)> = vec![
@@ -310,7 +378,9 @@ mod tests {
         let h = GemmaDensePatchHeadPokeUi::from_bytes(&synth_bytes()).unwrap();
         assert_eq!(h.param_count, 5_913_600);
         let (gh, gw) = (3usize, 4usize);
-        let tap: Vec<f32> = (0..gh * gw * DIM).map(|i| ((i as f32) * 0.013).sin()).collect();
+        let tap: Vec<f32> = (0..gh * gw * DIM)
+            .map(|i| ((i as f32) * 0.013).sin())
+            .collect();
         let full = h.forward_masked(&tap, (gh, gw), &[]).unwrap();
         assert_eq!(full.pooled_768.len(), DIM);
         assert_eq!(full.patch_embeds.len(), gh * gw * DIM);
