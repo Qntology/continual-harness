@@ -69,6 +69,7 @@ def main() -> int:
             "jev_goto_map_macro_target": "stall_blocked_only",
             "empty_party_dialog_requires_ram_text": True,
             "empty_party_transient_map_wait": True,
+            "strong_visual_dialog_evidence": "dialog_wait_spinner_score_0.80_bottom_geometry",
             "automatic_watchdog": False,
             "manual_review_protocol": "MANUAL_REVIEW_PROTOCOL.md",
         },

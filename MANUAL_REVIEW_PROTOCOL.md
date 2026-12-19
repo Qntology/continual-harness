@@ -34,6 +34,8 @@ independent evidence layers, compares stages with each other, and records a deci
 - Empty-party active-world map dropouts must wait for map recovery, not be treated as a
   title/cutscene or receive A/Start input. The wait requires RAM location and cached Porymap
   keys to match; title/intro save-preview RAM locations are not active-world evidence.
+- Strong visual dialog evidence is `dialog_wait_spinner` with score >= 0.80 and bottom-box
+  geometry. White-box-only bright floors must not enter dialog recovery.
 - A fixed position during a real battle or real dialog is not a stall.
 - When possible, retain the frame for later RAM-labeled hard-negative distillation.
 

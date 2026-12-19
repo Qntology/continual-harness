@@ -139,7 +139,7 @@ legitimate battle, dialog, or slow exploration just because a heuristic threshol
 ### Build and tests
 
 - Release binary: `custom-rust/target/release/raon-pokepilot.exe`
-- Binary timestamp: 2026-12-19 16:42:09 KST
+- Binary timestamp: 2026-12-19 16:58:41 KST
 - `cargo test -p pp-app`: 141/141 passed
 - `cargo test -p pp-model`: 20/20 passed
 - `cargo test --release -p pp-app`: 141/141 passed
@@ -183,6 +183,9 @@ Active model files:
   title/cutscene and receiving A/Start input.
 - The map-dropout wait requires RAM location and cached Porymap keys to match, so title/intro
   save-preview RAM locations do not suppress dialog input.
+- Real dialog evidence is RAM text, battle, or a strong visual signature
+  (`dialog_wait_spinner` score >= 0.80 plus bottom-box geometry). White-box-only bright floors
+  no longer enter dialog recovery or the B-escape loop.
 - Routine JEV `GOTO_MAP` remains advisory; only SDS `stall`/`blocked` recovery may export a map target.
 - No stage-specific runtime branches are allowed.
 

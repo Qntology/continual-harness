@@ -1372,18 +1372,31 @@ impl<'a> RustPilot<'a> {
         has_dl: bool,
         in_battle: bool,
         map_present: bool,
-        is_white_dialog_box: bool,
-        dialog_streak: u32,
+        strong_visual_dialog: bool,
     ) -> bool {
-        // An empty party is the intro/cutscene case. Bright floors and other
-        // white-box false positives must not trap it in a dialog A loop;
-        // real cutscene text is still available through RAM dialog text.
+        // RAM dialog text, battle, or a strong learned dialog-box signature are
+        // real dialog evidence. A bright floor alone is not.
         has_dl
             || in_battle
-            || (party_size > 0
-                && (!map_present
-                    || (is_white_dialog_box && dialog_streak % 12 != 11)
-                    || (dialog_streak > 0 && dialog_streak % 4 == 0)))
+            || strong_visual_dialog
+            || (party_size > 0 && !map_present)
+    }
+
+    fn strong_visual_dialog_evidence(
+        proto_name: &str,
+        score: f32,
+        bottom_white_frac: f32,
+        bottom_left_luma: f32,
+        bottom_right_luma: f32,
+    ) -> bool {
+        // Real text boxes (including intro/NPC dialogs whose text is not in the
+        // RAM dialog field) produce a strong dialog_wait_spinner prototype and
+        // a bright bottom text region. Bright floors do not satisfy all of these.
+        proto_name == "dialog_wait_spinner"
+            && score >= 0.80
+            && bottom_white_frac >= 0.55
+            && bottom_left_luma >= 0.80
+            && bottom_right_luma >= 0.80
     }
 
     fn ram_world_has_cached_map(cur_loc_key: &str, cached_map_key: Option<&str>) -> bool {
@@ -1398,11 +1411,13 @@ impl<'a> RustPilot<'a> {
         has_dl: bool,
         in_battle: bool,
         ram_world_active: bool,
+        strong_visual_dialog: bool,
     ) -> bool {
         // A transient map/Porymap read failure during active overworld play is
         // not a title/cutscene. With an empty party there is no RAM dialog to
-        // justify A/Start input, so wait for the next map frame instead.
-        party_size == 0 && !has_dl && !in_battle && ram_world_active
+        // justify A/Start input, so wait for the next map frame instead. Strong
+        // visual dialog evidence overrides the wait so real dialogs can advance.
+        party_size == 0 && !has_dl && !in_battle && ram_world_active && !strong_visual_dialog
     }
 
     fn dialog_should_sidestep(
@@ -4427,8 +4442,16 @@ impl<'a> RustPilot<'a> {
             is_white_dialog_box,
             party_size,
         );
+        let strong_visual_dialog = Self::strong_visual_dialog_evidence(
+            &vis.proto_name,
+            vis.score,
+            vis.bottom_white_frac,
+            vis.bottom_left_luma,
+            vis.bottom_right_luma,
+        );
         let eff_has_dl = !in_battle
             && (has_dl
+                || strong_visual_dialog
                 || (party_size > 0
                     && (is_white_dialog_box || matches!(eff_scr, "dialog" | "modal_confirm"))));
         let foe_lv_eff = foe_lv_cur.max(party_lv);
@@ -5262,14 +5285,14 @@ impl<'a> RustPilot<'a> {
                         has_dl,
                         in_battle,
                         map_opt.is_some(),
-                        is_white_dialog_box,
-                        self.dialog_streak,
+                        strong_visual_dialog,
                     ) =>
             {
                 if in_battle {
                     self.advance_battle_nonmenu()?;
                 } else {
-                    let dialog_sidestep = if !has_dl {
+                    let dialog_evidence = has_dl || strong_visual_dialog;
+                    let dialog_sidestep = if !dialog_evidence {
                         map_opt
                             .as_ref()
                             .and_then(|m| self.pick_sidestep_button(m, true))
@@ -5282,7 +5305,7 @@ impl<'a> RustPilot<'a> {
                         in_heal_center,
                         need_heal_flag,
                         lvup_active,
-                        has_dl,
+                        dialog_evidence,
                         is_white_dialog_box,
                         dialog_sidestep,
                     )?;
@@ -5291,8 +5314,9 @@ impl<'a> RustPilot<'a> {
             }
             _ => {}
         }
-        if !in_battle && (has_dl || (party_size > 0 && is_white_dialog_box)) {
-            let dialog_sidestep = if !has_dl {
+        if !in_battle && (has_dl || strong_visual_dialog) {
+            let dialog_evidence = has_dl || strong_visual_dialog;
+            let dialog_sidestep = if !dialog_evidence {
                 map_opt
                     .as_ref()
                     .and_then(|m| self.pick_sidestep_button(m, true))
@@ -5305,7 +5329,7 @@ impl<'a> RustPilot<'a> {
                 in_heal_center,
                 need_heal_flag,
                 lvup_active,
-                has_dl,
+                dialog_evidence,
                 is_white_dialog_box,
                 dialog_sidestep,
             )?;
@@ -5350,6 +5374,7 @@ impl<'a> RustPilot<'a> {
                     &cur_loc_key,
                     self.cached_map.as_ref().map(|m| m.map_key.as_str()),
                 ),
+                strong_visual_dialog,
             ) {
                 // The RAM location is active but this frame has no usable map.
                 // Do not turn a transient map-read failure into cutscene A/Start
@@ -7762,25 +7787,41 @@ mod battle_tests {
     #[test]
     fn empty_party_dialog_requires_ram_text() {
         // Bright floors must not trap the empty-party intro in a dialog loop.
-        assert!(!RustPilot::dialog_advance_allowed(0, false, false, true, true, 1));
-        assert!(!RustPilot::dialog_advance_allowed(0, false, false, true, false, 6));
-        // Real cutscene text and battles still advance normally.
-        assert!(RustPilot::dialog_advance_allowed(0, true, false, true, false, 0));
-        assert!(RustPilot::dialog_advance_allowed(0, false, true, true, false, 0));
-        // A transient map read failure with an empty party is not cutscene evidence.
-        assert!(!RustPilot::dialog_advance_allowed(0, false, false, false, true, 1));
-        // Non-empty parties retain the existing white-box/streak behavior.
-        assert!(RustPilot::dialog_advance_allowed(1, false, false, true, true, 1));
-        assert!(RustPilot::dialog_advance_allowed(1, false, false, false, false, 0));
+        assert!(!RustPilot::dialog_advance_allowed(0, false, false, true, false));
+        // Real cutscene text, battles, and strong visual dialog still advance.
+        assert!(RustPilot::dialog_advance_allowed(0, true, false, true, false));
+        assert!(RustPilot::dialog_advance_allowed(0, false, true, true, false));
+        assert!(!RustPilot::dialog_advance_allowed(0, false, false, false, false));
+        assert!(RustPilot::dialog_advance_allowed(0, false, false, false, true));
+        // Non-empty parties no longer accept a white box on its own.
+        assert!(!RustPilot::dialog_advance_allowed(1, false, false, true, false));
+        assert!(RustPilot::dialog_advance_allowed(1, false, false, false, false));
+        assert!(RustPilot::dialog_advance_allowed(1, false, false, true, true));
 
         // During active RAM-world play, an empty-party map dropout waits for
-        // recovery instead of sending A/Start. Title/no-location and real
-        // dialog/battle states do not take the wait path.
-        assert!(RustPilot::should_wait_for_ram_map(0, false, false, true));
-        assert!(!RustPilot::should_wait_for_ram_map(0, false, false, false));
-        assert!(!RustPilot::should_wait_for_ram_map(0, true, false, true));
-        assert!(!RustPilot::should_wait_for_ram_map(0, false, true, true));
-        assert!(!RustPilot::should_wait_for_ram_map(1, false, false, true));
+        // recovery instead of sending A/Start. Strong visual dialog evidence
+        // overrides the wait so real dialogs can advance.
+        assert!(RustPilot::should_wait_for_ram_map(0, false, false, true, false));
+        assert!(!RustPilot::should_wait_for_ram_map(0, false, false, true, true));
+        assert!(!RustPilot::should_wait_for_ram_map(0, false, false, false, false));
+        assert!(!RustPilot::should_wait_for_ram_map(0, true, false, true, false));
+        assert!(!RustPilot::should_wait_for_ram_map(0, false, true, true, false));
+        assert!(!RustPilot::should_wait_for_ram_map(1, false, false, true, false));
+
+        // Real dialog boxes satisfy all visual evidence gates; bright floors
+        // and unrelated UI prototypes do not.
+        assert!(RustPilot::strong_visual_dialog_evidence(
+            "dialog_wait_spinner", 0.92, 0.90, 0.95, 0.95
+        ));
+        assert!(!RustPilot::strong_visual_dialog_evidence(
+            "field_path_progress", 0.99, 0.90, 0.95, 0.95
+        ));
+        assert!(!RustPilot::strong_visual_dialog_evidence(
+            "dialog_wait_spinner", 0.70, 0.90, 0.95, 0.95
+        ));
+        assert!(!RustPilot::strong_visual_dialog_evidence(
+            "dialog_wait_spinner", 0.92, 0.20, 0.95, 0.95
+        ));
 
         // A title/save-preview RAM location need not match any cached Porymap.
         // Route 101's transient map failure does have a matching cache.

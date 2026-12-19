@@ -1,0 +1,240 @@
+{
+  "schema": "current-validation-baseline/1",
+  "model_development_workflow": "MODEL_DEVELOPMENT_WORKFLOW.md",
+  "training_distillation_matrix": "TRAINING_DISTILLATION_MATRIX.md",
+  "manual_review_protocol": "MANUAL_REVIEW_PROTOCOL.md",
+  "manual_reviews": "custom-rust/reports/parallel/manual_reviews.jsonl",
+  "model_improvement_log": "MODEL_IMPROVEMENT_LOG.md",
+  "model_improvement_ledger": "custom-rust/reports/model_improvement_ledger.jsonl",
+  "stage_diagnostic_checklist": "STAGE_DIAGNOSTIC_CHECKLIST.md",
+  "reset_at": "2026-12-19T12:08:09+09:00",
+  "reason": "Exclude Antigravity cumulative clears from current working-tree validation.",
+  "validation_status": "frozen_model_set_ready_for_group_A_restart",
+  "frozen_model_set": "custom-rust/reports/parallel/frozen_model_set.json",
+  "aborted_baseline_diagnostic": "Group A was stopped twice before completion for generic runtime fixes; neither run is final validation and no clear-count changes are retained.",
+  "historical_clear_counts_ignored": true,
+  "historical_clear_counts_file": "custom-rust/reports/parallel/stage_clear_counts.json",
+  "clear_counts_reset_to_zero": true,
+  "clear_counts_backup": "C:\\Users\\lp\\AppData\\Local\\Temp\\opencode\\stage_clear_counts_before_final_freeze_20261219_162430.json",
+  "binary": {
+    "path": "custom-rust/target/release/raon-pokepilot.exe",
+    "mtime": "2026-12-19T16:58:41+09:00"
+  },
+  "tests": {
+    "debug": "141/141 passed",
+    "pp_model": "20/20 passed",
+    "release": "141/141 passed"
+  },
+  "current_repair": {
+    "stage": "stage_02",
+    "symptom": "Dewford Town Hall false-shop/exit oscillation",
+    "root_cause": "Runtime false object on a wall tile was accepted as a shop counter attendant.",
+    "fix": "Require shop attendants to stand on a walkable or N tile.",
+    "regression_test": "world_nav::axis1_live_ram_tests::shop_counter_rejects_false_runtime_object_on_wall_tile",
+    "status": "fixed_pending_50x_stage_validation"
+  },
+  "additional_repair": {
+    "stage": "stage_02",
+    "symptom": "Rustboro City Flat1 2F false modal_confirm B-loop",
+    "root_cause": "Unbox recovery pressed B forever when vision kept reporting UI with no real dialog.",
+    "fix": "After one B attempt on the same map/tile/UI signature, fall through to menu recovery and sidestep.",
+    "regression_test": "pilot::battle_tests::unbox_false_ui_falls_through_to_sidestep_after_repeated_b",
+    "status": "fixed_pending_50x_stage_validation"
+  },
+  "third_repair": {
+    "stage": "stage_02",
+    "symptom": "Rustboro Gym goal=None after local interactions were exhausted",
+    "root_cause": "Unbox recovery omitted blocked_obj_tiles, so stale object tiles could leave SDS with zero candidates without triggering recovery.",
+    "fix": "DynamicWorldGraph::has_clearable_blockers now includes blocked_obj_tiles and the pilot uses that predicate.",
+    "regression_test": "world_nav::axis1_live_ram_tests::clearable_blockers_include_stale_object_tiles",
+    "status": "fixed_pending_50x_stage_validation"
+  },
+  "fourth_repair": {
+    "stages": ["stage_01", "stage_02", "stage_03"],
+    "symptom": "False visual-dialog A/B loops in Birch Lab, Petalburg Mart, and Mauville Pokemon Center",
+    "root_cause": "Visual dialog classification alone drove dialog A/B input with no RAM dialog text or white dialog box.",
+    "fix": "Without hard dialog evidence, repeated visual-dialog turns sidestep off the tile; real dialogs keep normal A/B handling.",
+    "regression_test": "pilot::battle_tests::false_visual_dialog_sidesteps_instead_of_button_spam",
+    "status": "fixed_pending_50x_stage_validation"
+  },
+  "fifth_repair": {
+    "stages": ["stage_01", "stage_02", "stage_03"],
+    "symptom": "Bright mart/center floors satisfied the white-box heuristic and caused B-spam",
+    "root_cause": "White-box false positives bypassed the no-white-box sidestep guard.",
+    "fix": "Allow sidestep whenever RAM dialog text is absent; white-box cases get a longer grace period before sidestepping.",
+    "regression_test": "pilot::battle_tests::false_visual_dialog_sidesteps_instead_of_button_spam",
+    "status": "fixed_pending_50x_stage_validation"
+  },
+  "sixth_repair": {
+    "stage": "stage_03",
+    "symptom": "Mauville Pokemon Center 2F warp push/UI loop",
+    "root_cause": "A bright-floor white-box false positive counted as a real UI interrupt, preventing the failed warp edge from being marked blocked.",
+    "fix": "Require RAM dialog text or a real battle as hard UI evidence before suppressing warp-edge blocking.",
+    "regression_test": "pilot::battle_tests::warp_ui_evidence_requires_ram_dialog_text",
+    "status": "fixed_pending_50x_stage_validation"
+  },
+  "seventh_repair": {
+    "stage": "stage_01",
+    "symptom": "Littleroot Brendan House 1F/2F loop with empty party and no RAM dialog",
+    "root_cause": "The empty-party intro path accepted bright-floor white-box false positives as dialog and repeatedly advanced with A.",
+    "fix": "Empty-party dialog advancement now requires RAM dialog text; real cutscenes and battles still advance.",
+    "regression_test": "pilot::battle_tests::empty_party_dialog_requires_ram_text",
+    "status": "fixed_pending_50x_stage_validation"
+  },
+  "eighth_repair": {
+    "stage": "stage_01",
+    "symptom": "Route 101 local loop while RAM map alternated between present and unavailable",
+    "root_cause": "A transient empty-party map read failure was treated as a title/cutscene, allowing A/Start input and degraded JEV recovery state.",
+    "fix": "Empty-party map-absent dialog advancement is disabled; active RAM-world map dropouts wait 20ms for map recovery instead of injecting A/Start.",
+    "regression_test": "pilot::battle_tests::empty_party_dialog_requires_ram_text",
+    "status": "fixed_pending_50x_stage_validation"
+  },
+  "ninth_repair": {
+    "stage": "stage_01",
+    "symptom": "Title/new-game dialog stopped advancing because RAM exposed a save-data location",
+    "root_cause": "The map-dropout wait treated title/save-preview RAM location as active overworld even though no matching cached Porymap existed.",
+    "fix": "Require RAM location and cached Porymap keys to match before waiting; title/intro without a matching cache keeps normal cutscene/dialog input.",
+    "regression_test": "pilot::battle_tests::empty_party_dialog_requires_ram_text",
+    "status": "fixed_pending_50x_stage_validation"
+  },
+  "tenth_repair": {
+    "stages": ["stage_01", "stage_02"],
+    "symptom": "Real Littleroot dialog was blocked while Rustboro Mart bright floor caused a B-escape loop",
+    "root_cause": "Dialog entry relied on RAM text or white-box heuristics; real visual dialog without RAM text and bright-floor false positives were indistinguishable.",
+    "fix": "Use a strong visual dialog signature (dialog_wait_spinner score >=0.80 plus bottom-box geometry) as dialog evidence; white-box-only input no longer enters dialog recovery.",
+    "regression_test": "pilot::battle_tests::empty_party_dialog_requires_ram_text",
+    "status": "fixed_pending_50x_stage_validation"
+  },
+  "active_ui_head": {
+    "artifact": "custom-rust/models/gemma_dense_poke_ui_head.safetensors",
+    "baseline_report": "custom-rust/reports/ui_head_active_baseline_report.json",
+    "contaminated_reference_eval": "custom-rust/reports/ui_head_baseline_contaminated_reference_eval.json",
+    "note": "The baseline saw the source images during its original training; clean source-disjoint A/B requires a newly trained candidate."
+  },
+  "ui_candidate": {
+    "status": "rejected_rolled_back",
+    "epochs_tested": [10, 80],
+    "dataset": "custom-rust/shards/live_emerald_frames_v4.npz",
+    "report": "custom-rust/reports/ui_head_source_holdout_80_candidate_report.json",
+    "eval": "custom-rust/reports/ui_head_source_holdout_80_candidate_eval.json",
+    "ui_source_val_top1": 0.693396,
+    "field_val_false_ui_rate": 0.019608,
+    "reason": "Source-generalization failure in modal_cancel_no, shop_safe_buy_single, and modal_confirm_yes; epoch count did not fix it",
+    "active_baseline_unchanged": true
+  },
+  "incidental_regenerated_artifacts": {
+    "cause": "A --help invocation reached scripts that execute their main routine instead of argparse help.",
+    "live_emerald_frames_v4.npz": {
+      "rebuilt_at": "2026-12-19T13:45:00+09:00",
+      "frames": 1934,
+      "val_frames": 329,
+      "split_strategy": "v3_contiguous_run_and_ui_whole_source_tag",
+      "source_groups": 250,
+      "source_group_overlap": 0
+    },
+    "poke_tile_vision.safetensors": {
+      "retrained_at": "2026-12-19T12:30:48+09:00",
+      "val_top1": 0.9732,
+      "dewford_gym_val_top1": 0.9818,
+      "used_by_current_stage_validation": false,
+      "reason": "PP_USE_SLAM is off; tile vision is loaded but not used for navigation."
+    }
+  },
+  "active_jev": {
+    "report": "custom-rust/models/raon_jev_head_report.json",
+    "val_top1": 0.9471,
+    "student_val_top1": 0.976,
+    "yes_no": 0.9833,
+    "passed": true,
+    "runtime_role": "advisory_with_recovery_exception",
+    "sds_advisory_scale": 0.5,
+    "auto_orient_enabled": false,
+    "goto_map_macro_target_enabled": "stall_blocked_only"
+  },
+  "rejected_map_disjoint_jev_candidate": {
+    "rows": 1552,
+    "train_top1": 0.982,
+    "val_top1": 0.7949,
+    "student_val_top1": 0.7179,
+    "world_graph_val_top1": 0.7093,
+    "yes_no": 0.963,
+    "hm": 0.2727,
+    "recovery": 0.0,
+    "passed": false,
+    "report": "custom-rust/reports/jev1552_map_disjoint_candidate_report.json",
+    "action": "rolled_back"
+  },
+  "rejected_jev_candidate": {
+    "rows": 1552,
+    "options": 7427,
+    "val_top1": 0.8832,
+    "student_val_top1": 0.9244,
+    "world_graph_val_top1": 0.7209,
+    "yes_no": 0.9833,
+    "passed": false,
+    "action": "rolled_back"
+  },
+  "active_indoor_policy": {
+    "report": "custom-rust/models/raon_indoor_policy_report.json",
+    "sha256": "F9B5D5EF3060AF40CA1519F79E15EE5F1AF0C1ABACDFF84E548F817F9CC3A514",
+    "unseen_val_top1": 0.8805,
+    "ood_val_abstain_acc": 1.0,
+    "status": "active_restored"
+  },
+  "rejected_indoor_experiments": {
+    "map_disjoint": {
+      "report": "custom-rust/reports/indoor_map_disjoint_candidate_report.json",
+      "id_map_val_top1": 0.0599,
+      "unseen_val_top1": 0.4654,
+      "passed": false
+    },
+    "map_invariant": {
+      "report": "custom-rust/reports/indoor_map_invariant_candidate_report.json",
+      "train_top1": 0.7978,
+      "id_map_val_top1": 0.2007,
+      "unseen_val_top1": 0.4442,
+      "passed": false
+    },
+    "map_dropout": {
+      "report": "custom-rust/reports/indoor_map_dropout_candidate_report.json",
+      "map_dropout": 0.5,
+      "id_map_val_top1": 0.3239,
+      "unseen_val_top1": 0.4231,
+      "ood_val_abstain_acc": 0.8008,
+      "all_fit_top1": 0.9951,
+      "passed": false
+    }
+  },
+  "stages": {
+    "stage_01": "unverified",
+    "stage_02": "unverified",
+    "stage_03": "unverified",
+    "stage_04": "unverified",
+    "stage_05": "unverified",
+    "stage_06": "unverified",
+    "stage_07": "unverified",
+    "stage_08": "unverified",
+    "stage_09": "unverified"
+  },
+  "parallel_groups": [
+    {"stages": ["stage_01", "stage_02", "stage_03"], "workers": 3, "base_port": 8001, "jev_port": 8765},
+    {"stages": ["stage_04", "stage_05", "stage_06"], "workers": 3, "base_port": 8011, "jev_port": 8766},
+    {"stages": ["stage_07", "stage_08", "stage_09"], "workers": 3, "base_port": 8021, "jev_port": 8767}
+  ],
+  "manual_review": {
+    "interval_seconds": 180,
+    "reviewer": "assistant",
+    "automatic_watchdog_enabled": false,
+    "checks": ["map_position", "party", "hp_pp", "inventory", "money", "badges", "battle_dialog", "action_repetition", "stall_diag"],
+    "stop_policy": "Stop only after reviewing trace/log evidence; no timer-based automatic termination."
+  },
+  "acceptance": {
+    "requires_post_reset_report": true,
+    "report_glob": "custom-rust/reports/parallel/stage_XX.json",
+    "requires_passed": true,
+    "requires_vision_watchdog_triggers": 0,
+    "requires_50x_turbo_server": true,
+    "requires_parallel_final_regression": true,
+    "forbids_fly_ram_injection_warp_cheat_and_stage_specific_runtime_branches": true
+  }
+}

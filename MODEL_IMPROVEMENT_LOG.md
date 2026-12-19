@@ -225,11 +225,14 @@ Antigravity used a failure-driven distillation loop:
   title/cutscene input; this addresses the Route 101 transient-map loop.
 - The wait now requires RAM location and cached Porymap keys to match, so title/new-game dialog
   can still advance even when RAM exposes save-data location.
-- Group A final 50x validation is restarting after the cache-consistency fix and refreeze; prior
+- Dialog entry now uses strong visual evidence (`dialog_wait_spinner` score >= 0.80 plus
+  bottom-box geometry) in addition to RAM text/battle; white-box-only bright floors no longer
+  drive dialog/B-escape loops.
+- Group A final 50x validation is restarting after the visual-evidence fix and refreeze; prior
   runs are recorded as aborted, not clears.
 - Current frozen manifest SHA-256:
-  `B9AEEFEB920D6BB48639B935FD9D03AD618BF192332024C1B5BDA4F8BE792D16`.
+  `39F808C256AB35AB42C0DC507962ACB365C491CF2E7C5E45A3ED858986B16BDE`.
 - Previous frozen manifest SHA-256:
-  `43E6F66732EA11464E97BD8F3973151B254B2EA601A8A0A64F7DE32BDA430E55`.
+  `B9AEEFEB920D6BB48639B935FD9D03AD618BF192332024C1B5BDA4F8BE792D16`.
 - Manual multi-layer cross-stage reviews are recorded in
   `custom-rust/reports/parallel/manual_reviews.jsonl`.
