@@ -1,0 +1,203 @@
+{
+  "schema": "poke-tile-vision-report/1",
+  "frames_total": 1798,
+  "frames_train": 1529,
+  "frames_val": 269,
+  "params": 61962,
+  "fp16_tensors": 0,
+  "train_top1": 0.9951,
+  "val_top1": 0.9732,
+  "val_walk_vs_block": 0.9759,
+  "val_door_recall": 0.9488,
+  "val_npc_recall": 0.9342,
+  "val_per_class": {
+    ".": {
+      "n": 15178,
+      "recall": 0.9806
+    },
+    "#": {
+      "n": 9791,
+      "recall": 0.9712
+    },
+    "~": {
+      "n": 820,
+      "recall": 0.9171
+    },
+    "W": {
+      "n": 1016,
+      "recall": 0.9567
+    },
+    "D": {
+      "n": 332,
+      "recall": 0.9488
+    },
+    "N": {
+      "n": 380,
+      "recall": 0.9342
+    },
+    "\u2193": {
+      "n": 260,
+      "recall": 0.9423
+    },
+    "\u2190": {
+      "n": 39,
+      "recall": 0.9744
+    },
+    "\u2192": {
+      "n": 38,
+      "recall": 1.0
+    },
+    "*": {
+      "n": 36,
+      "recall": 0.9722
+    }
+  },
+  "class_weights": [
+    0.354,
+    0.354,
+    0.581,
+    0.617,
+    0.801,
+    0.772,
+    0.909,
+    1.723,
+    1.797,
+    2.093
+  ],
+  "train_seconds": 454.17,
+  "passed": true,
+  "dewford_val_frames": 6,
+  "dewford_val_top1": 0.9639,
+  "dewford_val_door_recall": 1.0,
+  "dewford_val_per_class": {
+    ".": {
+      "n": 585,
+      "recall": 0.9607
+    },
+    "#": {
+      "n": 197,
+      "recall": 0.9695
+    },
+    "~": {
+      "n": 0,
+      "recall": 1.0
+    },
+    "W": {
+      "n": 0,
+      "recall": 1.0
+    },
+    "D": {
+      "n": 15,
+      "recall": 1.0
+    },
+    "N": {
+      "n": 7,
+      "recall": 1.0
+    },
+    "\u2193": {
+      "n": 0,
+      "recall": 1.0
+    },
+    "\u2190": {
+      "n": 0,
+      "recall": 1.0
+    },
+    "\u2192": {
+      "n": 0,
+      "recall": 1.0
+    },
+    "*": {
+      "n": 0,
+      "recall": 1.0
+    }
+  },
+  "dewford_hall_val_frames": 2,
+  "dewford_hall_val_top1": 1.0,
+  "dewford_hall_val_per_class": {
+    ".": {
+      "n": 88,
+      "recall": 1.0
+    },
+    "#": {
+      "n": 31,
+      "recall": 1.0
+    },
+    "~": {
+      "n": 0,
+      "recall": 1.0
+    },
+    "W": {
+      "n": 0,
+      "recall": 1.0
+    },
+    "D": {
+      "n": 1,
+      "recall": 1.0
+    },
+    "N": {
+      "n": 7,
+      "recall": 1.0
+    },
+    "\u2193": {
+      "n": 0,
+      "recall": 1.0
+    },
+    "\u2190": {
+      "n": 0,
+      "recall": 1.0
+    },
+    "\u2192": {
+      "n": 0,
+      "recall": 1.0
+    },
+    "*": {
+      "n": 0,
+      "recall": 1.0
+    }
+  },
+  "dewford_gym_val_frames": 48,
+  "dewford_gym_val_top1": 0.9818,
+  "dewford_gym_val_walk_vs_block": 0.983,
+  "dewford_gym_val_per_class": {
+    ".": {
+      "n": 690,
+      "recall": 0.9797
+    },
+    "#": {
+      "n": 987,
+      "recall": 0.9848
+    },
+    "~": {
+      "n": 0,
+      "recall": 1.0
+    },
+    "W": {
+      "n": 0,
+      "recall": 1.0
+    },
+    "D": {
+      "n": 9,
+      "recall": 1.0
+    },
+    "N": {
+      "n": 20,
+      "recall": 0.9
+    },
+    "\u2193": {
+      "n": 0,
+      "recall": 1.0
+    },
+    "\u2190": {
+      "n": 0,
+      "recall": 1.0
+    },
+    "\u2192": {
+      "n": 0,
+      "recall": 1.0
+    },
+    "*": {
+      "n": 0,
+      "recall": 1.0
+    }
+  }
+}
