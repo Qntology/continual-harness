@@ -1,0 +1,6 @@
+{
+  "source": "custom-rust\\shards\\live_emerald_frames_v4.npz",
+  "frames": 1934,
+  "val_frames": 0,
+  "purpose": "final_all_source_refit_after_holdout_evaluation"
+}
