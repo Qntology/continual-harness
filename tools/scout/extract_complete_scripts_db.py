@@ -69,12 +69,145 @@ def is_postgame_map(map_name: str) -> bool:
     )
 
 
+def _has_keyword(low: str, keyword: str) -> bool:
+    """Whole-word/phrase match (avoids `quite` -> `quit`, `saved` -> `save`)."""
+    return re.search(rf"(?<![a-z]){re.escape(keyword)}(?![a-z])", low) is not None
+
+
 def classify_yesno(map_name: str, script_lbl: str, text: str) -> str:
     low = f"{map_name} {script_lbl} {text}".lower()
-    if any(k in low for k in NO_KEYWORDS):
+    if any(_has_keyword(low, k) for k in NO_KEYWORDS):
         return "NO"
-    if any(k in low for k in YES_KEYWORDS):
+    if any(_has_keyword(low, k) for k in YES_KEYWORDS):
         return "YES"
+    return "YES"
+
+
+# Optional refusals/side effects that must stay NO even when the YES branch has
+# script effects (nickname keyboard, save/quit prompts, destructive actions).
+STRONG_NO_KEYWORDS = (
+    "nickname", "save", "quit", "cancel", "stop", "give up", "erase",
+    "overwrite", "delete", "sell", "toss", "release", "gamble", "retire",
+    "return to the title", "turn off", "shut down",
+)
+
+_FLOW_EFFECTS = [
+    (re.compile(r"^giveitem\b"), 6.0),
+    (re.compile(r"^warp\b"), 0.5),
+    (re.compile(r"^(?:trainerbattle\w*|wildbattle\w*|battle\w*)\b"), 5.0),
+    (re.compile(r"^setflag\b"), 3.0),
+    (re.compile(r"^setvar\b"), 2.0),
+    (re.compile(r"^(?:addobject|removeobject|clearflag)\b"), 1.0),
+]
+_NEG_FLOW_LABEL = re.compile(
+    r"(?:^|_)(?:decline|cancel|refuse|giveup|reject|farewell|noway)(?:_|$)"
+)
+
+
+def _script_blocks(lines: list[str]) -> dict[str, list[str]]:
+    blocks: dict[str, list[str]] = {}
+    cur = None
+    for ln in lines:
+        m = re.match(r"^([A-Za-z0-9_]+)::?$", ln.strip())
+        if m:
+            cur = m.group(1)
+            blocks[cur] = []
+        elif cur is not None:
+            blocks[cur].append(ln.strip())
+    return blocks
+
+
+def _flow_block_score(blocks: dict[str, list[str]], label: str, seen=None, depth: int = 0) -> float:
+    """Estimate story progress produced by a script branch.
+
+    Positive effects are item/flag/var/battle/warp commands; menus/messages and
+    immediate release/end are neutral. This is intentionally generic so it can
+    distinguish accept/continue branches from decline/end branches without any
+    map- or NPC-specific rules.
+    """
+    if label not in blocks or depth > 5:
+        return 0.0
+    seen = set() if seen is None else seen
+    if label in seen:
+        return 0.0
+    seen.add(label)
+    score = -2.0 if _NEG_FLOW_LABEL.search(label) else 0.0
+    for s in blocks[label]:
+        if not s or s.startswith(".") or s.startswith("@"):
+            continue
+        for pat, weight in _FLOW_EFFECTS:
+            if pat.match(s):
+                score += weight
+                break
+        m = re.match(r"^goto\s+([A-Za-z0-9_]+)", s)
+        if m:
+            score += _flow_block_score(blocks, m.group(1), seen, depth + 1)
+            break
+        m = re.match(r"^call\s+([A-Za-z0-9_]+)", s)
+        if m:
+            score += 0.5 * _flow_block_score(blocks, m.group(1), seen, depth + 1)
+        if re.match(r"^(?:end|return|release|releaseall)\b", s):
+            break
+    return score
+
+
+def infer_yesno_flow_policy(lines: list[str], blocks: dict[str, list[str]], prompt_idx: int) -> str | None:
+    """Infer which answer advances the script from `goto_if_eq VAR_RESULT`.
+
+    Returns None when no conditional branch is found or both outcomes look
+    equivalent. Only a strict improvement over the keyword classifier is used.
+    """
+    cond = None
+    fall_lines: list[str] = []
+    for j in range(prompt_idx + 1, min(prompt_idx + 30, len(lines))):
+        s = lines[j].strip()
+        if re.match(r"^[A-Za-z0-9_]+::?$", s):
+            break
+        m = re.match(
+            r"^goto_if_eq\s+VAR_RESULT\s*,\s*(YES|NO)\s*,\s*([A-Za-z0-9_]+)", s
+        )
+        if m:
+            cond = (m.group(1), m.group(2))
+            for k in range(j + 1, min(j + 30, len(lines))):
+                sk = lines[k].strip()
+                if re.match(r"^[A-Za-z0-9_]+::?$", sk):
+                    break
+                fall_lines.append(sk)
+                if re.match(r"^goto\s+", sk) or re.match(r"^(?:end|return)\b", sk):
+                    break
+            break
+        if re.match(r"^(?:end|return)\b", s):
+            break
+    if not cond:
+        return None
+    cond_value, target = cond
+    target_score = _flow_block_score(blocks, target)
+    tmp_label = "__YESNO_FALLTHROUGH__"
+    blocks[tmp_label] = fall_lines
+    fall_score = _flow_block_score(blocks, tmp_label)
+    del blocks[tmp_label]
+    yes_score, no_score = (
+        (target_score, fall_score)
+        if cond_value == "YES"
+        else (fall_score, target_score)
+    )
+    if abs(yes_score - no_score) < 0.25:
+        return None
+    return "YES" if yes_score > no_score else "NO"
+
+
+def resolve_yesno_policy(
+    map_name: str,
+    script_lbl: str,
+    text: str,
+    flow_policy: str | None,
+) -> str:
+    policy = classify_yesno(map_name, script_lbl, text)
+    if flow_policy != "YES" or policy != "NO":
+        return policy
+    low = f"{map_name} {script_lbl} {text}".lower()
+    if any(_has_keyword(low, k) for k in STRONG_NO_KEYWORDS):
+        return "NO"
     return "YES"
 
 
@@ -105,6 +238,7 @@ def parse_scripts_inc():
         pg = is_postgame_map(map_name)
         txt = inc.read_text(encoding="utf-8", errors="ignore")
         lines = txt.splitlines()
+        script_blocks = _script_blocks(lines)
 
         texts = {}
         cur_lbl = None
@@ -145,15 +279,21 @@ def parse_scripts_inc():
                 last_msg_lbl = m_msg.group(1)
                 if (m_msg.group(2) or "") == "MSGBOX_YESNO":
                     dlg = texts.get(last_msg_lbl, "")
+                    flow = infer_yesno_flow_policy(lines, script_blocks, i)
                     yesno_list.append({
                         "map": map_name, "script": cur_script, "text_label": last_msg_lbl,
-                        "text": dlg, "policy": classify_yesno(map_name, cur_script, dlg), "is_postgame": pg,
+                        "text": dlg,
+                        "policy": resolve_yesno_policy(map_name, cur_script, dlg, flow),
+                        "is_postgame": pg,
                     })
             if re.match(r"^yesnobox\b", s):
                 dlg = texts.get(last_msg_lbl, "") if last_msg_lbl else ""
+                flow = infer_yesno_flow_policy(lines, script_blocks, i)
                 yesno_list.append({
                     "map": map_name, "script": cur_script, "text_label": last_msg_lbl or "",
-                    "text": dlg, "policy": classify_yesno(map_name, cur_script, dlg), "is_postgame": pg,
+                    "text": dlg,
+                    "policy": resolve_yesno_policy(map_name, cur_script, dlg, flow),
+                    "is_postgame": pg,
                 })
             m_mc = re.match(r"^multichoice\w*\s+[^,]+,\s*[^,]+,\s*([A-Za-z0-9_]+)", s)
             if m_mc:

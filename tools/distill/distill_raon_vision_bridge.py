@@ -30,6 +30,23 @@ ROOT = HERE.parents[1]
 SHARDS = ROOT / "custom-rust" / "shards"
 MODELS = ROOT / "custom-rust" / "models"
 
+SCREEN_TO_VIS_CLS = {
+    "field_overworld": 8,
+    "battle_root": 0,
+    "battle_moves": 1,
+    "bag_scroll": 12,
+    "party_switch": 5,
+    "modal_confirm": 20,
+    "dialog": 23,
+    "shop_modal_4depth": 16,
+    "pc_storage": 18,
+    "pc_menu": 18,
+    "start_menu": 20,
+    "battle_target_2v2": 7,
+    "puzzle_gym": 8,
+    "bike_terrain": 8,
+}
+
 
 class RaonVisionBridge(nn.Module):
     def __init__(self, vis_dim: int = 1536, hid: int = 768, out_dim: int = 1536):
@@ -115,11 +132,14 @@ def main() -> int:
         for p768, lb in zip(lvz["pooled_768"], lvz["labels"]):
             vis_by_cls.setdefault(int(lb), []).append(p768.astype(np.float32))
 
-    # Build paired [pooled_768 || arena_768] per Raon sample
+    # Build paired [pooled_768 || arena_768] per Raon sample using observed SCREEN class (never leak target action!)
+    ep_rows = [json.loads(l) for l in (SHARDS / "raon_episodes.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+    assert len(ep_rows) == len(d["pos"]), f"raon_episodes.jsonl ({len(ep_rows)}) != raon_taps_cache ({len(d['pos'])})"
     vis_pairs = []
     rng = np.random.default_rng(a.seed)
-    for lab in d["pos"].tolist():
-        pool = vis_by_cls.get(int(lab))
+    for row, lab in zip(ep_rows, d["pos"].tolist()):
+        vis_cls = SCREEN_TO_VIS_CLS.get(str(row.get("screen", "")), int(lab))
+        pool = vis_by_cls.get(vis_cls)
         if pool and len(pool) >= 2:
             v1 = pool[int(rng.integers(0, len(pool)))]
             r = rng.random()
@@ -134,7 +154,7 @@ def main() -> int:
             v2 = v1 + rng.normal(0.0, 0.02, size=v1.shape).astype(np.float32)
             v2 = v2 / max(float(np.linalg.norm(v2)), 1e-8)
         else:
-            v1 = protos[int(lab)].numpy()
+            v1 = protos[vis_cls].numpy()
             v2 = v1
         vis_pairs.append(np.concatenate([v1, v2], axis=0))
     vis_t = torch.from_numpy(np.stack(vis_pairs)).float()

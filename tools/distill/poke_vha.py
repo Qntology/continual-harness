@@ -25,9 +25,25 @@ import shard_io as S  # noqa: E402
 TIER_WEIGHTS = {"normal": 1.0, "trap": 2.0, "polarity": 2.5, "softlock": 3.0}
 
 
+def _power_spectral_norm(a: torch.Tensor, iters: int = 6) -> torch.Tensor:
+    """Batched power iteration for DirectML, where SVD falls back to CPU."""
+    g, n, _ = a.shape
+    u = torch.ones(g, n, 1, device=a.device, dtype=a.dtype)
+    u = u / u.norm(dim=1, keepdim=True).clamp_min(1e-12)
+    for _ in range(iters):
+        v = torch.bmm(a.transpose(1, 2), u)
+        v = v / v.norm(dim=1, keepdim=True).clamp_min(1e-12)
+        u = torch.bmm(a, v)
+        u = u / u.norm(dim=1, keepdim=True).clamp_min(1e-12)
+    return (u.transpose(1, 2) @ a @ v).reshape(g)
+
+
 def _clip_spectral(delta_mat: torch.Tensor, delta: float) -> torch.Tensor:
     """Scale ``delta_mat`` (..., n, n) so its spectral norm is <= ``delta`` (differentiable)."""
-    s = torch.linalg.matrix_norm(delta_mat, ord=2, dim=(-2, -1)).clamp_min(1e-12)
+    if delta_mat.device.type == "privateuseone":
+        s = _power_spectral_norm(delta_mat).clamp_min(1e-12)
+    else:
+        s = torch.linalg.matrix_norm(delta_mat, ord=2, dim=(-2, -1)).clamp_min(1e-12)
     scale = torch.clamp(delta / s, max=1.0)
     return delta_mat * scale[..., None, None]
 
@@ -43,7 +59,7 @@ class _GroupMix(nn.Module):
 
     def matrix(self, dtype=torch.float32) -> torch.Tensor:
         res = _clip_spectral(self.u @ self.v.transpose(-1, -2), self.delta)  # [g, gs, gs]
-        eye = torch.eye(self.gs, device=res.device, dtype=res.dtype)
+        eye = torch.eye(self.gs, dtype=res.dtype).to(res.device)
         blocks = (eye + res).to(dtype)
         return torch.block_diag(*[blocks[i] for i in range(self.groups)])
 
@@ -62,7 +78,7 @@ class VhaReparamAdapter(_GroupMix):
     def apply(self, linear: nn.Linear, x: torch.Tensor) -> torch.Tensor:
         m = self.matrix(x.dtype)
         w = m @ linear.weight
-        b = m @ linear.bias if linear.bias is not None else None
+        b = m.matmul(linear.bias.unsqueeze(1)).squeeze(1) if linear.bias is not None else None
         return torch.nn.functional.linear(x, w, b)
 
     @torch.no_grad()

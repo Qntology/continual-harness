@@ -84,7 +84,11 @@ impl MacroPlanner {
     }
 
     /// Reopen previously HM/Key-Item gated maps ONLY when the matching usable HM capability unlocks.
-    pub fn on_capability_change(&mut self, graph: &mut DynamicWorldGraph, caps: &PlayerCapabilities) -> bool {
+    pub fn on_capability_change(
+        &mut self,
+        graph: &mut DynamicWorldGraph,
+        caps: &PlayerCapabilities,
+    ) -> bool {
         let cur_hm = caps.usable_hm_mask();
         let newly_unlocked = cur_hm & !self.last_usable_hm_mask;
         self.last_usable_hm_mask = cur_hm;
@@ -108,6 +112,8 @@ impl MacroPlanner {
             graph.blocked_edges.clear();
             graph.blocked_border_tiles.clear();
             graph.cleared_minor_rooms.clear();
+            graph.epoch_exhausted_rooms.clear();
+            graph.empty_exit_counts.clear();
             graph.epoch_visited.clear();
             for sm in &graph.service_maps {
                 graph.epoch_visited.insert(sm.clone());
@@ -118,22 +124,58 @@ impl MacroPlanner {
     }
 
     /// Universal room-pending diagnostic fed into `<obs>` v5 (`none` | `obj` | `wall`).
-    pub fn room_pending_kind(graph: &DynamicWorldGraph, map: &LiveMapData, caps: &PlayerCapabilities) -> &'static str {
+    pub fn room_pending_kind(
+        graph: &DynamicWorldGraph,
+        map: &LiveMapData,
+        caps: &PlayerCapabilities,
+    ) -> &'static str {
         let has_ready_hm = map.solid_obstacles().iter().any(|o| {
             caps.is_hm_obstacle_ready(o)
-                && !graph.interacted_keys.contains(&DynamicWorldGraph::obj_key(&map.map_key, o))
+                && !graph
+                    .interacted_keys
+                    .contains(&DynamicWorldGraph::obj_key(&map.map_key, o))
         });
         if has_ready_hm {
             return "obj";
         }
-        let has_pending_obj = (map.connections.is_empty() || graph.edges.get(&map.map_key).is_none_or(|e| e.len() <= 1))
+        let distinct_ext_warps = map
+            .warps
+            .iter()
+            .map(|w| crate::world_nav::LiveMapData::canonical_key(&w.dest_map))
+            .filter(|k| {
+                !k.is_empty() && k != &map.map_key && !DynamicWorldGraph::is_unexplored_dest(k)
+            })
+            .collect::<std::collections::HashSet<_>>()
+            .len();
+        let has_frontier = (0..map.height).any(|y| {
+            (0..map.width).any(|x| {
+                map.cell(x, y).is_some_and(LiveMapData::is_walkable_tile)
+                    && graph
+                        .visit_heat
+                        .get(&(map.map_key.clone(), x, y))
+                        .copied()
+                        .unwrap_or(0.0)
+                        < 2.4
+                    && [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                        .into_iter()
+                        .any(|(dx, dy)| map.cell(x + dx, y + dy) == Some('?'))
+            })
+        });
+        let is_large_hub = (map.width * map.height) >= 400 && distinct_ext_warps >= 4;
+        let has_pending_obj = !is_large_hub
+            && (map.connections.is_empty()
+                || graph.edges.get(&map.map_key).is_none_or(|e| e.len() <= 1))
             && !map.has_service_counter()
             && map.real_objects().iter().any(|o| {
-                !graph.interacted_keys.contains(&DynamicWorldGraph::obj_key(&map.map_key, o))
+                !graph
+                    .interacted_keys
+                    .contains(&DynamicWorldGraph::obj_key(&map.map_key, o))
             });
-        if map.connections.is_empty()
+        if caps.party_size == 0
+            && map.connections.is_empty()
+            && !has_frontier
             && !map.has_service_counter()
-            && !map.is_trainer_arena()
+            && !graph.is_arena_map(map)
             && !has_pending_obj
             && (map.width * map.height) <= 120
             && !graph.wall_swept_maps.contains(&map.map_key)
@@ -268,9 +310,14 @@ mod tests {
             grid: rows.iter().map(|r| r.chars().collect()).collect(),
             width: 9,
             height: 8,
-            warps: vec![WarpInfo { x: 7, y: 1, dest_map: "TEST_1F".to_string() }],
+            warps: vec![WarpInfo {
+                x: 7,
+                y: 1,
+                dest_map: "TEST_1F".to_string(),
+            }],
             objects: vec![],
             connections: vec![],
+            has_puzzle_tiles: false,
         }
     }
 
@@ -283,14 +330,25 @@ mod tests {
         assert_eq!(MacroPlanner::room_pending_kind(&g, &m, &caps), "wall");
         let mut mp = MacroPlanner::new();
         let goal = mp.plan_for_mode(&mut g, &m, MacroMode::SweepRoom, &caps, true, None, false);
-        assert!(matches!(goal, Some(ExploreGoal::Interact { face: Button::Up, .. })));
+        assert!(matches!(
+            goal,
+            Some(ExploreGoal::Interact {
+                face: Button::Up,
+                ..
+            })
+        ));
     }
 
     #[test]
     fn capability_unlock_reopens_hm_gated_maps() {
         let mut g = DynamicWorldGraph::new();
         let mut mp = MacroPlanner::new();
-        let mut caps = PlayerCapabilities { party_size: 1, party_lv: 14, badges: 0, ..Default::default() };
+        let mut caps = PlayerCapabilities {
+            party_size: 1,
+            party_lv: 14,
+            badges: 0,
+            ..Default::default()
+        };
         mp.on_capability_change(&mut g, &caps);
         mp.hm_gated_maps.insert("ROUTE116".to_string(), 1 << 0);
         // Acquiring HM01 without Stone Badge (can_cut=false) must NOT reopen Cut-gated maps
@@ -330,7 +388,60 @@ mod tests {
         assert!(MacroPlanner::is_map_looping(&g));
         let mut mp = MacroPlanner::new();
         let caps = PlayerCapabilities::default();
-        let _ = mp.plan_for_mode(&mut g, &m, MacroMode::GrindOrDetour, &caps, true, None, false);
+        let _ = mp.plan_for_mode(
+            &mut g,
+            &m,
+            MacroMode::GrindOrDetour,
+            &caps,
+            true,
+            None,
+            false,
+        );
         assert!(g.blocked_edges.is_empty());
+    }
+
+    #[test]
+    fn large_multiwarp_indoor_arena_exposes_pending_obj() {
+        let mut grid = vec![vec!['.'; 9]; 113];
+        for row in &mut grid {
+            row[0] = '#';
+            row[8] = '#';
+        }
+        grid[0] = vec!['#'; 9];
+        grid[112] = vec!['#'; 9];
+        let mut m = LiveMapData {
+            location: "TEST_MULTIWARP_ARENA".to_string(),
+            map_key: "TESTMULTIWARPARENA".to_string(),
+            player: (4, 111),
+            grid,
+            width: 9,
+            height: 113,
+            warps: (0..6)
+                .map(|i| WarpInfo {
+                    x: 1 + i,
+                    y: 105 - i * 10,
+                    dest_map: "TEST_MULTIWARP_ARENA".to_string(),
+                })
+                .collect(),
+            objects: vec![ObjInfo {
+                x: 4,
+                y: 2,
+                graphics_id: "OBJ_EVENT_GFX_MAN_1".to_string(),
+                movement_type: "MOVEMENT_TYPE_FACE_DOWN".to_string(),
+                trainer_type: "TRAINER_TYPE_NONE".to_string(),
+                range_x: 0,
+                range_y: 0,
+            }],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        m.warps.push(WarpInfo {
+            x: 4,
+            y: 111,
+            dest_map: "OUTSIDE_TOWN".to_string(),
+        });
+        let g = DynamicWorldGraph::new();
+        let caps = PlayerCapabilities::default();
+        assert_eq!(MacroPlanner::room_pending_kind(&g, &m, &caps), "obj");
     }
 }

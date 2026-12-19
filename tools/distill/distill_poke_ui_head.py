@@ -56,20 +56,14 @@ class DenseHead(nn.Module):
 
     def dwconv(self, hn, mask):  # hn [B,C,D], mask [B,C] float
         B = hn.shape[0]
-        g = (hn * mask[..., None]).view(B, self.gh, self.gw, D)
-        m = mask.view(B, self.gh, self.gw, 1)
-        gp = F.pad(g, (0, 0, 1, 1, 1, 1))
-        mp = F.pad(m, (0, 0, 1, 1, 1, 1))
-        acc = torch.zeros_like(g)
-        cnt = torch.zeros_like(m)
-        for dr in range(3):
-            for dc in range(3):
-                k = dr * 3 + dc
-                acc = acc + gp[:, dr:dr + self.gh, dc:dc + self.gw] * self.dw_weight[k]
-                cnt = cnt + mp[:, dr:dr + self.gh, dc:dc + self.gw]
-        scale = 9.0 / cnt.clamp_min(1.0)
-        out = (acc * scale + self.dw_bias) * m
-        return out.view(B, -1, D)
+        g = (hn * mask[..., None]).view(B, self.gh, self.gw, D).permute(0, 3, 1, 2).contiguous()
+        m = mask.view(B, 1, self.gh, self.gw)
+        wk = self.dw_weight.t().contiguous().view(D, 1, 3, 3)
+        acc = F.conv2d(g, wk, padding=1, groups=D)
+        ones = torch.ones((1, 1, 3, 3), dtype=m.dtype, device=m.device)
+        cnt = F.conv2d(m, ones, padding=1).clamp_min(1.0)
+        out = (acc * (9.0 / cnt) + self.dw_bias.view(1, D, 1, 1)) * m
+        return out.permute(0, 2, 3, 1).contiguous().view(B, -1, D)
 
     def forward(self, tap, mask=None):
         B, C, _ = tap.shape
@@ -111,20 +105,36 @@ def crop_embed(patch, cmask):  # patch [N,C,D], cmask [N,C]
     return F.normalize(e, dim=-1)
 
 
-def evaluate(model, d, protos, idx_scene, idx_crop):
+def evaluate(model, d, protos, idx_scene, idx_crop, batch: int = 512):
     model.eval()
     with torch.no_grad():
-        out = model(d["taps"][idx_scene])
-        lab = d["labels"][idx_scene]
-        cos = (out["pooled"] * protos[lab]).sum(-1)
-        top1 = ((out["pooled"] @ protos.T).argmax(-1) == lab).float().mean().item()
-        out_c = model(d["taps"][d["crop_scene"][idx_crop]])
-        ce = crop_embed(out_c["patch"], d["crop_mask"][idx_crop])
-        ctop1 = ((ce @ protos.T).argmax(-1) == d["crop_pos"][idx_crop]).float().mean().item()
-        m256 = F.normalize(out["pooled"][:, :256], dim=-1)
-        p256 = F.normalize(protos[lab][:, :256], dim=-1)
-        return {"global_cos": cos.mean().item(), "global_cos_min": cos.min().item(), "scene_top1": top1, "crop_top1": ctop1,
-                "mrl256_cos": (m256 * p256).sum(-1).mean().item()}
+        cos_sum, cos_min, top1_hits, mrl_sum = 0.0, float("inf"), 0, 0.0
+        for i in range(0, len(idx_scene), batch):
+            ids = idx_scene[i : i + batch]
+            out = model(d["taps"][ids])
+            lab = d["labels"][ids]
+            cos = (out["pooled"] * protos[lab]).sum(-1)
+            cos_sum += float(cos.sum().item())
+            cos_min = min(cos_min, float(cos.min().item()))
+            top1_hits += int(((out["pooled"] @ protos.T).argmax(-1) == lab).sum().item())
+            m256 = F.normalize(out["pooled"][:, :256], dim=-1)
+            p256 = F.normalize(protos[lab][:, :256], dim=-1)
+            mrl_sum += float((m256 * p256).sum(-1).sum().item())
+        crop_hits = 0
+        for i in range(0, len(idx_crop), batch):
+            ci = idx_crop[i : i + batch]
+            out_c = model(d["taps"][d["crop_scene"][ci]])
+            ce = crop_embed(out_c["patch"], d["crop_mask"][ci])
+            crop_hits += int(((ce @ protos.T).argmax(-1) == d["crop_pos"][ci]).sum().item())
+        n_scene = max(1, len(idx_scene))
+        n_crop = max(1, len(idx_crop))
+        return {
+            "global_cos": cos_sum / n_scene,
+            "global_cos_min": cos_min,
+            "scene_top1": top1_hits / n_scene,
+            "crop_top1": crop_hits / n_crop,
+            "mrl256_cos": mrl_sum / n_scene,
+        }
 
 
 def main() -> int:

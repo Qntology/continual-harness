@@ -30,74 +30,178 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    Doctor { #[arg(long)] repo: PathBuf },
-    Audit { #[arg(long)] repo: PathBuf },
+    Doctor {
+        #[arg(long)]
+        repo: PathBuf,
+    },
+    Audit {
+        #[arg(long)]
+        repo: PathBuf,
+    },
     SynthShards {
-        #[arg(long)] out: PathBuf,
-        #[arg(long, default_value = "diag")] split: String,
-        #[arg(long)] seed: Option<u64>,
-        #[arg(long)] release_seal: bool,
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long, default_value = "diag")]
+        split: String,
+        #[arg(long)]
+        seed: Option<u64>,
+        #[arg(long)]
+        release_seal: bool,
     },
     Bench {
-        #[arg(long, default_value = "all")] suite: String,
-        #[arg(long, default_value = "diag")] split: String,
-        #[arg(long)] seed: Option<u64>,
-        #[arg(long)] release_seal: bool,
-        #[arg(long)] parity_dir: Option<PathBuf>,
-        #[arg(long)] output: Option<PathBuf>,
+        #[arg(long, default_value = "all")]
+        suite: String,
+        #[arg(long, default_value = "diag")]
+        split: String,
+        #[arg(long)]
+        seed: Option<u64>,
+        #[arg(long)]
+        release_seal: bool,
+        #[arg(long)]
+        parity_dir: Option<PathBuf>,
+        #[arg(long)]
+        output: Option<PathBuf>,
     },
     ServeBridge {
-        #[arg(long)] mock: bool,
-        #[arg(long, default_value = "http://127.0.0.1:8000")] url: String,
-        #[arg(long, default_value = ".")] repo: PathBuf,
-        #[arg(long, default_value = "emerald")] game: String,
-        #[arg(long, default_value_t = 20)] max_steps: usize,
-        #[arg(long)] trace: Option<PathBuf>,
-        #[arg(long)] cognitive_url: Option<String>,
-        #[arg(long, default_value = "jev-only")] vram_mode: String,
-        #[arg(long, default_value = "zena")] jev_preset: String,
-        #[arg(long)] raon_model_dir: Option<PathBuf>,
-        #[arg(long, default_value = "off")] rag: String,
+        #[arg(long)]
+        mock: bool,
+        #[arg(long, default_value = "http://127.0.0.1:8000")]
+        url: String,
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        #[arg(long, default_value = "emerald")]
+        game: String,
+        #[arg(long, default_value_t = 20)]
+        max_steps: usize,
+        #[arg(long)]
+        trace: Option<PathBuf>,
+        #[arg(long)]
+        cognitive_url: Option<String>,
+        #[arg(long, default_value = "jev-only")]
+        vram_mode: String,
+        #[arg(long, default_value = "zena")]
+        jev_preset: String,
+        #[arg(long)]
+        raon_model_dir: Option<PathBuf>,
+        #[arg(long, default_value = "off")]
+        rag: String,
     },
     EmeraldSplits {
-        #[arg(long, default_value = "http://127.0.0.1:8000")] url: String,
-        #[arg(long, default_value = ".")] repo: PathBuf,
-        #[arg(long)] stage: Option<String>,
+        #[arg(long, default_value = "http://127.0.0.1:8000")]
+        url: String,
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        #[arg(long)]
+        stage: Option<String>,
     },
     Track2Speedrun {
-        #[arg(long, default_value = "http://127.0.0.1:8000")] url: String,
-        #[arg(long, default_value = ".")] repo: PathBuf,
-        #[arg(long, default_value = "0,7,19")] offsets: String,
-        #[arg(long)] cognitive_url: Option<String>,
-        #[arg(long, default_value = "jev-only")] vram_mode: String,
-        #[arg(long, default_value = "zena")] jev_preset: String,
-        #[arg(long)] raon_model_dir: Option<PathBuf>,
-        #[arg(long, default_value = "off")] rag: String,
+        #[arg(long, default_value = "http://127.0.0.1:8000")]
+        url: String,
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        #[arg(long, default_value = "0,7,19")]
+        offsets: String,
+        #[arg(long)]
+        cognitive_url: Option<String>,
+        #[arg(long, default_value = "jev-only")]
+        vram_mode: String,
+        #[arg(long, default_value = "zena")]
+        jev_preset: String,
+        #[arg(long)]
+        raon_model_dir: Option<PathBuf>,
+        #[arg(long, default_value = "off")]
+        rag: String,
     },
     FullGame {
-        #[arg(long, default_value = "http://127.0.0.1:8000")] url: String,
-        #[arg(long, default_value = ".")] repo: PathBuf,
-        #[arg(long)] cognitive_url: Option<String>,
-        #[arg(long, default_value_t = 50000)] max_iters: usize,
-        #[arg(long, default_value = "jev-only")] vram_mode: String,
-        #[arg(long, default_value = "zena")] jev_preset: String,
-        #[arg(long)] raon_model_dir: Option<PathBuf>,
-        #[arg(long, default_value = "on")] rag: String,
+        #[arg(long, default_value = "http://127.0.0.1:8000")]
+        url: String,
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        #[arg(long)]
+        cognitive_url: Option<String>,
+        #[arg(long, default_value_t = 50000)]
+        max_iters: usize,
+        #[arg(long, default_value = "jev-only")]
+        vram_mode: String,
+        #[arg(long, default_value = "zena")]
+        jev_preset: String,
+        #[arg(long)]
+        raon_model_dir: Option<PathBuf>,
+        #[arg(long, default_value = "on")]
+        rag: String,
+    },
+    StageRun {
+        #[arg(long, default_value = "http://127.0.0.1:8000")]
+        url: String,
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        #[arg(long, default_value = "stage_02")]
+        stage_name: String,
+        #[arg(long)]
+        load_state: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        offset_frames: u32,
+        #[arg(long)]
+        target_badges: Option<u32>,
+        #[arg(long)]
+        target_champion: bool,
+        #[arg(long)]
+        save_next_state: Option<String>,
+        #[arg(long)]
+        report_out: Option<PathBuf>,
+        #[arg(long, default_value_t = 25000)]
+        max_iters: usize,
+        #[arg(long)]
+        cognitive_url: Option<String>,
+        #[arg(long, default_value = "jev-only")]
+        vram_mode: String,
+        #[arg(long, default_value = "zena")]
+        jev_preset: String,
+        #[arg(long)]
+        raon_model_dir: Option<PathBuf>,
+        #[arg(long, default_value = "off")]
+        rag: String,
     },
     JevVerify {
-        #[arg(long, default_value = ".")] repo: PathBuf,
-        #[arg(long, default_value = "jev-only")] vram_mode: String,
-        #[arg(long, default_value = "zena")] jev_preset: String,
-        #[arg(long)] raon_model_dir: Option<PathBuf>,
-        #[arg(long, default_value_t = 12)] limit: usize,
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        #[arg(long, default_value = "jev-only")]
+        vram_mode: String,
+        #[arg(long, default_value = "zena")]
+        jev_preset: String,
+        #[arg(long)]
+        raon_model_dir: Option<PathBuf>,
+        #[arg(long, default_value_t = 12)]
+        limit: usize,
     },
     JevExtract {
-        #[arg(long, default_value = ".")] repo: PathBuf,
-        #[arg(long, default_value = "jev-only")] vram_mode: String,
-        #[arg(long, default_value = "zena")] jev_preset: String,
-        #[arg(long)] raon_model_dir: Option<PathBuf>,
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        #[arg(long, default_value = "jev-only")]
+        vram_mode: String,
+        #[arg(long, default_value = "zena")]
+        jev_preset: String,
+        #[arg(long)]
+        raon_model_dir: Option<PathBuf>,
     },
-    Replay { #[arg(long)] trace: PathBuf },
+    JevServe {
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        #[arg(long, default_value_t = 8765)]
+        port: u16,
+        #[arg(long, default_value = "jev-only")]
+        vram_mode: String,
+        #[arg(long, default_value = "zena")]
+        jev_preset: String,
+        #[arg(long)]
+        raon_model_dir: Option<PathBuf>,
+        #[arg(long, default_value = "off")]
+        rag: String,
+    },
+    Replay {
+        #[arg(long)]
+        trace: PathBuf,
+    },
 }
 
 fn parse_split(s: &str) -> Result<SplitKind> {
@@ -110,7 +214,11 @@ fn parse_split(s: &str) -> Result<SplitKind> {
 
 fn guard(split: &str, seed: Option<u64>, seal: bool) -> Result<(SplitKind, u64)> {
     let sp = parse_split(split)?;
-    let seed = seed.unwrap_or(if sp == SplitKind::Holdout { UI_NN_HOLDOUT_SEED } else { UI_NN_DIAG_SEED });
+    let seed = seed.unwrap_or(if sp == SplitKind::Holdout {
+        UI_NN_HOLDOUT_SEED
+    } else {
+        UI_NN_DIAG_SEED
+    });
     enforce_split_seed_guard(sp, seed, seal)?;
     Ok((sp, seed))
 }
@@ -134,15 +242,32 @@ fn row(ok: Option<bool>, name: &str, detail: &str) -> bool {
 
 fn doctor(repo: &Path) -> Result<i32> {
     let mut all = true;
-    all &= row(Some(repo.join("server").join("app.py").exists()), "repo/server/app.py", &repo.display().to_string());
+    all &= row(
+        Some(repo.join("server").join("app.py").exists()),
+        "repo/server/app.py",
+        &repo.display().to_string(),
+    );
     let rom = repo.join("rom.gba");
     match std::fs::read(&rom) {
         Ok(b) => {
             let hdr_ok = b.len() >= 0xB0 && &b[0xAC..0xB0] == [b'B', b'P', b'E', b'E'].as_slice();
-            all &= row(Some(b.len() == 16 * 1024 * 1024 && hdr_ok), "rom.gba", &format!("{} B, game code {:?}, sha256 {}", b.len(), String::from_utf8_lossy(&b[0xAC..0xB0]), pp_bench::sha256_hex(&b)));
+            all &= row(
+                Some(b.len() == 16 * 1024 * 1024 && hdr_ok),
+                "rom.gba",
+                &format!(
+                    "{} B, game code {:?}, sha256 {}",
+                    b.len(),
+                    String::from_utf8_lossy(&b[0xAC..0xB0]),
+                    pp_bench::sha256_hex(&b)
+                ),
+            );
         }
         Err(_) => {
-            row(None, "rom.gba", "not present (only needed by the Python server)");
+            row(
+                None,
+                "rom.gba",
+                "not present (only needed by the Python server)",
+            );
         }
     }
     let models = repo.join("custom-rust").join("models");
@@ -162,7 +287,8 @@ fn doctor(repo: &Path) -> Result<i32> {
         let res: Result<String> = (|| {
             let n_tensors = validate_safetensors_f32_only(&p)?;
             if name.starts_with("raon_gemma_metric_head") {
-                let n = RaonGemmaMetricHead::load_safetensors(pp_model::CpuBackend, &p)?.param_count();
+                let n =
+                    RaonGemmaMetricHead::load_safetensors(pp_model::CpuBackend, &p)?.param_count();
                 if let Some(exp) = expect {
                     if n != exp {
                         bail!("param_count {n} != expected {exp}");
@@ -193,16 +319,30 @@ fn doctor(repo: &Path) -> Result<i32> {
             Err(e) => all &= row(Some(false), name, &format!("{e:#}")),
         }
     }
-    let bank = repo.join("custom-rust").join("shards").join("poke_bank.gdt1");
-    match std::fs::read(&bank).ok().and_then(|b| gdt1_from_bytes(&b).ok()) {
+    let bank = repo
+        .join("custom-rust")
+        .join("shards")
+        .join("poke_bank.gdt1");
+    match std::fs::read(&bank)
+        .ok()
+        .and_then(|b| gdt1_from_bytes(&b).ok())
+    {
         Some(b) => {
-            all &= row(Some(!b.entries.is_empty()), "poke_bank.gdt1", &format!("{} entries, dim {}", b.entries.len(), b.dim));
+            all &= row(
+                Some(!b.entries.is_empty()),
+                "poke_bank.gdt1",
+                &format!("{} entries, dim {}", b.entries.len(), b.dim),
+            );
         }
         None => {
             row(None, "poke_bank.gdt1", "missing/unreadable");
         }
     }
-    row(Some(!gpu_label.ends_with("Cpu")), "candle-rocm-vulkan GPU", &gpu_label);
+    row(
+        Some(!gpu_label.ends_with("Cpu")),
+        "candle-rocm-vulkan GPU",
+        &gpu_label,
+    );
     let a = suite_audit(&ctx_for(repo, SplitKind::Diag, UI_NN_DIAG_SEED, false));
     all &= row(Some(a.passed), "POKE-G1 audit", &format!("{:?}", a.metrics));
     Ok(if all { 0 } else { 1 })
@@ -226,7 +366,16 @@ fn next_button(plan: &PathPlan, pos: (u32, u32)) -> Button {
 fn plan_for(pos: (u32, u32), virt: &HashSet<(u32, u32)>) -> Option<PathPlan> {
     let grid = TileGrid::new(10, 9);
     let none: HashSet<(u32, u32)> = HashSet::new();
-    local_astar(&grid, pos, GOAL, QuotaMode::SafeDetourD, &[], &none, virt, &none)
+    local_astar(
+        &grid,
+        pos,
+        GOAL,
+        QuotaMode::SafeDetourD,
+        &[],
+        &none,
+        virt,
+        &none,
+    )
 }
 
 fn serve_bridge(mock: bool, game: &str, max_steps: usize, trace: Option<PathBuf>) -> Result<i32> {
@@ -249,7 +398,10 @@ fn serve_bridge(mock: bool, game: &str, max_steps: usize, trace: Option<PathBuf>
     let (mut steps, mut faults, mut reached) = (0u32, 0u32, false);
     for _ in 0..max_steps {
         let st = client.mcp_get_game_state()?;
-        let pos = (st["player"]["position"]["x"].as_u64().context("x")? as u32, st["player"]["position"]["y"].as_u64().context("y")? as u32);
+        let pos = (
+            st["player"]["position"]["x"].as_u64().context("x")? as u32,
+            st["player"]["position"]["y"].as_u64().context("y")? as u32,
+        );
         if pos == GOAL {
             reached = true;
             break;
@@ -280,7 +432,10 @@ fn serve_bridge(mock: bool, game: &str, max_steps: usize, trace: Option<PathBuf>
         let faulted = tracker.get(id).map(|t| t.state) == Some(TxState::Fault);
         let mut survivors = vec![format!("pos:{},{}", pos.0, pos.1)];
         survivors.extend({
-            let mut v: Vec<_> = virt.iter().map(|c| format!("virt:{},{}", c.0, c.1)).collect();
+            let mut v: Vec<_> = virt
+                .iter()
+                .map(|c| format!("virt:{},{}", c.0, c.1))
+                .collect();
             v.sort();
             v
         });
@@ -295,7 +450,11 @@ fn serve_bridge(mock: bool, game: &str, max_steps: usize, trace: Option<PathBuf>
                 resolved_plane: "deterministic".into(),
                 action_generation: steps as u64,
                 micro_steps: vec![format!("{btn:?}")],
-                error: if faulted { Some("fault: invisible wall".into()) } else { None },
+                error: if faulted {
+                    Some("fault: invisible wall".into())
+                } else {
+                    None
+                },
                 ..Default::default()
             })?;
         }
@@ -353,11 +512,20 @@ fn synth_shards(out: &Path, split: &str, seed: Option<u64>, seal: bool) -> Resul
         (s.wrapping_mul(0x2545F4914F6CDD1D) >> 40) as f32 / (1u64 << 24) as f32 - 0.5
     };
     let entries = (0..8u8)
-        .map(|i| Gdt1Entry { role_id: i % 5, mode_group: i, bank_cohesion_f32: 0.5, key_hash: 0x100 + i as u64, vec_f32: unit_64(&(0..768).map(|_| rnd()).collect::<Vec<_>>()) })
+        .map(|i| Gdt1Entry {
+            role_id: i % 5,
+            mode_group: i,
+            bank_cohesion_f32: 0.5,
+            key_hash: 0x100 + i as u64,
+            vec_f32: unit_64(&(0..768).map(|_| rnd()).collect::<Vec<_>>()),
+        })
         .collect();
     let bank = Gdt1Bank { dim: 768, entries };
     std::fs::write(out.join("synth_bank.gdt1"), gdt1_to_bytes(&bank)?)?;
-    println!("synth-shards: wrote synth_bank.gdt1 (seed {seed}) to {}", out.display());
+    println!(
+        "synth-shards: wrote synth_bank.gdt1 (seed {seed}) to {}",
+        out.display()
+    );
     Ok(0)
 }
 
@@ -377,44 +545,190 @@ fn run() -> Result<i32> {
             println!("{}", serde_json::to_string_pretty(&r)?);
             Ok(if r.passed { 0 } else { 1 })
         }
-        Cmd::SynthShards { out, split, seed, release_seal } => synth_shards(&out, &split, seed, release_seal),
-        Cmd::Bench { suite, split, seed, release_seal, parity_dir, output } => {
+        Cmd::SynthShards {
+            out,
+            split,
+            seed,
+            release_seal,
+        } => synth_shards(&out, &split, seed, release_seal),
+        Cmd::Bench {
+            suite,
+            split,
+            seed,
+            release_seal,
+            parity_dir,
+            output,
+        } => {
             let (sp, seed) = guard(&split, seed, release_seal)?;
             let mut c = BenchCtx::from_manifest_dir(sp, seed, release_seal);
             c.parity_dir = parity_dir;
             let reports = run_suite(&suite, &c)?;
             for r in &reports {
-                println!("{} {:<34} {}", r.gate, r.scenario, if r.passed { "PASS" } else { "FAIL" });
+                println!(
+                    "{} {:<34} {}",
+                    r.gate,
+                    r.scenario,
+                    if r.passed { "PASS" } else { "FAIL" }
+                );
             }
             if let Some(o) = output {
                 write_reports(&o, &reports)?;
             }
-            Ok(if reports.iter().all(|r| r.passed) { 0 } else { 1 })
+            Ok(if reports.iter().all(|r| r.passed) {
+                0
+            } else {
+                1
+            })
         }
-        Cmd::ServeBridge { mock, url, repo, game, max_steps, trace, cognitive_url, vram_mode, jev_preset, raon_model_dir, rag } => {
+        Cmd::ServeBridge {
+            mock,
+            url,
+            repo,
+            game,
+            max_steps,
+            trace,
+            cognitive_url,
+            vram_mode,
+            jev_preset,
+            raon_model_dir,
+            rag,
+        } => {
             if mock {
                 serve_bridge(mock, &game, max_steps, trace)
             } else {
-                pilot::run_live_bridge(&url, &repo, max_steps, trace.as_deref(), cognitive_url, parse_vram_mode(&vram_mode)?, &jev_preset, rag == "on", raon_model_dir.as_deref())
+                pilot::run_live_bridge(
+                    &url,
+                    &repo,
+                    max_steps,
+                    trace.as_deref(),
+                    cognitive_url,
+                    parse_vram_mode(&vram_mode)?,
+                    &jev_preset,
+                    rag == "on",
+                    raon_model_dir.as_deref(),
+                )
             }
         }
-        Cmd::EmeraldSplits { url, repo, stage } => pilot::run_emerald_splits(&url, &repo, stage.as_deref()),
-        Cmd::Track2Speedrun { url, repo, offsets, cognitive_url, vram_mode, jev_preset, raon_model_dir, rag } => {
+        Cmd::EmeraldSplits { url, repo, stage } => {
+            pilot::run_emerald_splits(&url, &repo, stage.as_deref())
+        }
+        Cmd::Track2Speedrun {
+            url,
+            repo,
+            offsets,
+            cognitive_url,
+            vram_mode,
+            jev_preset,
+            raon_model_dir,
+            rag,
+        } => {
             let offs: Vec<u32> = offsets
                 .split(',')
                 .filter_map(|s| s.trim().parse().ok())
                 .collect();
-            pilot::run_track2_speedrun(&url, &repo, &offs, cognitive_url, parse_vram_mode(&vram_mode)?, &jev_preset, rag == "on", raon_model_dir.as_deref())
+            pilot::run_track2_speedrun(
+                &url,
+                &repo,
+                &offs,
+                cognitive_url,
+                parse_vram_mode(&vram_mode)?,
+                &jev_preset,
+                rag == "on",
+                raon_model_dir.as_deref(),
+            )
         }
-        Cmd::FullGame { url, repo, cognitive_url, max_iters, vram_mode, jev_preset, raon_model_dir, rag } => {
-            pilot::run_live_bridge(&url, &repo, max_iters, None, cognitive_url, parse_vram_mode(&vram_mode)?, &jev_preset, rag == "on", raon_model_dir.as_deref())
-        }
-        Cmd::JevVerify { repo, vram_mode, jev_preset, raon_model_dir, limit } => {
-            pilot::run_jev_verify(&repo, parse_vram_mode(&vram_mode)?, &jev_preset, raon_model_dir.as_deref(), limit)
-        }
-        Cmd::JevExtract { repo, vram_mode, jev_preset, raon_model_dir } => {
-            pilot::run_jev_extract(&repo, parse_vram_mode(&vram_mode)?, &jev_preset, raon_model_dir.as_deref())
-        }
+        Cmd::FullGame {
+            url,
+            repo,
+            cognitive_url,
+            max_iters,
+            vram_mode,
+            jev_preset,
+            raon_model_dir,
+            rag,
+        } => pilot::run_live_bridge(
+            &url,
+            &repo,
+            max_iters,
+            None,
+            cognitive_url,
+            parse_vram_mode(&vram_mode)?,
+            &jev_preset,
+            rag == "on",
+            raon_model_dir.as_deref(),
+        ),
+        Cmd::StageRun {
+            url,
+            repo,
+            stage_name,
+            load_state,
+            offset_frames,
+            target_badges,
+            target_champion,
+            save_next_state,
+            report_out,
+            max_iters,
+            cognitive_url,
+            vram_mode,
+            jev_preset,
+            raon_model_dir,
+            rag,
+        } => pilot::run_stage(
+            &url,
+            &repo,
+            &stage_name,
+            load_state.as_deref(),
+            offset_frames,
+            target_badges,
+            target_champion,
+            save_next_state.as_deref(),
+            report_out.as_deref(),
+            max_iters,
+            cognitive_url,
+            parse_vram_mode(&vram_mode)?,
+            &jev_preset,
+            rag == "on",
+            raon_model_dir.as_deref(),
+        ),
+        Cmd::JevVerify {
+            repo,
+            vram_mode,
+            jev_preset,
+            raon_model_dir,
+            limit,
+        } => pilot::run_jev_verify(
+            &repo,
+            parse_vram_mode(&vram_mode)?,
+            &jev_preset,
+            raon_model_dir.as_deref(),
+            limit,
+        ),
+        Cmd::JevExtract {
+            repo,
+            vram_mode,
+            jev_preset,
+            raon_model_dir,
+        } => pilot::run_jev_extract(
+            &repo,
+            parse_vram_mode(&vram_mode)?,
+            &jev_preset,
+            raon_model_dir.as_deref(),
+        ),
+        Cmd::JevServe {
+            repo,
+            port,
+            vram_mode,
+            jev_preset,
+            raon_model_dir,
+            rag,
+        } => pilot::run_jev_serve(
+            &repo,
+            port,
+            parse_vram_mode(&vram_mode)?,
+            &jev_preset,
+            rag == "on",
+            raon_model_dir.as_deref(),
+        ),
         Cmd::Replay { trace } => replay(&trace),
     }
 }

@@ -10,12 +10,15 @@ v4 improvements over v3:
 - Keeps `memory_lock` around `load_state` & HTTP `get_comprehensive_state`, and fast PNG `compress_level=1`.
 """
 import io
+import json
 import threading
 import time as _real_time
 
 import numpy as _np
 from PIL import Image as _PILImage
 
+import mgba.core as _mgba_core
+from mgba._pylib import ffi as _mgba_ffi
 import pokemon_env.emulator as _pe_emu
 import pokemon_env.memory_reader as _pe_mr
 import server.app as _sa
@@ -23,6 +26,141 @@ import utils.mapping.map_stitcher as _ms
 import utils.mapping.porymap_json_builder as _pjb
 import utils.mapping.porymap_state as _ps
 import utils.state_formatter as _sf
+
+
+# Porymap's static object table keeps template coordinates even after scripts
+# move an NPC (e.g. a story NPC relocated on map transition). The upstream
+# formatter matches runtime objects but appends the static dict unchanged, so
+# the agent can interact with a ghost tile. Reconcile coordinates here in the
+# untracked launcher, keeping AR-01 upstream files untouched.
+_orig_ps_format = _ps._format_porymap_info
+
+
+def _norm_local_id(value):
+    return str(value or "").strip().upper()
+
+
+def _runtime_xy(obj):
+    return obj.get("current_x", obj.get("x")), obj.get("current_y", obj.get("y"))
+
+
+def _reconciled_ps_format(*args, **kwargs):
+    result = _orig_ps_format(*args, **kwargs)
+    runtime = kwargs.get("runtime_object_events")
+    if runtime is None and len(args) >= 5:
+        runtime = args[4]
+    if not runtime or not getattr(result, "json_map", None):
+        return result
+
+    static_objects = list(result.json_map.get("objects") or [])
+    runtime_objects = []
+    for robj in runtime:
+        rx, ry = _runtime_xy(robj)
+        if isinstance(rx, int) and isinstance(ry, int):
+            runtime_objects.append((robj, rx, ry))
+
+    objects = []
+    if runtime_objects:
+        same_count = len(runtime_objects) == len(static_objects)
+        remaining = list(static_objects)
+        for idx, (robj, rx, ry) in enumerate(runtime_objects):
+            if same_count:
+                # Runtime object events and static templates normally share
+                # template order. This also recovers script-moved NPCs whose
+                # local_id is numeric at runtime but symbolic in Porymap.
+                merged = dict(static_objects[idx])
+                merged["x"], merged["y"] = rx, ry
+                objects.append(merged)
+                continue
+
+            match_idx = None
+            rid = _norm_local_id(robj.get("local_id"))
+            if rid:
+                for j, sobj in enumerate(remaining):
+                    if _norm_local_id(sobj.get("local_id")) == rid:
+                        match_idx = j
+                        break
+            if match_idx is None:
+                best = None
+                for j, sobj in enumerate(remaining):
+                    sx, sy = sobj.get("x"), sobj.get("y")
+                    if not isinstance(sx, int) or not isinstance(sy, int):
+                        continue
+                    dist = abs(rx - sx) + abs(ry - sy)
+                    if dist <= 2 and (best is None or dist < best[0]):
+                        best = (dist, j)
+                if best is not None:
+                    match_idx = best[1]
+            if match_idx is not None:
+                sobj = remaining.pop(match_idx)
+                merged = dict(sobj)
+                merged["x"], merged["y"] = rx, ry
+            else:
+                merged = {
+                    "x": rx,
+                    "y": ry,
+                    "graphics_id": robj.get("graphics_id", ""),
+                    "movement_type": robj.get("movement_type", ""),
+                    "trainer_type": "TRAINER_TYPE_NONE",
+                    "range_x": 0,
+                    "range_y": 0,
+                }
+            objects.append(merged)
+        result.json_map["objects"] = objects
+
+    for idx, part in enumerate(result.context_parts[:-1]):
+        if part.strip() == "Map Data (JSON):":
+            try:
+                payload = json.loads(result.context_parts[idx + 1])
+                payload["objects"] = objects
+                result.context_parts[idx + 1] = json.dumps(payload, indent=2)
+            except Exception:
+                pass
+            break
+    return result
+
+
+_sf._format_porymap_info = _reconciled_ps_format
+
+
+# The canonical gObjectEvents reader can be empty on some save states even
+# though the save-block scan finds valid active objects. Fall back to that
+# scan so script-moved NPCs are visible to the reconciler above.
+_orig_read_object_events = _pe_mr.PokemonEmeraldReader.read_object_events
+
+
+def _fallback_read_object_events(self):
+    events = _orig_read_object_events(self)
+    if events:
+        return events
+    try:
+        coords = self.read_coordinates()
+        if not coords:
+            return []
+        px, py = int(coords[0]), int(coords[1])
+        scanned = self._read_saveblock_object_events(px, py)
+        scanned = [o for o in scanned if o.get("active", 1)]
+        return self._filter_door_false_positives(scanned, px, py)
+    except Exception:
+        return []
+
+
+_pe_mr.PokemonEmeraldReader.read_object_events = _fallback_read_object_events
+
+_orig_cb_init = _mgba_core.CoreCallbacks.__init__
+
+
+def _safe_cb_init(self):
+    _orig_cb_init(self)
+    # libmgba's mCorePythonCallbackCreate uses malloc(0x48) without zeroing
+    # shutdown (+0x28), savedataUpdated (+0x38), and alarm (+0x40), causing
+    # native SIGSEGV (NX fault) when GBA/RTC/savedata/shutdown invokes them.
+    self.context.shutdown = _mgba_ffi.NULL
+    self.context.savedataUpdated = _mgba_ffi.NULL
+    self.context.alarm = _mgba_ffi.NULL
+
+
+_mgba_core.CoreCallbacks.__init__ = _safe_cb_init
 
 _orig_sleep = _real_time.sleep
 _orig_print = print
@@ -64,9 +202,6 @@ class _FastTime:
             else:
                 _orig_sleep(0)
             return
-        if sec <= 1.1:
-            _orig_sleep(0.10)
-            return
         _orig_sleep(sec)
 
     def __getattr__(self, name: str):
@@ -75,6 +210,7 @@ class _FastTime:
 
 # 1. Patch module-level time, FPS target, cache TTL, and unused streaming/stitcher overhead
 _sa.time = _FastTime()
+_sa.memory_lock = threading.RLock()
 _sa.fps = 100000
 _sa._state_cache_ttl = 0.0
 _sa.ENABLE_MAP_STITCHER = False
@@ -103,23 +239,26 @@ def _turbo_step_environment(actions_pressed):
     global _frame_idx, _last_obs_ts, _was_busy
     _frame_idx += 1
     busy_now = _is_busy() or bool(actions_pressed)
+    core = getattr(_sa.env, "core", None)
+    intro = _in_intro()
     extra = 0
-    if actions_pressed and _sa.action_frames_remaining >= 2:
-        extra = _sa.action_frames_remaining - 1
-        _sa.action_frames_remaining = 1
-    elif not actions_pressed and _sa.action_frames_remaining == 0 and _sa.release_frames_remaining >= 2:
-        extra = _sa.release_frames_remaining - 1
-        _sa.release_frames_remaining = 1
+    if not intro and core is not None:
+        if actions_pressed and _sa.action_frames_remaining >= 2:
+            extra = _sa.action_frames_remaining - 1
+            _sa.action_frames_remaining = 1
+        elif not actions_pressed and _sa.action_frames_remaining == 0 and _sa.release_frames_remaining >= 2:
+            extra = _sa.release_frames_remaining - 1
+            _sa.release_frames_remaining = 1
 
     near_end = (
-        not _sa.action_queue
+        _sa.current_action is None
+        and not _sa.action_queue
         and _sa.action_frames_remaining <= 1
         and _sa.release_frames_remaining <= 1
     )
     with _sa.memory_lock:
-        core = getattr(_sa.env, "core", None)
         v = getattr(getattr(core, "_native", None), "video", None)
-        if extra > 0 and not _in_intro() and core is not None:
+        if extra > 0 and not intro and core is not None:
             if v is not None:
                 v.frameskip = 49
             key_codes = [
@@ -129,8 +268,16 @@ def _turbo_step_environment(actions_pressed):
             ]
             for kc in key_codes:
                 core.add_keys(kc)
-            for _ in range(1 + extra):
+            if near_end:
+                for _ in range(extra):
+                    core.run_frame()
+                if v is not None:
+                    v.frameskip = 0
+                    v.frameskipCounter = 0
                 core.run_frame()
+            else:
+                for _ in range(1 + extra):
+                    core.run_frame()
             for kc in key_codes:
                 core.clear_keys(kc)
             if hasattr(_sa.env, "_cached_state"):
@@ -141,7 +288,7 @@ def _turbo_step_environment(actions_pressed):
                 if getattr(_sa.env, "memory_reader", None):
                     _sa.env.memory_reader.clear_dialogue_cache_on_button_press()
             _sa.frame_count_since_log += extra
-        elif extra == 0 and not busy_now and not _in_intro() and core is not None:
+        elif extra == 0 and not busy_now and not intro and core is not None:
             if v is not None:
                 v.frameskip = 7
             for _ in range(7):
@@ -169,7 +316,7 @@ def _turbo_step_environment(actions_pressed):
                 pass
 
     now_mono = _real_time.monotonic()
-    if extra == 0 and near_end and (_was_busy or busy_now or _in_intro() or (now_mono - _last_obs_ts) >= 0.008):
+    if near_end and (extra > 0 or _was_busy or busy_now or intro or (now_mono - _last_obs_ts) >= 0.008):
         _last_obs_ts = now_mono
         try:
             with _sa.memory_lock:
@@ -211,7 +358,7 @@ def _cached_build_json_map_for_llm(map_name, pokeemerald_root, badge_count=0, *a
 _pjb.build_json_map_for_llm = _cached_build_json_map_for_llm
 
 _PORYMAP_INFO_CACHE = {}
-_orig_format_porymap_info = _ps._format_porymap_info
+_orig_format_porymap_info = _reconciled_ps_format
 
 
 def _cached_format_porymap_info(location_name, player_coords, memory_reader=None, runtime_object_events=None, *args, **kwargs):
@@ -228,17 +375,19 @@ def _cached_format_porymap_info(location_name, player_coords, memory_reader=None
     badges = 0
     try:
         if memory_reader is not None and hasattr(memory_reader, "read_badges"):
-            b = memory_reader.read_badges()
+            with _sa.memory_lock:
+                b = memory_reader.read_badges()
             badges = len(b) if isinstance(b, (list, tuple, set)) else int(b or 0)
     except Exception:
         badges = 0
     key = (str(location_name), tuple(player_coords) if player_coords else None, badges, ev_sig)
     res = _PORYMAP_INFO_CACHE.get(key)
     if res is None:
-        res = _orig_format_porymap_info(
-            location_name, player_coords, memory_reader=memory_reader,
-            runtime_object_events=runtime_object_events,
-        )
+        with _sa.memory_lock:
+            res = _orig_format_porymap_info(
+                location_name, player_coords, memory_reader=memory_reader,
+                runtime_object_events=runtime_object_events,
+            )
         if res is not None:
             if len(_PORYMAP_INFO_CACHE) >= 256:
                 _PORYMAP_INFO_CACHE.clear()
@@ -272,12 +421,77 @@ def _locked_load_state(self, *args, **kwargs):
         res = _orig_load_state(self, *args, **kwargs)
         self._cached_state_time = 0.0
         self._cached_state = None
+        mr = getattr(self, "memory_reader", None)
+        if mr is not None:
+            mr._last_layout_sig = None
+            mr._cached_behaviors_layout_sig = None
         _last_obs_ts = 0.0
         _was_busy = True
         return res
 
 
 _pe_emu.EmeraldEmulator.load_state = _locked_load_state
+
+
+def _sync_layout_cache(reader):
+    if reader is None:
+        return None
+    layout_base = reader.get_map_layout_base_address()
+    if not layout_base:
+        return None
+    primary_addr, secondary_addr = reader.get_tileset_pointers(layout_base)
+    sig = (layout_base, primary_addr, secondary_addr)
+    if sig != getattr(reader, "_last_layout_sig", None):
+        reader.invalidate_map_cache(clear_buffer_address=True)
+        reader._cached_behaviors_layout_sig = None
+        reader._last_layout_sig = sig
+    return sig
+
+
+_orig_invalidate_map_cache = _pe_mr.PokemonEmeraldReader.invalidate_map_cache
+
+
+def _synced_invalidate_map_cache(self, clear_buffer_address=True):
+    _orig_invalidate_map_cache(self, clear_buffer_address=clear_buffer_address)
+    self._cached_behaviors_layout_sig = None
+
+
+_pe_mr.PokemonEmeraldReader.invalidate_map_cache = _synced_invalidate_map_cache
+
+_orig_read_map = _pe_mr.PokemonEmeraldReader.read_map
+
+
+def _synced_read_map(self, state):
+    _sync_layout_cache(self)
+    return _orig_read_map(self, state)
+
+
+_pe_mr.PokemonEmeraldReader.read_map = _synced_read_map
+
+_orig_get_all_metatile_behaviors = _pe_mr.PokemonEmeraldReader.get_all_metatile_behaviors
+
+
+def _synced_get_all_metatile_behaviors(self):
+    try:
+        sig = _sync_layout_cache(self)
+        if sig is None:
+            return []
+        if getattr(self, "_cached_behaviors_layout_sig", None) == sig and self._cached_behaviors is not None:
+            return self._cached_behaviors
+        primary_addr, secondary_addr = sig[1], sig[2]
+        all_behaviors = []
+        if primary_addr:
+            all_behaviors.extend(self.read_metatile_behaviors_from_tileset(primary_addr, 0x200))
+        if secondary_addr:
+            all_behaviors.extend(self.read_metatile_behaviors_from_tileset(secondary_addr, 0x200))
+        self._cached_behaviors = all_behaviors
+        self._cached_behaviors_layout_sig = sig
+        return all_behaviors
+    except Exception:
+        return _orig_get_all_metatile_behaviors(self)
+
+
+_pe_mr.PokemonEmeraldReader.get_all_metatile_behaviors = _synced_get_all_metatile_behaviors
 
 _orig_get_state = _pe_emu.EmeraldEmulator.get_comprehensive_state
 
@@ -290,6 +504,23 @@ def _fast_get_state(self, screenshot=None):
 
 
 _pe_emu.EmeraldEmulator.get_comprehensive_state = _fast_get_state
+
+
+def _wrap_locked(cls, attr):
+    orig = getattr(cls, attr, None)
+    if orig is None:
+        return
+
+    def _locked(self, *args, **kwargs):
+        with _sa.memory_lock:
+            return orig(self, *args, **kwargs)
+
+    setattr(cls, attr, _locked)
+
+
+for _m in ("get_screenshot", "get_party_pokemon", "get_location", "get_money", "get_coordinates"):
+    _wrap_locked(_pe_emu.EmeraldEmulator, _m)
+_wrap_locked(_pe_mr.PokemonEmeraldReader, "read_badges")
 
 # 6. Fast lossless PNG encoding (compress_level=1) for in-memory HTTP frame/state responses
 _orig_pil_save = _PILImage.Image.save

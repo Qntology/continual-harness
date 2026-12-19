@@ -2,8 +2,8 @@
  "summary": {
   "yesno_count": 217,
   "yesno_main_story": 138,
-  "yesno_yes": 196,
-  "yesno_no": 21,
+  "yesno_yes": 207,
+  "yesno_no": 10,
   "engine_global_yesno": 14,
   "multichoice_count": 156,
   "multichoice_main_story": 55,
@@ -460,7 +460,7 @@
    "script": "BattleFrontier_Lounge6_EventScript_Trader",
    "text_label": "BattleFrontier_Lounge6_Text_WouldYouLikeToTrade",
    "text": "My POKéMON is a {STR_VAR_2}. Do you know it? It's quite cute and rather nice. This little one, I could trade with pride! Would you like to trade me a {STR_VAR_1} for my {STR_VAR_2}?",
-   "policy": "NO",
+   "policy": "YES",
    "is_postgame": true
   },
   {
@@ -748,7 +748,7 @@
    "script": "LilycoveCity_MoveDeletersHouse_EventScript_MoveDeleter",
    "text_label": "LilycoveCity_MoveDeletersHouse_Text_ICanMakeMonForgetMove",
    "text": "Uh… Oh, yes, I'm the MOVE DELETER. I can make POKéMON forget their moves. Would you like me to do that?",
-   "policy": "NO",
+   "policy": "YES",
    "is_postgame": false
   },
   {
@@ -756,7 +756,7 @@
    "script": "LilycoveCity_MoveDeletersHouse_EventScript_ChooseMonAndMoveToForget",
    "text_label": "LilycoveCity_MoveDeletersHouse_Text_MonsMoveShouldBeForgotten",
    "text": "Hm! {STR_VAR_1}'s {STR_VAR_2}? That move should be forgotten?",
-   "policy": "NO",
+   "policy": "YES",
    "is_postgame": false
   },
   {
@@ -764,7 +764,7 @@
    "script": "LilycoveCity_PokemonTrainerFanClub_EventScript_CancelGiveOpinion",
    "text_label": "LilycoveCity_PokemonTrainerFanClub_Text_HaveYouForgottenTrainer",
    "text": "",
-   "policy": "NO",
+   "policy": "YES",
    "is_postgame": false
   },
   {
@@ -772,7 +772,7 @@
    "script": "LilycoveCity_PokemonTrainerFanClub_EventScript_CancelRateTrainer",
    "text_label": "LilycoveCity_PokemonTrainerFanClub_Text_HaveYouForgottenTrainer2",
    "text": "",
-   "policy": "NO",
+   "policy": "YES",
    "is_postgame": false
   },
   {
@@ -940,7 +940,7 @@
    "script": "MauvilleCity_House2_EventScript_AskToTradeForHarborMail",
    "text_label": "MauvilleCity_House2_Text_TradeHarborMailForCoinCase",
    "text": "Oh! You have HARBOR MAIL? Will you trade it for a COIN CASE?",
-   "policy": "NO",
+   "policy": "YES",
    "is_postgame": false
   },
   {
@@ -1044,7 +1044,7 @@
    "script": "MtPyre_Summit_EventScript_OldMan",
    "text_label": "MtPyre_Summit_Text_WillYouHearOutMyTale",
    "text": "MT. PYRE is where we calm the spirits of POKéMON that have passed on… This is a high place where one can see all of HOENN… The disembodied spirits of POKéMON must find solace here… Is it coincidence that you are here… Will you hear out my tale? A tale long told in the HOENN region?",
-   "policy": "NO",
+   "policy": "YES",
    "is_postgame": false
   },
   {
@@ -1220,7 +1220,7 @@
    "script": "Route104_MrBrineysHouse_EventScript_SailingIntro",
    "text_label": "Route104_MrBrineysHouse_Text_ItsYouLetsSailToDewford",
    "text": "Hm? You're {PLAYER}{KUN}! You saved my darling PEEKO! We owe so much to you! What's that? You want to sail with me? Hmhm… You have a LETTER bound for DEWFORD and a package for SLATEPORT, then? Quite the busy life you must lead! But, certainly, what you're asking is no problem at all. You've come to the right man! We'll set sail for DEWFORD.",
-   "policy": "NO",
+   "policy": "YES",
    "is_postgame": false
   },
   {
@@ -1292,7 +1292,7 @@
    "script": "Route111_OldLadysRestStop_EventScript_OldLady",
    "text_label": "Route111_OldLadysRestStop_Text_RestUpHere",
    "text": "Oh, dear, dear. Aren't your POKéMON exhausted? If you'd like, rest up here. That's a fine idea! You should do that.",
-   "policy": "NO",
+   "policy": "YES",
    "is_postgame": false
   },
   {
@@ -1300,7 +1300,7 @@
    "script": "Route111_OldLadysRestStop_EventScript_Rest",
    "text_label": "Route111_OldLadysRestStop_Text_StillTiredTakeAnotherRest",
    "text": "Oh, dear, dear. Are your POKéMON still tired? You should take another rest here. That's a fine idea. You should do that.",
-   "policy": "NO",
+   "policy": "YES",
    "is_postgame": false
   },
   {
@@ -1668,7 +1668,7 @@
    "script": "SlateportCity_NameRatersHouse_EventScript_RateMonNickname",
    "text_label": "SlateportCity_NameRatersHouse_Text_FineNameSuggestBetterOne",
    "text": "Hmmm… {STR_VAR_1}, is it? That is quite a fine name you bestowed. But! What say you, if I were to suggest a slightly better name?",
-   "policy": "NO",
+   "policy": "YES",
    "is_postgame": false
   },
   {

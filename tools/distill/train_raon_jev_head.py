@@ -1,6 +1,7 @@
 """Train 2-layer L2-norm Cosine RaonJevHead (F32, HIDDEN=1536, MLP=512, QK_DIM=256) + Vulkan fallback RaonJevStudent.
 
-Uses stratified split over (category, gold_prefix, ev) on ALREADY-extracted `hoenn_jev_cache.npz` (zero re-extraction!).
+Uses the dataset's leak-resistant fold assignments on ALREADY-extracted `hoenn_jev_cache.npz`
+(zero re-extraction). The current candidate split is canonical-map-disjoint.
 """
 from __future__ import annotations
 
@@ -171,12 +172,24 @@ def main() -> int:
     groups = defaultdict(list)
     for i, r in enumerate(rows):
         pair = (r["category"], r["gold_opt"])
-        gk = pair if gold_counts[pair] >= 4 else (r["category"], r["gold_opt"].split(":")[0], r["facts"].get("ev", ""))
+        gk = r.get("split_group")
+        if not gk:
+            gk = pair if gold_counts[pair] >= 4 else (r["category"], r["gold_opt"].split(":")[0], r["facts"].get("ev", ""))
         groups[gk].append(i)
     tr_idx, va_idx = [], []
-    for gk, idxs in sorted(groups.items()):
+    for gk, idxs in sorted(groups.items(), key=lambda kv: str(kv[0])):
         idxs = list(idxs)
         rng.shuffle(idxs)
+        if isinstance(gk, str) and gk.startswith(("fold_", "wg_fold_")):
+            # Hold out an entire scenario/map fold. This keeps option-order
+            # variants and repeated scripts on the same side of the split and
+            # measures generalization to unseen maps/scenarios.
+            fold = int(gk.rsplit("_", 1)[1])
+            if fold == 0:
+                va_idx.extend(idxs)
+            else:
+                tr_idx.extend(idxs)
+            continue
         n_va = max(1, len(idxs) // 5) if len(idxs) >= 2 else 0
         va_idx.extend(idxs[:n_va])
         tr_idx.extend(idxs[n_va:])
@@ -211,6 +224,7 @@ def main() -> int:
     epochs = 180
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
     best_score, best_head_sd = (-1.0, -1.0), None
+    best_epoch = epochs
     ls_eps = 0.02
     margin = 0.05
 
@@ -245,11 +259,13 @@ def main() -> int:
                 min_cat = min(ch[c] / max(1, ct[c]) for c in CATS)
             if (acc, min_cat) >= best_score:
                 best_score = (acc, min_cat)
+                best_epoch = ep + 1
                 best_head_sd = copy.deepcopy(head.state_dict())
 
     head.load_state_dict(best_head_sd)
     head.eval()
     cat_hits, cat_tot = defaultdict(int), defaultdict(int)
+    wg_hits, wg_tot = 0, 0
     va_probs, va_golds = [], []
     with torch.no_grad():
         for idx in va_idx:
@@ -260,13 +276,24 @@ def main() -> int:
             c = CATS[int(cats[idx])]
             cat_tot[c] += 1
             cat_hits[c] += int(pred == g)
+            if rows[idx].get("source") == "world_graph":
+                wg_tot += 1
+                wg_hits += int(pred == g)
             probs = F.softmax(logits, dim=-1)
             va_probs.append(float(probs[pred].item()))
             va_golds.append(1.0 if pred == g else 0.0)
 
     val_top1 = sum(cat_hits.values()) / max(1, sum(cat_tot.values()))
     per_cat = {c: round(cat_hits[c] / max(1, cat_tot[c]), 4) for c in CATS}
+    wg_val_top1 = round(wg_hits / max(1, wg_tot), 4)
     ece = float(np.mean(np.abs(np.array(va_probs) - np.array(va_golds))))
+    tr_hits = 0
+    with torch.no_grad():
+        for idx in tr_idx:
+            s, e = int(offsets[idx]), int(offsets[idx + 1])
+            logits, _, _ = head.forward_one(hq[idx], ho_flat[s:e])
+            tr_hits += int(int(logits.argmax().item()) == int(gold[idx].item()))
+    train_top1 = tr_hits / max(1, len(tr_idx))
 
     MODELS.mkdir(parents=True, exist_ok=True)
     head_sd = head.export_f32()
@@ -369,10 +396,15 @@ def main() -> int:
         "head_params": sum(v.numel() for v in head_sd.values()),
         "student_params": sum(v.numel() for v in stu_sd.values()),
         "fp16_tensors": 0,
+        "split_strategy": "canonical_map_disjoint_fold_0",
+        "best_epoch": int(best_epoch),
         "train_samples": len(tr_idx),
         "val_samples": len(va_idx),
+        "train_top1": round(train_top1, 4),
         "val_top1": round(val_top1, 4),
         "per_category_val_top1": per_cat,
+        "world_graph_val_top1": wg_val_top1,
+        "world_graph_val_samples": wg_tot,
         "val_ece": round(ece, 4),
         "student_val_top1": round(stu_val_top1, 4),
         "train_seconds": round(time.time() - t0, 2),

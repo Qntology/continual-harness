@@ -14,7 +14,7 @@ use pp_types::Button;
 use premium_discount_sds::matrix::{double_center_with_none, ABSENT};
 use premium_discount_sds::route::{route, Routing, Situation, Testimony};
 use premium_discount_sds::{lapjv_max, Ledger, MinObs, Scope, WriteMode};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 /// Minimum continuous row weight required for a row to participate in `double_center_with_none`.
 /// Prevents near-zero urgency rows from distorting global/column mean statistics.
@@ -32,6 +32,7 @@ pub struct SdsNavState {
     pub last_choice: Option<SdsChoiceSnapshot>,
     pub last_routing: Option<Routing>,
     pub last_tie_gap: f32,
+    pub last_map_has_fresh_frontier: Option<(String, bool)>,
 }
 
 impl Default for SdsNavState {
@@ -56,6 +57,7 @@ impl SdsNavState {
             last_choice: None,
             last_routing: None,
             last_tie_gap: 1.0,
+            last_map_has_fresh_frontier: None,
         }
     }
 
@@ -64,6 +66,7 @@ impl SdsNavState {
         self.last_choice = None;
         self.last_routing = None;
         self.last_tie_gap = 1.0;
+        self.last_map_has_fresh_frontier = None;
     }
 
     pub fn record_selected(&mut self, scope_primary: String, cand_key: String) {
@@ -82,7 +85,8 @@ impl SdsNavState {
         if progressed {
             self.ledger.record_baseline(&sc, "progress", 1.0);
         } else {
-            self.ledger.record_reject(&sc, &snap.cand_key, "no_progress");
+            self.ledger
+                .record_reject(&sc, &snap.cand_key, "no_progress");
             self.ledger.record_baseline(&sc, "progress", 0.0);
         }
         if !prev_map.is_empty() && !cur_map.is_empty() && prev_map != cur_map {
@@ -122,7 +126,6 @@ impl SdsNavState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuAction {
     CancelB,
-    StartConfirm,
     ConfirmBurst,
     WrapUp,
     Slot(usize),
@@ -251,35 +254,8 @@ impl SdsMenuArbiter {
         }
     }
 
-    /// Resets nested menu cycle rejections when a real dialogue/cutscene finishes inside a forced submenu
-    /// (works even when `--no-ocr` leaves `dialog_text` empty).
-    pub fn on_dialog_completed(&mut self) {
-        if self.visited_scopes_this_trap.len() >= 2
-            || (self.pending.is_some() && !self.visited_scopes_this_trap.is_empty())
-        {
-            self.ledger = Self::make_ledger();
-            self.pending = None;
-            self.exhausted_stalls = 0;
-            self.visited_scopes_this_trap.clear();
-        }
-    }
-
-    pub fn is_false_positive(&self, scope_key: &str) -> bool {
-        self.false_positive_scopes.contains(scope_key)
-    }
-
     /// Select next `MenuAction` via SDS Ledger + `lapjv_max`, or `None` during false-positive overworld probe window.
     pub fn select_action(&mut self, scope_key: &str, max_slots: usize) -> Option<MenuAction> {
-        self.select_action_with_start(scope_key, max_slots, false)
-    }
-
-    /// Select next `MenuAction` via SDS Ledger + `lapjv_max`, optionally allowing `StartConfirm` (`Start+A+A`) for naming/entry modals.
-    pub fn select_action_with_start(
-        &mut self,
-        scope_key: &str,
-        max_slots: usize,
-        allow_start_confirm: bool,
-    ) -> Option<MenuAction> {
         self.clear_streak = 0;
         if self.false_positive_scopes.contains(scope_key) {
             return None;
@@ -296,18 +272,12 @@ impl SdsMenuArbiter {
         }
 
         let n_slots = max_slots.clamp(1, 8);
-        let extra = usize::from(allow_start_confirm);
-        let mut actions = Vec::with_capacity(3 + extra + n_slots);
-        let mut keys = Vec::with_capacity(3 + extra + n_slots);
-        let mut priors = Vec::with_capacity(3 + extra + n_slots);
+        let mut actions = Vec::with_capacity(3 + n_slots);
+        let mut keys = Vec::with_capacity(3 + n_slots);
+        let mut priors = Vec::with_capacity(3 + n_slots);
         actions.push(MenuAction::CancelB);
         keys.push("cancel_b".to_string());
         priors.push(0.95f32);
-        if allow_start_confirm {
-            actions.push(MenuAction::StartConfirm);
-            keys.push("start_confirm".to_string());
-            priors.push(0.88f32);
-        }
         actions.push(MenuAction::Slot(0));
         keys.push("slot_0".to_string());
         priors.push(0.72f32);
@@ -383,16 +353,103 @@ impl SdsMenuArbiter {
     }
 }
 
-/// Walkable connected-component ID anchored at `map.player` so split maps (`Route104`, gyms) isolate Ledger scopes.
-pub fn compute_component_id(map: &LiveMapData) -> u32 {
+/// Phase-1 Vision+SDS Battle Intent Arbitration (zero RAM `battle_type_flags` / `is_trainer_battle` / `can_escape`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BattleIntent {
+    Run,
+    Fight,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SdsBattleArbiter {
+    pub escape_tries: u8,
+    pub failed_escapes: u8,
+    pub escape_blocked: bool,
+    pub active: bool,
+}
+
+impl SdsBattleArbiter {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn on_battle_start(&mut self) {
+        self.escape_tries = 0;
+        self.failed_escapes = 0;
+        self.escape_blocked = false;
+        self.active = true;
+    }
+
+    pub fn on_battle_end(&mut self) {
+        self.escape_tries = 0;
+        self.failed_escapes = 0;
+        self.escape_blocked = false;
+        self.active = false;
+    }
+
+    pub fn on_dialog_text(&mut self, txt: &str) {
+        if txt.trim().is_empty() {
+            return;
+        }
+        let low = txt.to_ascii_lowercase();
+        if low.contains("no running")
+            || low.contains("there's no running")
+            || (self.active
+                && (low.contains("wants to battle")
+                    || low.contains("sent out")
+                    || low.contains("for winning")))
+        {
+            self.escape_blocked = true;
+        } else if low.contains("can't escape") || low.contains("couldn't get away") {
+            self.failed_escapes = self.failed_escapes.saturating_add(1);
+            if self.failed_escapes >= 2 {
+                self.escape_blocked = true;
+            }
+        }
+    }
+
+    pub fn on_run_attempted(&mut self) {
+        self.escape_tries = self.escape_tries.saturating_add(1);
+        if self.escape_tries >= 3 {
+            self.escape_blocked = true;
+        }
+    }
+
+    pub fn must_fight(&self, in_arena: bool, want_xp: bool) -> bool {
+        self.escape_blocked || in_arena || want_xp
+    }
+
+    pub fn select_intent(&self, in_arena: bool, want_xp: bool, hp_ratio: f32) -> BattleIntent {
+        let u_fight = if self.escape_blocked || in_arena {
+            1.0
+        } else if want_xp && hp_ratio >= 0.45 {
+            0.80
+        } else {
+            0.20
+        };
+        let u_run = if self.escape_blocked || in_arena {
+            0.0
+        } else {
+            0.72 * (1.0 - 0.15 * self.failed_escapes as f32).max(0.0)
+        };
+        if u_fight >= u_run {
+            BattleIntent::Fight
+        } else {
+            BattleIntent::Run
+        }
+    }
+}
+
+/// Walkable connected-component ID and reachable mask anchored at `map.player`.
+pub fn compute_component_id_and_mask(map: &LiveMapData) -> (u32, Vec<bool>) {
     let w = map.width.max(0);
     let h = map.height.max(0);
     if w == 0 || h == 0 {
-        return 0;
+        return (0, Vec::new());
     }
     let (sx, sy) = map.player;
     if sx < 0 || sy < 0 || sx >= w || sy >= h {
-        return 0;
+        return (0, Vec::new());
     }
     let mut visited = vec![false; (w * h) as usize];
     let mut q = VecDeque::new();
@@ -415,7 +472,13 @@ pub fn compute_component_id(map: &LiveMapData) -> u32 {
             }
         }
     }
-    (min_pt.1.max(0) as u32) * 1024 + (min_pt.0.max(0) as u32)
+    let id = (min_pt.1.max(0) as u32) * 1024 + (min_pt.0.max(0) as u32);
+    (id, visited)
+}
+
+/// Walkable connected-component ID anchored at `map.player` so split maps (`Route104`, gyms) isolate Ledger scopes.
+pub fn compute_component_id(map: &LiveMapData) -> u32 {
+    compute_component_id_and_mask(map).0
 }
 
 #[derive(Debug, Clone)]
@@ -442,6 +505,8 @@ enum CandKind {
         is_trainer: bool,
         is_wandering: bool,
         is_blocking_obj: bool,
+        is_live_npc: bool,
+        is_progress_anchor: bool,
     },
     HmObstacle,
     InteractWall,
@@ -466,10 +531,13 @@ enum CandKind {
         dest_comp_unvisited: bool,
         is_outside_exit: bool,
     },
-    FloorTrigger {
+    SpecialTile {
         uses: u32,
     },
-    InteriorSweep,
+    Frontier {
+        cluster_size: usize,
+        heat: f32,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -480,6 +548,44 @@ struct SdsCand {
     path_len: usize,
 }
 
+/// True when no wall/solid object blocks the straight line between two tiles.
+/// Used to avoid promoting story NPCs that are visible in the template but
+/// unreachable behind rocks/other obstacles.
+fn has_line_of_sight(map: &LiveMapData, from: (i32, i32), to: (i32, i32)) -> bool {
+    if from == to {
+        return true;
+    }
+    let solids: HashSet<(i32, i32)> = map.solid_obstacles().iter().map(|o| (o.x, o.y)).collect();
+    let (mut x0, mut y0) = from;
+    let (x1, y1) = to;
+    let dx = (x1 - x0).abs();
+    let sx = if x0 < x1 { 1 } else { -1 };
+    let dy = -(y1 - y0).abs();
+    let sy = if y0 < y1 { 1 } else { -1 };
+    let mut err = dx + dy;
+    loop {
+        if (x0, y0) != from && (x0, y0) != to {
+            if !map.cell(x0, y0).is_some_and(LiveMapData::is_walkable_tile)
+                || solids.contains(&(x0, y0))
+            {
+                return false;
+            }
+        }
+        if (x0, y0) == to {
+            return true;
+        }
+        let e2 = 2 * err;
+        if e2 >= dy {
+            err += dy;
+            x0 += sx;
+        }
+        if e2 <= dx {
+            err += dx;
+            y0 += sy;
+        }
+    }
+}
+
 fn enumerate_candidates(
     graph: &DynamicWorldGraph,
     map: &LiveMapData,
@@ -488,22 +594,7 @@ fn enumerate_candidates(
     let mut cands = Vec::new();
     let eff_blk = graph.effective_blocked_tiles();
     let entry = graph.entry_tile.get(&map.map_key).copied();
-    let raw_grind_mode = graph.any_arena_needs_grind(ctx.party_lv);
-    let cur_edges = graph.edges.get(&map.map_key).cloned().unwrap_or_default();
-    let cur_d_grass_pre = if raw_grind_mode {
-        graph.bfs_hops_to_pred(&map.map_key, |k| {
-            graph.grass_maps.contains(k) && !graph.arena_maps.contains(k)
-        })
-    } else {
-        99
-    };
-    let has_unvisited_border_pre = cur_edges.iter().any(|e| {
-        !graph.blocked_edges.contains(&e.edge_id)
-            && matches!(e.kind, DynamicEdgeKind::Border { .. })
-            && graph.visit_counts.get(&e.dest_key).copied().unwrap_or(0) == 0
-    });
-    let can_grind_now = cur_d_grass_pre < 99 || has_unvisited_border_pre;
-    let grind_mode = raw_grind_mode && can_grind_now;
+    let grind_mode = graph.any_arena_needs_grind(ctx.party_lv);
 
     // 1. Heal counter attendant
     if map.is_ground_service_facility() && !graph.non_heal_hubs.contains(&map.map_key) {
@@ -575,7 +666,11 @@ fn enumerate_candidates(
     if map.has_shop_counter() {
         for o in map.real_objects() {
             if map.is_shop_counter_attendant(o) {
-                for (dx, dy, face) in [(2, 0, Button::Left), (0, 2, Button::Up), (-2, 0, Button::Right)] {
+                for (dx, dy, face) in [
+                    (2, 0, Button::Left),
+                    (0, 2, Button::Up),
+                    (-2, 0, Button::Right),
+                ] {
                     let (tx, ty) = (o.x + dx, o.y + dy);
                     if map.cell(tx, ty).is_some_and(LiveMapData::is_walkable_tile) {
                         if let Some(p) = astar_exact_field(
@@ -625,14 +720,16 @@ fn enumerate_candidates(
         if ctx.caps.is_some_and(|caps| caps.is_hm_obstacle_ready(o)) {
             continue;
         }
-        // Skip hidden Porymap templates whose tile has already been occupied/traversed in live RAM
+        let is_live_npc = o.movement_type == "VISUAL_LIVE_NPC";
+        // Skip hidden static templates on previously traversed tiles, but never drop a currently observed live NPC
         let walked_on = (o.x, o.y) == map.player
-            || graph
-                .visit_heat
-                .get(&(map.map_key.clone(), o.x, o.y))
-                .copied()
-                .unwrap_or(0.0)
-                > 0.0;
+            || (!is_live_npc
+                && graph
+                    .visit_heat
+                    .get(&(map.map_key.clone(), o.x, o.y))
+                    .copied()
+                    .unwrap_or(0.0)
+                    > 0.0);
         if walked_on {
             continue;
         }
@@ -645,11 +742,22 @@ fn enumerate_candidates(
             || o.graphics_id.contains("BAG");
         let is_trainer = o.trainer_type != "TRAINER_TYPE_NONE" && !o.trainer_type.is_empty();
         let is_wandering = o.movement_type.contains("WANDER") || o.movement_type.contains("WALK");
-        let is_blocking_obj = graph.blocked_obj_tiles.contains(&(map.map_key.clone(), o.x, o.y));
+        let is_blocking_obj = graph
+            .blocked_obj_tiles
+            .contains(&(map.map_key.clone(), o.x, o.y));
+        let is_progress_anchor =
+            !is_wandering && !is_stationary_item && has_line_of_sight(map, map.player, (o.x, o.y));
         let mut best_for_o: Option<(bool, usize, SdsCand)> = None;
-        for (dx, dy, face) in [(0, 1, Button::Up), (0, -1, Button::Down), (-1, 0, Button::Right), (1, 0, Button::Left)] {
+        for (dx, dy, face) in [
+            (0, 1, Button::Up),
+            (0, -1, Button::Down),
+            (-1, 0, Button::Right),
+            (1, 0, Button::Left),
+        ] {
             let (ax, ay) = (o.x + dx, o.y + dy);
-            if solid_set.contains(&(ax, ay)) || !map.cell(ax, ay).is_some_and(LiveMapData::is_walkable_tile) {
+            if solid_set.contains(&(ax, ay))
+                || !map.cell(ax, ay).is_some_and(LiveMapData::is_walkable_tile)
+            {
                 continue;
             }
             if let Some(p) = astar_exact_field(
@@ -677,6 +785,8 @@ fn enumerate_candidates(
                                 is_trainer,
                                 is_wandering,
                                 is_blocking_obj,
+                                is_live_npc,
+                                is_progress_anchor,
                             },
                             path_len: d,
                         },
@@ -702,7 +812,12 @@ fn enumerate_candidates(
                 continue;
             }
             let mut best_hm: Option<(usize, SdsCand)> = None;
-            for (dx, dy, face) in [(0, 1, Button::Up), (0, -1, Button::Down), (-1, 0, Button::Right), (1, 0, Button::Left)] {
+            for (dx, dy, face) in [
+                (0, 1, Button::Up),
+                (0, -1, Button::Down),
+                (-1, 0, Button::Right),
+                (1, 0, Button::Left),
+            ] {
                 let (ax, ay) = (o.x + dx, o.y + dy);
                 if map.cell(ax, ay).is_some_and(LiveMapData::is_walkable_tile) {
                     if let Some(p) = astar_exact_field(
@@ -751,10 +866,14 @@ fn enumerate_candidates(
                 let is_warp_tile = matches!(map.cell(x, y), Some('D' | 'S'))
                     || map.warps.iter().any(|w| (w.x, w.y) == (x, y));
                 let is_north_wall = map.cell(x, y - 1) == Some('#')
-                    || graph.virtual_obstacles.contains(&(map.map_key.clone(), x, y - 1));
+                    || graph
+                        .virtual_obstacles
+                        .contains(&(map.map_key.clone(), x, y - 1));
                 if !is_warp_tile
                     && map.cell(x, y).is_some_and(LiveMapData::is_walkable_tile)
-                    && !graph.virtual_obstacles.contains(&(map.map_key.clone(), x, y))
+                    && !graph
+                        .virtual_obstacles
+                        .contains(&(map.map_key.clone(), x, y))
                     && is_north_wall
                 {
                     let key = format!("wall:{}:{x},{y}", map.map_key);
@@ -788,62 +907,6 @@ fn enumerate_candidates(
         }
         wall_cands.sort_by_key(|(d, _)| *d);
         cands.extend(wall_cands.into_iter().take(3).map(|(_, c)| c));
-    }
-
-    // 4b. Interior room sweep when a wandering/patrolling NPC wasn't at its static Porymap spawn
-    if graph.missing_npc_sweep_maps.contains(&map.map_key)
-        && map.connections.is_empty()
-        && !map.has_service_counter()
-        && (map.width * map.height) <= 150
-    {
-        let mut sweep_cands: Vec<(usize, (i32, i32))> = Vec::new();
-        for y in 1..map.height.saturating_sub(1) {
-            for x in 1..map.width.saturating_sub(1) {
-                let is_warp_tile = matches!(map.cell(x, y), Some('D' | 'S'))
-                    || map.warps.iter().any(|w| (w.x, w.y) == (x, y));
-                let unvisited_tile = graph
-                    .visit_heat
-                    .get(&(map.map_key.clone(), x, y))
-                    .copied()
-                    .unwrap_or(0.0)
-                    <= 0.0;
-                if (x, y) != map.player
-                    && !is_warp_tile
-                    && unvisited_tile
-                    && !eff_blk.contains(&(map.map_key.clone(), x, y))
-                    && !solid_set.contains(&(x, y))
-                    && map.cell(x, y).is_some_and(LiveMapData::is_walkable_tile)
-                {
-                    if let Some(p) = astar_exact_field(
-                        map,
-                        (x, y),
-                        &eff_blk,
-                        ctx.avoid_grass,
-                        Some(&graph.visit_heat),
-                        Some(&graph.blocked_moves),
-                    ) {
-                        sweep_cands.push((p.len(), (x, y)));
-                    }
-                }
-            }
-        }
-        sweep_cands.sort_by_key(|(d, xy)| (*d, *xy));
-        let mut chosen: Vec<(i32, i32)> = Vec::new();
-        for (plen, (x, y)) in sweep_cands {
-            if chosen.iter().any(|&(cx, cy)| (cx - x).abs() + (cy - y).abs() < 2) {
-                continue;
-            }
-            chosen.push((x, y));
-            cands.push(SdsCand {
-                key: format!("sweep:{}:{x},{y}", map.map_key),
-                goal: ExploreGoal::WalkTile { target: (x, y) },
-                kind: CandKind::InteriorSweep,
-                path_len: plen,
-            });
-            if chosen.len() >= 3 {
-                break;
-            }
-        }
     }
 
     // 5. Local tall-grass tiles when grinding
@@ -889,19 +952,17 @@ fn enumerate_candidates(
         cands.extend(grass_cands.into_iter().take(2).map(|(_, _, c)| c));
     }
 
-    // 6. All reachable non-blocked outgoing portal edges
+    // 6. Visual special puzzle/trigger tiles ('*') & all reachable non-blocked outgoing portal edges
     let comp_id_now = compute_component_id(map);
     let indoor_nonservice = map.connections.is_empty() && !map.has_service_counter();
-    let leaving_non_arena = !map.is_trainer_arena()
-        && !map.has_puzzle_tiles
-        && ctx
-            .macro_target
-            .is_some_and(|t| !t.is_empty() && t != map.map_key.as_str());
-    if indoor_nonservice && !leaving_non_arena {
-        if let Some(tiles) = graph.coord_triggers.get(&map.map_key) {
-            let mut trig: Vec<(usize, u32, (i32, i32))> = Vec::new();
-            for &(tx, ty) in tiles {
-                if (tx, ty) == map.player || !map.cell(tx, ty).is_some_and(LiveMapData::is_walkable_tile) {
+    if indoor_nonservice {
+        let mut trig: Vec<(usize, u32, (i32, i32))> = Vec::new();
+        for ty in 0..map.height {
+            for tx in 0..map.width {
+                if (tx, ty) == map.player || map.cell(tx, ty) != Some('*') {
+                    continue;
+                }
+                if eff_blk.contains(&(map.map_key.clone(), tx, ty)) {
                     continue;
                 }
                 let uses = graph
@@ -909,9 +970,6 @@ fn enumerate_candidates(
                     .get(&(map.map_key.clone(), comp_id_now, tx, ty))
                     .copied()
                     .unwrap_or(0);
-                if !map.has_puzzle_tiles && !map.is_trainer_arena() && !map.warps.is_empty() && uses >= 1 {
-                    continue;
-                }
                 if let Some(p) = astar_exact_field(
                     map,
                     (tx, ty),
@@ -923,17 +981,18 @@ fn enumerate_candidates(
                     trig.push((p.len(), uses, (tx, ty)));
                 }
             }
-            trig.sort();
-            for (plen, uses, (tx, ty)) in trig.into_iter().take(6) {
-                cands.push(SdsCand {
-                    key: format!("trig:{}:{tx},{ty}", map.map_key),
-                    goal: ExploreGoal::WalkTile { target: (tx, ty) },
-                    kind: CandKind::FloorTrigger { uses },
-                    path_len: plen,
-                });
-            }
+        }
+        trig.sort();
+        for (plen, uses, (tx, ty)) in trig.into_iter().take(6) {
+            cands.push(SdsCand {
+                key: format!("trig:{}:{tx},{ty}", map.map_key),
+                goal: ExploreGoal::WalkTile { target: (tx, ty) },
+                kind: CandKind::SpecialTile { uses },
+                path_len: plen,
+            });
         }
     }
+    let cur_edges = graph.edges.get(&map.map_key).cloned().unwrap_or_default();
     for e in cur_edges {
         if graph.blocked_edges.contains(&e.edge_id) {
             continue;
@@ -955,7 +1014,7 @@ fn enumerate_candidates(
         )
         .or_else(|| {
             let empty = HashSet::new();
-            (eff_blk.is_empty()).then_some(())?;
+            (!eff_blk.iter().any(|(m, _, _)| m == &map.map_key)).then_some(())?;
             astar_exact_field(map, tile, &empty, false, None, None)
         });
         let Some(path) = path_opt else {
@@ -966,27 +1025,31 @@ fn enumerate_candidates(
         let d_heal = graph.hops_to_heal_hub(dk);
         let d_mart = graph.hops_to_mart_hub(dk);
         let d_unvis = graph.bfs_hops_to_pred(dk, |k| {
-            graph.visit_counts.get(k).copied().unwrap_or(0) == 0
-                && !(can_grind_now && graph.arena_needs_grind(k, ctx.party_lv))
+            (graph.visit_counts.get(k).copied().unwrap_or(0) == 0
+                || graph.open_frontier_maps.contains(k))
+                && !graph.arena_needs_grind(k, ctx.party_lv)
                 && !graph.completed_map_keys.contains(k)
                 && !graph.cleared_minor_rooms.contains(k)
+                && !graph.epoch_exhausted_rooms.contains(k)
                 && !graph.service_maps.contains(k)
         });
         let d_pend = graph.bfs_hops_to_pred(dk, |k| {
             graph.pending_object_maps.contains(k)
-                && !(can_grind_now && graph.arena_needs_grind(k, ctx.party_lv))
+                && !graph.arena_needs_grind(k, ctx.party_lv)
                 && !graph.service_maps.contains(k)
                 && !graph.cleared_minor_rooms.contains(k)
+                && !graph.epoch_exhausted_rooms.contains(k)
         });
         let d_ep = graph.bfs_hops_to_pred(dk, |k| {
             !graph.epoch_visited.contains(k)
-                && !(can_grind_now && graph.arena_needs_grind(k, ctx.party_lv))
+                && !graph.arena_needs_grind(k, ctx.party_lv)
                 && !graph.cleared_minor_rooms.contains(k)
+                && !graph.epoch_exhausted_rooms.contains(k)
         });
         let d_arena_retreat = graph.bfs_hops_to_pred(dk, |k| {
             graph.arena_retreat_maps.contains(k)
                 && !graph.completed_map_keys.contains(k)
-                && !(can_grind_now && graph.arena_needs_grind(k, ctx.party_lv))
+                && !graph.arena_needs_grind(k, ctx.party_lv)
         });
         let d_recovery = ctx
             .recovery_target
@@ -997,7 +1060,9 @@ fn enumerate_candidates(
             .filter(|t| !t.is_empty())
             .map_or(99, |t| graph.bfs_hops_to_pred(dk, |k| k == t));
         let d_grass = if grind_mode {
-            graph.bfs_hops_to_pred(dk, |k| graph.grass_maps.contains(k) && !graph.arena_maps.contains(k))
+            graph.bfs_hops_to_pred(dk, |k| {
+                graph.grass_maps.contains(k) && !graph.arena_maps.contains(k)
+            })
         } else {
             99
         };
@@ -1035,6 +1100,132 @@ fn enumerate_candidates(
         });
     }
 
+    // 7. Clustered SLAM '?' frontier (walkable tiles adjacent to unobserved '?' cells)
+    let fw = map.width.max(0);
+    let fh = map.height.max(0);
+    if fw > 0 && fh > 0 && (0..fw).contains(&map.player.0) && (0..fh).contains(&map.player.1) {
+        let mut dist = vec![u32::MAX; (fw * fh) as usize];
+        let mut q = VecDeque::new();
+        let warp_tiles = map.warp_tile_set();
+        let fidx = |x: i32, y: i32| (y * fw + x) as usize;
+        dist[fidx(map.player.0, map.player.1)] = 0;
+        q.push_back(map.player);
+        let mut frontier_pts: Vec<(usize, (i32, i32))> = Vec::new();
+        while let Some((cx, cy)) = q.pop_front() {
+            let d = dist[fidx(cx, cy)];
+            let mut touches_unknown = false;
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let (nx, ny) = (cx + dx, cy + dy);
+                if nx < 0 || ny < 0 || nx >= fw || ny >= fh {
+                    continue;
+                }
+                if map.cell(nx, ny) == Some('?') {
+                    touches_unknown = true;
+                    continue;
+                }
+                let ni = fidx(nx, ny);
+                if dist[ni] != u32::MAX {
+                    continue;
+                }
+                if !map.cell(nx, ny).is_some_and(LiveMapData::is_walkable_tile) {
+                    continue;
+                }
+                if warp_tiles.contains(&(nx, ny)) {
+                    continue;
+                }
+                if eff_blk.contains(&(map.map_key.clone(), nx, ny))
+                    || solid_set.contains(&(nx, ny))
+                    || graph
+                        .blocked_moves
+                        .contains(&(map.map_key.clone(), cx, cy, nx, ny))
+                {
+                    continue;
+                }
+                dist[ni] = d + 1;
+                q.push_back((nx, ny));
+            }
+            if touches_unknown
+                && (cx, cy) != map.player
+                && !graph
+                    .blocked_border_tiles
+                    .contains(&(map.map_key.clone(), cx, cy))
+            {
+                let vh = graph
+                    .visit_heat
+                    .get(&(map.map_key.clone(), cx, cy))
+                    .copied()
+                    .unwrap_or(0.0);
+                if vh < 2.4 {
+                    frontier_pts.push((d as usize, (cx, cy)));
+                }
+            }
+        }
+        let n_f = frontier_pts.len();
+        let mut seen = vec![false; n_f];
+        let mut clusters: Vec<(usize, usize, f32, (i32, i32))> = Vec::new();
+        for i in 0..n_f {
+            if seen[i] {
+                continue;
+            }
+            seen[i] = true;
+            let mut cq = VecDeque::new();
+            cq.push_back(i);
+            let mut members = Vec::new();
+            while let Some(cur) = cq.pop_front() {
+                members.push(frontier_pts[cur]);
+                let (_, (ax, ay)) = frontier_pts[cur];
+                for j in 0..n_f {
+                    if !seen[j] {
+                        let (_, (bx, by)) = frontier_pts[j];
+                        if (ax - bx).abs() <= 2 && (ay - by).abs() <= 2 {
+                            seen[j] = true;
+                            cq.push_back(j);
+                        }
+                    }
+                }
+            }
+            let heat_of = |pt: (i32, i32)| -> f32 {
+                graph
+                    .visit_heat
+                    .get(&(map.map_key.clone(), pt.0, pt.1))
+                    .copied()
+                    .unwrap_or(0.0)
+            };
+            members.sort_by_key(|&(d, pt)| ((heat_of(pt) * 10.0).round() as i32, d, pt.0, pt.1));
+            let csize = members.len();
+            for (d_bfs, pt) in members.into_iter().take(3) {
+                if let Some(p) = astar_exact_field(
+                    map,
+                    pt,
+                    &eff_blk,
+                    ctx.avoid_grass,
+                    Some(&graph.visit_heat),
+                    Some(&graph.blocked_moves),
+                ) {
+                    clusters.push((p.len().max(d_bfs), csize, heat_of(pt), pt));
+                    break;
+                }
+            }
+        }
+        clusters.sort_by(|a, b| {
+            ((a.2 * 10.0).round() as i32)
+                .cmp(&((b.2 * 10.0).round() as i32))
+                .then_with(|| a.0.cmp(&b.0))
+                .then_with(|| b.1.cmp(&a.1))
+        });
+        for (plen, csize, heat, (fx, fy)) in clusters.into_iter().take(8) {
+            cands.push(SdsCand {
+                key: format!("frontier:{}:{fx},{fy}", map.map_key),
+                goal: ExploreGoal::WalkTile { target: (fx, fy) },
+                kind: CandKind::Frontier {
+                    cluster_size: csize,
+                    heat,
+                },
+                path_len: plen,
+            });
+        }
+    }
+
     cands
 }
 
@@ -1046,6 +1237,14 @@ pub fn select_goal_sds(
     ctx: &SdsDecisionCtx<'_>,
 ) -> Option<(ExploreGoal, String, Routing, f32)> {
     let cands = enumerate_candidates(graph, map, ctx);
+    let map_has_fresh_frontier = !map.has_service_counter()
+        && !graph.completed_map_keys.contains(&map.map_key)
+        && !graph.cleared_minor_rooms.contains(&map.map_key)
+        && !graph.epoch_exhausted_rooms.contains(&map.map_key)
+        && cands.iter().any(|c| {
+            matches!(c.kind, CandKind::Frontier { cluster_size, heat } if cluster_size >= 2 && heat < 1.2)
+        });
+    sds.last_map_has_fresh_frontier = Some((map.map_key.clone(), map_has_fresh_frontier));
     if cands.is_empty() {
         return None;
     }
@@ -1060,9 +1259,9 @@ pub fn select_goal_sds(
     let distinct_warps = cands
         .iter()
         .filter_map(|c| match &c.kind {
-            CandKind::Edge { edge, is_intra_map, .. }
-                if !*is_intra_map && matches!(edge.kind, DynamicEdgeKind::Warp { .. }) =>
-            {
+            CandKind::Edge {
+                edge, is_intra_map, ..
+            } if !*is_intra_map && matches!(edge.kind, DynamicEdgeKind::Warp { .. }) => {
                 Some(edge.dest_key.as_str())
             }
             _ => None,
@@ -1071,15 +1270,22 @@ pub fn select_goal_sds(
         .len();
     let is_town_hub = distinct_warps >= 4;
     let in_service = map.has_service_counter();
-    let in_arena = map.is_trainer_arena();
+    let in_arena = graph.is_arena_map(map);
     let indoor_ns = map.connections.is_empty() && !in_service;
-    let has_coord_trigs = graph
-        .coord_triggers
-        .get(&map.map_key)
-        .is_some_and(|v| !v.is_empty());
-    let has_intra_warps = cands
+    let has_coord_trigs = map.has_puzzle_tiles || map.grid.iter().flatten().any(|&c| c == '*');
+    let frontier_count = cands
         .iter()
-        .any(|c| matches!(&c.kind, CandKind::Edge { is_intra_map: true, .. }));
+        .filter(|c| matches!(c.kind, CandKind::Frontier { .. }))
+        .count();
+    let has_intra_warps = cands.iter().any(|c| {
+        matches!(
+            &c.kind,
+            CandKind::Edge {
+                is_intra_map: true,
+                ..
+            }
+        )
+    });
     let duel_corridor_chamber = indoor_ns
         && !is_town_hub
         && (map.width * map.height) > 120
@@ -1099,64 +1305,75 @@ pub fn select_goal_sds(
                         if !*is_intra_map && graph.arena_maps.contains(&edge.dest_key))
                 })));
     let arena_unfinished = arena_like && !graph.completed_map_keys.contains(&map.map_key);
-    let is_leaf = map.connections.is_empty() || edge_count <= 1;
+    let is_leaf = (map.connections.is_empty() && frontier_count == 0)
+        || (edge_count <= 1 && frontier_count == 0);
+    let has_fresh_indoor_frontier = indoor_ns
+        && cands
+            .iter()
+            .any(|c| matches!(c.kind, CandKind::Frontier { heat, .. } if heat < 1.0));
+    let distinct_confirmed_exits = cands
+        .iter()
+        .filter_map(|c| match &c.kind {
+            CandKind::Edge {
+                edge, is_intra_map, ..
+            } if !*is_intra_map && !DynamicWorldGraph::is_unexplored_dest(&edge.dest_key) => {
+                Some(edge.dest_key.as_str())
+            }
+            _ => None,
+        })
+        .collect::<HashSet<_>>()
+        .len();
     let area_excess = (((map.width * map.height) as f32) / 200.0 - 1.0).clamp(0.0, 2.0);
-    let extra_exits = edge_count.saturating_sub(1) as f32;
+    let extra_exits = distinct_confirmed_exits.saturating_sub(1) as f32;
     let passthrough_damp = if map.connections.is_empty() && !in_arena && !in_service {
         1.0 / (1.0 + 2.8 * area_excess * extra_exits)
     } else {
         1.0
     };
-    let raw_grind_mode = graph.any_arena_needs_grind(ctx.party_lv);
+    let grind_mode = graph.any_arena_needs_grind(ctx.party_lv);
     let cur_heal_hops = graph.hops_to_heal_hub(&map.map_key);
     let cur_d_mart = graph.hops_to_mart_hub(&map.map_key);
     let cur_d_recovery = ctx
         .recovery_target
         .filter(|t| !t.is_empty())
         .map_or(99, |t| graph.bfs_hops_to_pred(&map.map_key, |k| k == t));
-    let cur_d_grass = if raw_grind_mode {
+    let cur_d_arena_retreat = graph.bfs_hops_to_pred(&map.map_key, |k| {
+        graph.arena_retreat_maps.contains(k)
+            && !graph.completed_map_keys.contains(k)
+            && !graph.arena_needs_grind(k, ctx.party_lv)
+    });
+    let cur_d_grass = if grind_mode {
         graph.bfs_hops_to_pred(&map.map_key, |k| {
             graph.grass_maps.contains(k) && !graph.arena_maps.contains(k)
         })
     } else {
         99
     };
-    let has_unvisited_border = cands.iter().any(|c| {
-        matches!(
-            &c.kind,
-            CandKind::Edge { edge, .. }
-                if matches!(edge.kind, DynamicEdgeKind::Border { .. })
-                    && graph.visit_counts.get(&edge.dest_key).copied().unwrap_or(0) == 0
-        )
-    });
-    let can_grind_now = cur_d_grass < 99 || has_unvisited_border;
-    let eff_grind_mode = raw_grind_mode && can_grind_now;
-    let cur_d_arena_retreat = graph.bfs_hops_to_pred(&map.map_key, |k| {
-        graph.arena_retreat_maps.contains(k)
-            && !graph.completed_map_keys.contains(k)
-            && !(can_grind_now && graph.arena_needs_grind(k, ctx.party_lv))
-    });
     let cur_d_macro = ctx
         .macro_target
         .filter(|t| !t.is_empty())
         .map_or(99, |t| graph.bfs_hops_to_pred(&map.map_key, |k| k == t));
     let cur_d_unvis = graph.bfs_hops_to_pred(&map.map_key, |k| {
-        graph.visit_counts.get(k).copied().unwrap_or(0) == 0
-            && !(can_grind_now && graph.arena_needs_grind(k, ctx.party_lv))
+        (graph.visit_counts.get(k).copied().unwrap_or(0) == 0
+            || graph.open_frontier_maps.contains(k))
+            && !graph.arena_needs_grind(k, ctx.party_lv)
             && !graph.completed_map_keys.contains(k)
             && !graph.cleared_minor_rooms.contains(k)
+            && !graph.epoch_exhausted_rooms.contains(k)
             && !graph.service_maps.contains(k)
     });
     let cur_d_pend = graph.bfs_hops_to_pred(&map.map_key, |k| {
         graph.pending_object_maps.contains(k)
-            && !(can_grind_now && graph.arena_needs_grind(k, ctx.party_lv))
+            && !graph.arena_needs_grind(k, ctx.party_lv)
             && !graph.service_maps.contains(k)
             && !graph.cleared_minor_rooms.contains(k)
+            && !graph.epoch_exhausted_rooms.contains(k)
     });
     let cur_d_ep = graph.bfs_hops_to_pred(&map.map_key, |k| {
         !graph.epoch_visited.contains(k)
-            && !(can_grind_now && graph.arena_needs_grind(k, ctx.party_lv))
+            && !graph.arena_needs_grind(k, ctx.party_lv)
             && !graph.cleared_minor_rooms.contains(k)
+            && !graph.epoch_exhausted_rooms.contains(k)
     });
     let (
         mut min_d_heal,
@@ -1168,7 +1385,9 @@ pub fn select_goal_sds(
         mut min_d_unvis,
         mut min_d_pend,
         mut min_d_ep,
-    ) = (99usize, 99usize, 99usize, 99usize, 99usize, 99usize, 99usize, 99usize, 99usize);
+    ) = (
+        99usize, 99usize, 99usize, 99usize, 99usize, 99usize, 99usize, 99usize, 99usize,
+    );
     for cand in &cands {
         if let CandKind::Edge {
             d_heal,
@@ -1218,11 +1437,12 @@ pub fn select_goal_sds(
     };
     let eff_hu = hu.max(inside_topup);
     let eff_su = (su * (1.0 - eff_hu)).clamp(0.0, 1.0);
-    let arena_inside = arena_unfinished && !eff_grind_mode && eff_hu < 0.50;
+    let arena_inside = arena_unfinished && !grind_mode && eff_hu < 0.50;
     let arena_in_f = arena_inside as u8 as f32;
     let has_interior_action = arena_inside
         && cands.iter().any(|c| match &c.kind {
-            CandKind::FloorTrigger { .. } | CandKind::InteractObj { .. } => true,
+            CandKind::SpecialTile { .. } | CandKind::InteractObj { .. } => true,
+            CandKind::Frontier { .. } => !is_town_hub,
             CandKind::Edge {
                 is_intra_map,
                 comp_uses,
@@ -1233,38 +1453,148 @@ pub fn select_goal_sds(
             _ => false,
         });
     let service_interior_f = in_service as u8 as f32;
-    let arena_f = (eff_grind_mode
+    let arena_f = (grind_mode
         || ctx.recovery_target.is_some()
         || !graph.arena_retreat_maps.is_empty()
         || arena_unfinished) as u8 as f32;
-    let has_macro_f = ctx
-        .macro_target
-        .is_some_and(|t| !t.is_empty() && t != map.map_key.as_str()) as u8 as f32;
+    let has_macro_f =
+        ctx.macro_target
+            .is_some_and(|t| !t.is_empty() && t != map.map_key.as_str()) as u8 as f32;
     let macro_is_arena_f = ctx
         .macro_target
         .is_some_and(|t| graph.arena_maps.contains(t)) as u8 as f32;
     let arena_macro_damp = (1.0 - 0.55 * arena_f * (1.0 - macro_is_arena_f))
         * (1.0 - 0.85 * (has_interior_action as u8 as f32) * (1.0 - macro_is_arena_f));
     let svc_exit_boost = service_interior_f * (1.0 - eff_hu) * (1.0 - eff_su);
+    let macro_has_urgent_priority = ctx.macro_target.is_some_and(|t| {
+        !t.is_empty()
+            && !graph.epoch_exhausted_rooms.contains(t)
+            && (graph.arena_maps.contains(t)
+                || graph.arena_retreat_maps.contains(t)
+                || graph.visit_counts.get(t).copied().unwrap_or(0) == 0
+                || !graph.epoch_visited.contains(t)
+                || graph.pending_object_maps.contains(t)
+                || graph.open_frontier_maps.contains(t))
+    });
+    let macro_has_any_info = macro_has_urgent_priority
+        || ctx.macro_target.is_some_and(|t| {
+            !t.is_empty()
+                && (graph.open_frontier_maps.contains(t) || graph.has_unvisited_neighbor(t))
+        });
+    let macro_info_damp = if map_has_fresh_frontier && !macro_has_urgent_priority {
+        0.35
+    } else if !map_has_fresh_frontier && cur_d_unvis < 99 && !macro_has_any_info {
+        0.35
+    } else {
+        1.0
+    };
 
     let row_weights = [
         (eff_hu + ctx.row_boost[0]).clamp(0.0, 1.0),
         (0.88 * eff_su + ctx.row_boost[1] * (1.0 - eff_hu)).clamp(0.0, 0.96),
-        ((0.98 * arena_f + ctx.row_boost[2]) * (1.0 - eff_hu) * (1.0 - 0.65 * eff_su)).clamp(0.0, 1.0),
-        ((0.92 + ctx.row_boost[3]) * (1.0 - 0.78 * eff_hu) * (1.0 - service_interior_f)).clamp(0.0, 1.0),
-        (0.88 * (1.0 - 0.72 * eff_hu) + 0.10 * svc_exit_boost + ctx.row_boost[4] * (1.0 - 0.72 * eff_hu))
+        ((0.98 * arena_f + ctx.row_boost[2]) * (1.0 - eff_hu) * (1.0 - 0.65 * eff_su))
             .clamp(0.0, 1.0),
-        ((0.94 * has_macro_f + ctx.row_boost[5]) * (1.0 - eff_hu) * arena_macro_damp * has_macro_f)
+        ((0.92 + ctx.row_boost[3]) * (1.0 - 0.78 * eff_hu) * (1.0 - service_interior_f))
+            .clamp(0.0, 1.0),
+        (0.88 * (1.0 - 0.72 * eff_hu)
+            + 0.10 * svc_exit_boost
+            + ctx.row_boost[4] * (1.0 - 0.72 * eff_hu))
+            .clamp(0.0, 1.0),
+        ((0.94 * has_macro_f + ctx.row_boost[5])
+            * (1.0 - eff_hu)
+            * arena_macro_damp
+            * macro_info_damp
+            * has_macro_f)
             .clamp(0.0, 0.98),
     ];
 
+    let has_fresh_town_frontier = is_town_hub
+        && cands.iter().any(|c| {
+            matches!(c.kind, CandKind::Frontier { cluster_size, heat } if cluster_size >= 2 && heat < 0.8)
+        });
+    let town_border_damp = if has_fresh_town_frontier { 0.68 } else { 1.0 };
+
+    let edge_returns_to_prev_comp = |edge: &crate::world_nav::DynamicEdge| -> bool {
+        graph.prev_comp.as_ref().is_some_and(|pc| {
+            pc.0 == edge.dest_key
+                && (graph
+                    .edge_last_dest_comp
+                    .get(&(map.map_key.clone(), edge.edge_id.clone()))
+                    .is_some_and(|dc| dc == pc)
+                    || graph
+                        .portal_dest_comp
+                        .get(&(map.map_key.clone(), comp_id, edge.edge_id.clone()))
+                        .is_some_and(|dc| dc == pc))
+        })
+    };
+    let mut dest_exit_counts: HashMap<&str, usize> = HashMap::new();
+    let mut dest_has_alt_exit: HashSet<&str> = HashSet::new();
+    for c in &cands {
+        if let CandKind::Edge {
+            edge,
+            is_entry,
+            is_intra_map,
+            ..
+        } = &c.kind
+        {
+            if !*is_intra_map {
+                *dest_exit_counts.entry(edge.dest_key.as_str()).or_insert(0) += 1;
+                if !*is_entry && !edge_returns_to_prev_comp(edge) {
+                    dest_has_alt_exit.insert(edge.dest_key.as_str());
+                }
+            }
+        }
+    }
+
     for (c_idx, cand) in cands.iter().enumerate() {
+        let same_comp_uturn_damp = if let CandKind::Edge {
+            edge,
+            is_entry,
+            is_intra_map,
+            ..
+        } = &cand.kind
+        {
+            let same_dest_exits = if *is_intra_map {
+                0
+            } else {
+                dest_exit_counts
+                    .get(edge.dest_key.as_str())
+                    .copied()
+                    .unwrap_or(0)
+            };
+            if same_dest_exits >= 2
+                && edge.dest_key == graph.prev_map
+                && dest_has_alt_exit.contains(edge.dest_key.as_str())
+                && (*is_entry || edge_returns_to_prev_comp(edge))
+            {
+                0.38
+            } else {
+                1.0
+            }
+        } else {
+            1.0
+        };
         // Row 0: Heal
         if row_weights[0] >= TAU_ACTIVE {
             let no_reachable_heal_hub = !has_valid_heal_hub || cur_heal_hops >= 99;
-            let indoor_heal_retreat = in_arena || (indoor_ns && !is_town_hub && distinct_warps <= 2);
+            let indoor_heal_retreat = in_arena
+                || (indoor_ns && !is_town_hub && distinct_warps <= 2 && frontier_count == 0);
+            let indoor_heal_inspect = !in_arena
+                && indoor_ns
+                && !is_town_hub
+                && frontier_count > 0
+                && no_reachable_heal_hub;
+            let front_damp = if indoor_heal_retreat { 0.30 } else { 1.0 };
+            let inspect_edge_damp = if indoor_heal_inspect { 0.65 } else { 1.0 };
             let v0 = match &cand.kind {
                 CandKind::HealCounter => 1.00,
+                CandKind::Frontier { cluster_size, heat }
+                    if !has_valid_heal_hub || cur_heal_hops >= 3 =>
+                {
+                    let front_base = if indoor_heal_inspect { 0.62 } else { 0.54 };
+                    front_damp * (front_base + 0.04 * ((*cluster_size).min(6) as f32 / 6.0))
+                        / ((1.0 + 0.015 * cand.path_len as f32) * (1.0 + 0.85 * *heat))
+                }
                 CandKind::Edge {
                     edge,
                     is_entry,
@@ -1272,14 +1602,17 @@ pub fn select_goal_sds(
                     is_intra_map,
                     ..
                 } => {
-                    let is_border_f = matches!(edge.kind, DynamicEdgeKind::Border { .. }) as u8 as f32;
+                    let is_border_f =
+                        matches!(edge.kind, DynamicEdgeKind::Border { .. }) as u8 as f32;
                     let vc = graph.visit_counts.get(&edge.dest_key).copied().unwrap_or(0);
                     let heal_discoverable_f = (!graph.cleared_minor_rooms.contains(&edge.dest_key)
+                        && !graph.epoch_exhausted_rooms.contains(&edge.dest_key)
                         && !graph.arena_maps.contains(&edge.dest_key)
                         && !graph.arena_retreat_maps.contains(&edge.dest_key)
                         && !graph.non_heal_hubs.contains(&edge.dest_key)
                         && (!graph.mart_hubs.contains(&edge.dest_key)
-                            || graph.heal_hubs.contains(&edge.dest_key))) as u8 as f32;
+                            || graph.heal_hubs.contains(&edge.dest_key)))
+                        as u8 as f32;
                     let is_entry_f = (*is_entry) as u8 as f32;
                     let unvis_strict = 1.0 / (1.0 + 12.0 * vc as f32);
                     let far_hub_f = ((cur_heal_hops.min(4) as f32 - 1.0) / 2.0).clamp(0.0, 1.0);
@@ -1296,11 +1629,14 @@ pub fn select_goal_sds(
                         * (1.0 - is_border_f)
                         * unvis_strict
                         * heal_discoverable_f
+                        * inspect_edge_damp
                         * 0.58
                         / (1.0 + 0.015 * cand.path_len as f32);
                     let dest_edges = graph.edges.get(&edge.dest_key);
-                    let dest_has_border = dest_edges
-                        .is_some_and(|es| es.iter().any(|e| matches!(e.kind, DynamicEdgeKind::Border { .. })));
+                    let dest_has_border = dest_edges.is_some_and(|es| {
+                        es.iter()
+                            .any(|e| matches!(e.kind, DynamicEdgeKind::Border { .. }))
+                    });
                     let dest_edge_cnt = dest_edges.map_or(0, |es| es.len());
                     let dest_is_hub_f = if dest_has_border || dest_edge_cnt >= 3 {
                         1.0
@@ -1313,6 +1649,7 @@ pub fn select_goal_sds(
                         * (no_reachable_heal_hub as u8 as f32)
                         * ((!*is_intra_map) as u8 as f32)
                         * (1.0 - is_border_f)
+                        * ((!DynamicWorldGraph::is_unexplored_dest(&edge.dest_key)) as u8 as f32)
                         * heal_discoverable_f
                         * dest_is_hub_f
                         * 0.68
@@ -1327,7 +1664,11 @@ pub fn select_goal_sds(
                         .max(f_no_hub_discover)
                         .max(f_indoor_heal_exit)
                         .max(f_border_discover);
-                    if s0 > 0.10 { s0 } else { ABSENT }
+                    if s0 > 0.10 {
+                        s0
+                    } else {
+                        ABSENT
+                    }
                 }
                 _ => ABSENT,
             };
@@ -1348,15 +1689,21 @@ pub fn select_goal_sds(
         // Row 2: Arena retreat / Post-whiteout recovery / Grind
         if row_weights[2] >= TAU_ACTIVE {
             let v2 = match &cand.kind {
-                CandKind::FloorTrigger { uses } => {
+                CandKind::SpecialTile { uses } => {
                     (0.95 * arena_in_f + 0.45 * (1.0 - arena_in_f))
                         / (1.0 + 0.02 * cand.path_len as f32 + 0.55 * *uses as f32)
                 }
-                CandKind::GrassTile { heat } if eff_grind_mode => {
+                CandKind::Frontier { cluster_size, heat } if arena_inside => {
+                    (0.78 + 0.04 * ((*cluster_size).min(6) as f32 / 6.0))
+                        / ((1.0 + 0.01 * cand.path_len as f32) * (1.0 + 0.85 * *heat))
+                }
+                CandKind::GrassTile { heat } if grind_mode => {
                     0.95 / (1.0 + 0.025 * cand.path_len as f32 + 0.12 * heat)
                 }
                 CandKind::InteractObj { .. }
-                    if !eff_grind_mode && arena_inside && !graph.completed_map_keys.contains(&map.map_key) =>
+                    if !grind_mode
+                        && arena_inside
+                        && !graph.completed_map_keys.contains(&map.map_key) =>
                 {
                     0.98 / (1.0 + 0.005 * cand.path_len as f32)
                 }
@@ -1370,32 +1717,44 @@ pub fn select_goal_sds(
                     is_outside_exit,
                     ..
                 } => {
-                    let suppressed = can_grind_now && graph.arena_needs_grind(&edge.dest_key, ctx.party_lv);
+                    let suppressed = graph.arena_needs_grind(&edge.dest_key, ctx.party_lv);
                     if suppressed {
                         ABSENT
-                    } else if eff_grind_mode {
+                    } else if grind_mode {
                         let vc = graph.visit_counts.get(&edge.dest_key).copied().unwrap_or(0);
-                        let is_border_f = matches!(edge.kind, DynamicEdgeKind::Border { .. }) as u8 as f32;
-                        let f_grass_hop = (valid_hop(cur_d_grass, *d_grass, min_d_grass) as u8 as f32)
-                            * 0.85
-                            / (1.0 + 0.25 * (*d_grass + 1) as f32);
+                        let is_border_f =
+                            matches!(edge.kind, DynamicEdgeKind::Border { .. }) as u8 as f32;
+                        let f_grass_hop =
+                            (valid_hop(cur_d_grass, *d_grass, min_d_grass) as u8 as f32) * 0.85
+                                / (1.0 + 0.25 * (*d_grass + 1) as f32);
                         let f_border_unvis = is_border_f * ((vc == 0) as u8 as f32) * 0.60;
                         let s2 = f_grass_hop.max(f_border_unvis);
-                        if s2 > 0.01 { s2 } else { ABSENT }
+                        if s2 > 0.01 {
+                            s2
+                        } else {
+                            ABSENT
+                        }
                     } else {
-                        let f_rec = (valid_hop(cur_d_recovery, *d_recovery, min_d_recovery) as u8 as f32)
+                        let f_rec = (valid_hop(cur_d_recovery, *d_recovery, min_d_recovery) as u8
+                            as f32)
                             * 0.98
                             / (1.0 + 0.03 * (*d_recovery) as f32);
-                        let f_ret = (valid_hop(cur_d_arena_retreat, *d_arena_retreat, min_d_arena_retreat) as u8 as f32)
-                            * 0.97
-                            / (1.0 + 0.03 * (*d_arena_retreat) as f32);
+                        let f_ret =
+                            (valid_hop(cur_d_arena_retreat, *d_arena_retreat, min_d_arena_retreat)
+                                as u8 as f32)
+                                * 0.97
+                                / (1.0 + 0.03 * (*d_arena_retreat) as f32);
                         let unvis_f = (*dest_comp_unvisited) as u8 as f32;
                         let f_prog = arena_in_f
                             * ((!*is_outside_exit) as u8 as f32)
                             * (0.94 * unvis_f + 0.46 * (1.0 - unvis_f))
                             / (1.0 + 0.015 * cand.path_len as f32 + 0.65 * *comp_uses as f32);
                         let s2 = f_rec.max(f_ret).max(f_prog);
-                        if s2 > 0.01 { s2 } else { ABSENT }
+                        if s2 > 0.01 {
+                            s2
+                        } else {
+                            ABSENT
+                        }
                     }
                 }
                 _ => ABSENT,
@@ -1418,27 +1777,55 @@ pub fn select_goal_sds(
                     is_trainer,
                     is_wandering,
                     is_blocking_obj,
+                    is_live_npc,
+                    is_progress_anchor,
                 } => {
+                    let live_indoor = ((*is_live_npc && indoor_ns && !is_town_hub && !arena_like)
+                        as u8 as f32)
+                        * (1.0 - eff_hu).clamp(0.0, 1.0);
                     let pen = 0.35 * (*is_wandering as u8 as f32)
                         + 0.20 * ((!in_arena && ctx.avoid_grass && *is_trainer) as u8 as f32);
                     let f_near_item = ((*is_stationary_item && cand.path_len <= 5) as u8 as f32)
                         * 0.96
                         / (1.0 + 0.03 * cand.path_len as f32);
-                    let f_blocker = (*is_blocking_obj as u8 as f32)
-                        * 0.98
+                    let f_blocker = (*is_blocking_obj as u8 as f32) * 0.98
                         / (1.0 + 0.04 * cand.path_len as f32);
                     let sweep_room_f = (is_leaf as u8 as f32) * passthrough_damp;
-                    let base_obj = 0.08 + 0.80 * sweep_room_f;
-                    let f_obj = base_obj / (1.0 + 0.02 * cand.path_len as f32 + pen);
+                    // Stationary NPCs/trainers are story-progress anchors in
+                    // caves/houses, not optional room-sweep clutter. Keep them
+                    // competitive even on large multi-exit passthrough maps
+                    // (e.g. a tunnel guard or gym leader), while wandering NPCs
+                    // and pickups retain the damped sweep utility. Line-of-sight
+                    // prevents anchoring on NPCs behind rocks/other obstacles.
+                    let progress_obj_f =
+                        (indoor_ns && !is_town_hub && *is_progress_anchor) as u8 as f32;
+                    let base_obj = (0.08 + 0.80 * sweep_room_f)
+                        .max(0.98 * live_indoor)
+                        .max(0.94 * progress_obj_f);
+                    let d_coef = 0.02 * (1.0 - live_indoor) + 0.008 * live_indoor;
+                    let f_obj = base_obj / (1.0 + d_coef * cand.path_len as f32 + pen);
                     f_near_item.max(f_blocker).max(f_obj)
                 }
-                CandKind::InteriorSweep => 0.78 / (1.0 + 0.02 * cand.path_len as f32),
                 _ => ABSENT,
             };
         }
 
         // Row 4: Advance Frontier, Pass-Through Traversal & Service Exit (pure continuous feature blend)
         if row_weights[4] >= TAU_ACTIVE {
+            if let CandKind::Frontier { cluster_size, heat } = &cand.kind {
+                let base = if *cluster_size >= 2 { 0.85 } else { 0.74 }
+                    + 0.05 * ((*cluster_size).min(8) as f32 / 8.0);
+                let macro_yield = 1.0
+                    - 0.58
+                        * has_macro_f
+                        * macro_info_damp
+                        * (ctx.row_boost[5] / 0.25).clamp(0.0, 1.0);
+                let v4 = (1.0 - service_interior_f) * macro_yield * base
+                    / ((1.0 + 0.008 * cand.path_len as f32) * (1.0 + 0.85 * *heat));
+                if v4 > 0.01 {
+                    raw[4][c_idx] = v4;
+                }
+            }
             if let CandKind::Edge {
                 edge,
                 tile,
@@ -1459,7 +1846,9 @@ pub fn select_goal_sds(
                 let vc = graph.visit_counts.get(&edge.dest_key).copied().unwrap_or(0);
                 let is_border_f = matches!(edge.kind, DynamicEdgeKind::Border { .. }) as u8 as f32;
                 let is_svc_f = graph.service_maps.contains(&edge.dest_key) as u8 as f32;
-                let is_cleared_f = graph.cleared_minor_rooms.contains(&edge.dest_key) as u8 as f32;
+                let is_cleared_f = (graph.cleared_minor_rooms.contains(&edge.dest_key)
+                    || graph.epoch_exhausted_rooms.contains(&edge.dest_key))
+                    as u8 as f32;
                 let is_comp_f = graph.completed_map_keys.contains(&edge.dest_key) as u8 as f32;
                 let is_entry_f = (*is_entry) as u8 as f32;
                 let door_vc = match edge.kind {
@@ -1478,7 +1867,7 @@ pub fn select_goal_sds(
                     && is_cleared_f < 0.5;
                 let eff_vc = if is_untried_distinct_door { 0 } else { vc };
 
-                let sup_f = (!(can_grind_now && graph.arena_needs_grind(&edge.dest_key, ctx.party_lv))) as u8 as f32;
+                let sup_f = (!graph.arena_needs_grind(&edge.dest_key, ctx.party_lv)) as u8 as f32;
                 let svc_int_exit_f = service_interior_f * (1.0 - eff_hu) * (1.0 - eff_su);
                 let bottom_warp_f = match edge.kind {
                     DynamicEdgeKind::Warp { y, .. } if y >= map.height - 2 => 1.0,
@@ -1487,7 +1876,8 @@ pub fn select_goal_sds(
 
                 let novelty_f = 1.0 / (1.0 + 6.0 * eff_vc as f32);
                 let revisit_f = 1.0 - novelty_f;
-                let svc_suppress = 1.0 - 0.72 * is_svc_f * (1.0 - eff_hu) * (has_valid_heal_hub as u8 as f32);
+                let svc_suppress =
+                    1.0 - 0.72 * is_svc_f * (1.0 - eff_hu) * (has_valid_heal_hub as u8 as f32);
                 let cleared_suppress = 1.0 - 0.62 * is_cleared_f;
                 let entry_factor = 1.0 - 0.35 * is_entry_f;
 
@@ -1497,19 +1887,18 @@ pub fn select_goal_sds(
                     * (1.0 - is_svc_f)
                     * 0.90
                     / (1.0 + 0.0012 * cand.path_len as f32);
-                let f_border = is_border_f
-                    * (1.0 - is_comp_f)
-                    * 0.82
+                let f_border = is_border_f * (1.0 - is_comp_f) * town_border_damp * 0.82
                     / (1.0 + 0.002 * cand.path_len as f32);
-                let f_untried_door = (is_untried_distinct_door as u8 as f32)
-                    * 0.81
+                let f_untried_door = (is_untried_distinct_door as u8 as f32) * 0.81
                     / (1.0 + 0.004 * cand.path_len as f32);
-                let f_generic_warp = (1.0 - is_border_f)
-                    * (1.0 - is_svc_f)
-                    * (1.0 - is_cleared_f)
-                    * 0.76
-                    / (1.0 + 0.004 * cand.path_len as f32);
-                let macro_yield = 1.0 - 0.58 * has_macro_f * (ctx.row_boost[5] / 0.25).clamp(0.0, 1.0);
+                let f_generic_warp =
+                    (1.0 - is_border_f) * (1.0 - is_svc_f) * (1.0 - is_cleared_f) * 0.76
+                        / (1.0 + 0.004 * cand.path_len as f32);
+                let macro_yield = 1.0
+                    - 0.58
+                        * has_macro_f
+                        * macro_info_damp
+                        * (ctx.row_boost[5] / 0.25).clamp(0.0, 1.0);
                 let u_novel = novelty_f
                     * f_town_bldg
                         .max(f_border)
@@ -1523,14 +1912,15 @@ pub fn select_goal_sds(
 
                 let vc_decay = 1.0 + 0.04 * vc.min(6).saturating_sub(1) as f32;
                 let m_base = 0.26 / (1.0 + 0.40 * (vc.min(5) + door_vc.min(4)) as f32);
-                let m_unvis = (valid_hop(cur_d_unvis, *d_unvis, min_d_unvis) as u8 as f32)
-                    * 0.78
+                let m_unvis = (valid_hop(cur_d_unvis, *d_unvis, min_d_unvis) as u8 as f32) * 0.78
                     / (1.0 + 0.035 * (*d_unvis + 1) as f32);
-                let m_pend = ((is_svc_f < 0.5 && valid_hop(cur_d_pend, *d_pend, min_d_pend)) as u8 as f32)
+                let m_pend = ((is_svc_f < 0.5 && valid_hop(cur_d_pend, *d_pend, min_d_pend)) as u8
+                    as f32)
                     * 0.55
                     / (1.0 + 0.15 * (*d_pend + 1) as f32)
                     / (1.0 + 0.18 * vc.min(8) as f32);
-                let m_ep = ((is_cleared_f < 0.5 && valid_hop(cur_d_ep, *d_ep, min_d_ep)) as u8 as f32)
+                let m_ep = ((is_cleared_f < 0.5 && valid_hop(cur_d_ep, *d_ep, min_d_ep)) as u8
+                    as f32)
                     * 0.54
                     / (1.0 + 0.12 * (*d_ep + 1) as f32)
                     / vc_decay;
@@ -1539,15 +1929,18 @@ pub fn select_goal_sds(
                 } else {
                     1.0
                 };
-                let m_frontier = m_unvis.max(m_pend) * (1.0 - 0.10 * is_entry_f);
+                let entry_frontier_damp =
+                    1.0 - (0.10 + 0.45 * (has_fresh_indoor_frontier as u8 as f32)) * is_entry_f;
+                let m_frontier = m_unvis.max(m_pend) * entry_frontier_damp;
                 let m_revisit = m_base.max(m_ep) * (1.0 - 0.45 * is_entry_f);
                 let u_mhop = revisit_f
                     * m_frontier.max(m_revisit)
                     * prev_door_damp
+                    * same_comp_uturn_damp
                     * (1.0 - 0.65 * is_svc_f.max(is_cleared_f));
 
-                let d_ent_f = entry
-                    .map_or(0, |ep| (ep.0 - tile.0).abs() + (ep.1 - tile.1).abs()) as f32;
+                let d_ent_f =
+                    entry.map_or(0, |ep| (ep.0 - tile.0).abs() + (ep.1 - tile.1).abs()) as f32;
                 let far_exit_f = (d_ent_f >= 10.0) as u8 as f32;
                 let u_passthrough = (1.0 - passthrough_damp)
                     * (1.0 - eff_hu)
@@ -1561,29 +1954,33 @@ pub fn select_goal_sds(
                 let north_goal_f = (valid_hop(cur_d_recovery, *d_recovery, min_d_recovery)
                     || valid_hop(cur_d_arena_retreat, *d_arena_retreat, min_d_arena_retreat)
                     || valid_hop(cur_d_macro, *d_macro, min_d_macro)
-                    || valid_hop(cur_d_unvis, *d_unvis, min_d_unvis)) as u8 as f32;
-                let north_prog_f = (1.0 - bottom_warp_f) * (1.0 - is_entry_f) * novelty_f.max(north_goal_f);
+                    || valid_hop(cur_d_unvis, *d_unvis, min_d_unvis))
+                    as u8 as f32;
+                let north_prog_f =
+                    (1.0 - bottom_warp_f) * (1.0 - is_entry_f) * novelty_f.max(north_goal_f);
                 let u_svc_exit = svc_int_exit_f
                     * (0.98 * north_prog_f)
                         .max(0.92 * bottom_warp_f + 0.80 * (1.0 - bottom_warp_f) * is_entry_f);
                 let v4_base = u_svc_exit.max(
                     (1.0 - service_interior_f) * sup_f * u_novel.max(u_mhop).max(u_passthrough),
                 );
-                let arena_portal_f = (*is_intra_map || (arena_inside && !*is_outside_exit)) as u8 as f32;
+                let arena_portal_f =
+                    (*is_intra_map || (arena_inside && !*is_outside_exit)) as u8 as f32;
                 let unvis_comp_f = (*dest_comp_unvisited) as u8 as f32;
                 let u_arena_portal = (1.0 - service_interior_f)
                     * (0.86 * unvis_comp_f + 0.36 * (1.0 - unvis_comp_f))
                     / (1.0 + 0.015 * cand.path_len as f32 + 0.55 * *comp_uses as f32);
-                let outside_damp =
-                    1.0 - 0.88 * (has_interior_action as u8 as f32) * (*is_outside_exit as u8 as f32);
-                let v4 = ((1.0 - arena_portal_f) * v4_base + arena_portal_f * u_arena_portal) * outside_damp;
+                let outside_damp = 1.0
+                    - 0.88 * (has_interior_action as u8 as f32) * (*is_outside_exit as u8 as f32);
+                let v4 = ((1.0 - arena_portal_f) * v4_base + arena_portal_f * u_arena_portal)
+                    * outside_damp;
                 if v4 > 0.01 {
                     raw[4][c_idx] = v4;
                 }
             }
         }
 
-        // Row 5: L3 JEV / Capability Macro Directive
+        // Row 5: Capability/recovery macro directive (JEV GOTO_MAP is advisory-only).
         if row_weights[5] >= TAU_ACTIVE {
             if let CandKind::Edge {
                 edge,
@@ -1602,9 +1999,11 @@ pub fn select_goal_sds(
                     } else {
                         1.0
                     };
-                    let outside_damp =
-                        1.0 - 0.88 * (has_interior_action as u8 as f32) * (*is_outside_exit as u8 as f32);
-                    raw[5][c_idx] = (0.94 * bridge_damp * outside_damp)
+                    let outside_damp = 1.0
+                        - 0.88
+                            * (has_interior_action as u8 as f32)
+                            * (*is_outside_exit as u8 as f32);
+                    raw[5][c_idx] = (0.94 * bridge_damp * outside_damp * same_comp_uturn_damp)
                         / (1.0 + 0.08 * (*d_macro + 1) as f32 + 0.004 * cand.path_len as f32);
                 }
             }
@@ -1696,7 +2095,11 @@ pub fn select_goal_sds(
         .iter()
         .enumerate()
         .any(|(j, &v)| j != win_c && v.is_finite() && v >= 0.0);
-    let top_gap = if has_rival { (top1 - top2).max(0.0) } else { 1.0 };
+    let top_gap = if has_rival {
+        (top1 - top2).max(0.0)
+    } else {
+        1.0
+    };
 
     let sit = Situation {
         prior_course: true,
@@ -1710,6 +2113,39 @@ pub fn select_goal_sds(
     };
     let routing = route(&sit);
     let winner = &cands[win_c];
+    if std::env::var_os("PP_NAV_DEBUG").is_some()
+        && indoor_ns
+        && !is_town_hub
+        && matches!(winner.goal, ExploreGoal::TraverseEdge { .. })
+    {
+        eprintln!(
+            "[SDS_EXIT map={} pos={:?} in_arena={} arena_like={} unfinished={} frontiers={} objs={} edges={} macro={:?} win_r={} top1={:.3} top2={:.3}]",
+            map.map_key,
+            map.player,
+            in_arena as u8,
+            arena_like as u8,
+            arena_unfinished as u8,
+            frontier_count,
+            obj_count,
+            edge_count,
+            ctx.macro_target,
+            win_r,
+            top1,
+            top2,
+        );
+        if in_arena && frontier_count == 0 {
+            let warps: Vec<(i32, i32, &str)> = map
+                .warps
+                .iter()
+                .map(|w| (w.x, w.y, w.dest_map.as_str()))
+                .collect();
+            eprintln!("[SDS_EXIT_GRID warps={:?}]", warps);
+            for (y, row) in map.grid.iter().enumerate() {
+                let s: String = row.iter().collect();
+                eprintln!("  {y:2}: {s}");
+            }
+        }
+    }
     sds.record_selected(scope_primary, winner.key.clone());
     sds.last_routing = Some(routing);
     sds.last_tie_gap = top_gap;
@@ -1721,7 +2157,12 @@ mod tests {
     use super::*;
     use crate::world_nav::{ObjInfo, WarpInfo};
 
-    pub(super) fn mk_basic_map(name: &str, rows: &[&str], player: (i32, i32), conns: Vec<&str>) -> LiveMapData {
+    fn mk_basic_map(
+        name: &str,
+        rows: &[&str],
+        player: (i32, i32),
+        conns: Vec<&str>,
+    ) -> LiveMapData {
         use crate::world_nav::ConnInfo;
         let grid: Vec<Vec<char>> = rows.iter().map(|r| r.chars().collect()).collect();
         let height = grid.len() as i32;
@@ -1740,6 +2181,7 @@ mod tests {
                 .map(|d| ConnInfo {
                     direction: d.to_string(),
                     map: format!("DEST_{}", d.to_uppercase()),
+                    offset: 0,
                 })
                 .collect(),
             has_puzzle_tiles: false,
@@ -1759,8 +2201,16 @@ mod tests {
         ];
         let mut town = mk_basic_map("RUSTBORO_CITY", &town_rows, (2, 3), vec!["left"]);
         town.warps = vec![
-            WarpInfo { x: 3, y: 2, dest_map: "RUSTBORO_CITY_HOUSE1".into() },
-            WarpInfo { x: 6, y: 2, dest_map: "RUSTBORO_CITY_POKEMON_CENTER_1F".into() },
+            WarpInfo {
+                x: 3,
+                y: 2,
+                dest_map: "RUSTBORO_CITY_HOUSE1".into(),
+            },
+            WarpInfo {
+                x: 6,
+                y: 2,
+                dest_map: "RUSTBORO_CITY_POKEMON_CENTER_1F".into(),
+            },
         ];
         g.observe_map(&town, 10);
         // Simulate distant 3-hop path back to Petalburg Pokemon Center via DEST_LEFT -> MID_B -> PETALBURG_CENTER
@@ -1800,7 +2250,10 @@ mod tests {
         let (goal1, _, _, _) = select_goal_sds(&g, &mut sds, &town, &ctx).expect("goal");
         match goal1 {
             ExploreGoal::TraverseEdge { dest_key, .. } => {
-                assert_ne!(dest_key, "DEST_LEFT", "must inspect local town buildings before 3-hop trek");
+                assert_ne!(
+                    dest_key, "DEST_LEFT",
+                    "must inspect local town buildings before 3-hop trek"
+                );
             }
             other => panic!("expected edge goal, got {other:?}"),
         }
@@ -1819,16 +2272,19 @@ mod tests {
     #[test]
     fn ledger_discounts_zero_progress_loop_edges_automatically() {
         let mut g = DynamicWorldGraph::new();
-        let rows = [
-            "########",
-            "#......#",
-            "#......#",
-            "########",
-        ];
+        let rows = ["########", "#......#", "#......#", "########"];
         let mut m = mk_basic_map("LOOP_ROOM", &rows, (2, 1), vec![]);
         m.warps = vec![
-            WarpInfo { x: 1, y: 1, dest_map: "MAP_A".into() },
-            WarpInfo { x: 6, y: 1, dest_map: "MAP_B".into() },
+            WarpInfo {
+                x: 1,
+                y: 1,
+                dest_map: "MAP_A".into(),
+            },
+            WarpInfo {
+                x: 6,
+                y: 1,
+                dest_map: "MAP_B".into(),
+            },
         ];
         g.observe_map(&m, 5);
         let mut sds = SdsNavState::new();
@@ -1846,26 +2302,32 @@ mod tests {
             caps: None,
         };
         let (g0, k0, _, _) = select_goal_sds(&g, &mut sds, &m, &ctx).unwrap();
-        let d0 = match g0 { ExploreGoal::TraverseEdge { dest_key, .. } => dest_key, _ => panic!() };
+        let d0 = match g0 {
+            ExploreGoal::TraverseEdge { dest_key, .. } => dest_key,
+            _ => panic!(),
+        };
         // Reject that chosen edge 3 times for zero progress
         for _ in 0..3 {
-            sds.record_selected(format!("{}#c{}", m.map_key, compute_component_id(&m)), k0.clone());
+            sds.record_selected(
+                format!("{}#c{}", m.map_key, compute_component_id(&m)),
+                k0.clone(),
+            );
             sds.observe_outcome(false, &m.map_key, &d0);
         }
         let (g1, _, _, _) = select_goal_sds(&g, &mut sds, &m, &ctx).unwrap();
-        let d1 = match g1 { ExploreGoal::TraverseEdge { dest_key, .. } => dest_key, _ => panic!() };
-        assert_ne!(d1, d0, "Ledger friction must switch away from zero-progress loop edge");
+        let d1 = match g1 {
+            ExploreGoal::TraverseEdge { dest_key, .. } => dest_key,
+            _ => panic!(),
+        };
+        assert_ne!(
+            d1, d0,
+            "Ledger friction must switch away from zero-progress loop edge"
+        );
     }
 
     #[test]
     fn split_component_ledger_isolates_route104_south_and_north() {
-        let rows = [
-            "######",
-            "#....#",
-            "######",
-            "#....#",
-            "######",
-        ];
+        let rows = ["######", "#....#", "######", "#....#", "######"];
         let south = mk_basic_map("ROUTE_104", &rows, (2, 3), vec!["down"]);
         let north = mk_basic_map("ROUTE_104", &rows, (2, 1), vec!["up"]);
         let sc_south = format!("{}#c{}", south.map_key, compute_component_id(&south));
@@ -1879,8 +2341,14 @@ mod tests {
         }
         let (m_s, f_s) = sds.candidate_sds_adjustment(&sc_south, "ROUTE104->warp:0:WOODS");
         let (m_n, f_n) = sds.candidate_sds_adjustment(&sc_north, "ROUTE104->warp:0:WOODS");
-        assert!(m_s < 0.25 && f_s > 0.1, "south component must be discounted");
-        assert!((m_n - 1.0).abs() < 1e-6 && f_n == 0.0, "north component must stay completely unpenalized");
+        assert!(
+            m_s < 0.25 && f_s > 0.1,
+            "south component must be discounted"
+        );
+        assert!(
+            (m_n - 1.0).abs() < 1e-6 && f_n == 0.0,
+            "north component must stay completely unpenalized"
+        );
     }
 
     #[test]
@@ -1894,24 +2362,50 @@ mod tests {
             "#########",
         ];
         let mut room = mk_basic_map("BRENDANS_HOUSE_2F", &rows, (3, 3), vec![]);
-        room.warps = vec![WarpInfo { x: 7, y: 1, dest_map: "BRENDANS_HOUSE_1F".into() }];
+        room.warps = vec![WarpInfo {
+            x: 7,
+            y: 1,
+            dest_map: "BRENDANS_HOUSE_1F".into(),
+        }];
         // Stationary doll object ALREADY interacted, or still has interacted doll + clock wall
         room.objects = vec![ObjInfo {
-            x: 2, y: 2, graphics_id: "OBJ_EVENT_GFX_DOLL".into(),
-            movement_type: "MOVEMENT_TYPE_NONE".into(), range_x: 0, range_y: 0,
+            x: 2,
+            y: 2,
+            graphics_id: "OBJ_EVENT_GFX_DOLL".into(),
+            movement_type: "MOVEMENT_TYPE_NONE".into(),
+            range_x: 0,
+            range_y: 0,
             trainer_type: "TRAINER_TYPE_NONE".into(),
         }];
         g.observe_map(&room, 0);
-        g.interacted_keys.insert(DynamicWorldGraph::obj_key(&room.map_key, &room.objects[0]));
+        g.interacted_keys
+            .insert(DynamicWorldGraph::obj_key(&room.map_key, &room.objects[0]));
 
         let mut sds = SdsNavState::new();
         let ctx = SdsDecisionCtx {
-            avoid_grass: true, heal_urgency: 0.0, shop_urgency: 0.0, row_boost: [0.0; 6], hp_ratio: 1.0,
-            recovery_target: None, macro_target: None, room_exit_blocked: false,
-            allow_wall_sweep: true, party_lv: 0, caps: None,
+            avoid_grass: true,
+            heal_urgency: 0.0,
+            shop_urgency: 0.0,
+            row_boost: [0.0; 6],
+            hp_ratio: 1.0,
+            recovery_target: None,
+            macro_target: None,
+            room_exit_blocked: false,
+            allow_wall_sweep: true,
+            party_lv: 0,
+            caps: None,
         };
         let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &room, &ctx).unwrap();
-        assert!(matches!(goal, ExploreGoal::Interact { face: Button::Up, .. }), "must check north wall clock before exiting stairs, got {goal:?}");
+        assert!(
+            matches!(
+                goal,
+                ExploreGoal::Interact {
+                    face: Button::Up,
+                    ..
+                }
+            ),
+            "must check north wall clock before exiting stairs, got {goal:?}"
+        );
     }
 
     #[test]
@@ -1919,7 +2413,11 @@ mod tests {
         let mut g = DynamicWorldGraph::new();
         let rows = ["######", ".....#", "######"];
         let mut town = mk_basic_map("PETALBURG_CITY", &rows, (2, 1), vec!["left"]);
-        town.warps = vec![WarpInfo { x: 4, y: 1, dest_map: "PETALBURG_CITY_GYM".into() }];
+        town.warps = vec![WarpInfo {
+            x: 4,
+            y: 1,
+            dest_map: "PETALBURG_CITY_GYM".into(),
+        }];
         g.observe_map(&town, 5);
         // Suppose PETALBURG_CITY_GYM is already discovered & marked in arena_maps, and previously visited, NOT in arena_retreat_maps
         g.arena_maps.insert("PETALBURGCITYGYM".into());
@@ -1929,14 +2427,25 @@ mod tests {
 
         let mut sds = SdsNavState::new();
         let ctx = SdsDecisionCtx {
-            avoid_grass: true, heal_urgency: 0.0, shop_urgency: 0.0, row_boost: [0.0; 6], hp_ratio: 1.0,
-            recovery_target: None, macro_target: None, room_exit_blocked: false,
-            allow_wall_sweep: false, party_lv: 12, caps: None,
+            avoid_grass: true,
+            heal_urgency: 0.0,
+            shop_urgency: 0.0,
+            row_boost: [0.0; 6],
+            hp_ratio: 1.0,
+            recovery_target: None,
+            macro_target: None,
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 12,
+            caps: None,
         };
         let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &town, &ctx).unwrap();
         match goal {
             ExploreGoal::TraverseEdge { dest_key, .. } => {
-                assert_eq!(dest_key, "DESTLEFT", "must not rush back into unretreated locked gym");
+                assert_eq!(
+                    dest_key, "DESTLEFT",
+                    "must not rush back into unretreated locked gym"
+                );
             }
             other => panic!("unexpected {other:?}"),
         }
@@ -1965,10 +2474,26 @@ mod tests {
         let row_refs: Vec<&str> = grid_rows.iter().map(|s| s.as_str()).collect();
         let mut town = mk_basic_map("RUSTBORO_CITY", &row_refs, (10, 58), vec!["down"]);
         town.warps = vec![
-            WarpInfo { x: 4, y: 10, dest_map: "RUSTBORO_CITY_GYM".into() },
-            WarpInfo { x: 14, y: 15, dest_map: "RUSTBORO_CITY_DEVON_CORP_1F".into() },
-            WarpInfo { x: 6, y: 25, dest_map: "RUSTBORO_CITY_HOUSE1".into() },
-            WarpInfo { x: 12, y: 35, dest_map: "RUSTBORO_CITY_POKEMON_CENTER_1F".into() },
+            WarpInfo {
+                x: 4,
+                y: 10,
+                dest_map: "RUSTBORO_CITY_GYM".into(),
+            },
+            WarpInfo {
+                x: 14,
+                y: 15,
+                dest_map: "RUSTBORO_CITY_DEVON_CORP_1F".into(),
+            },
+            WarpInfo {
+                x: 6,
+                y: 25,
+                dest_map: "RUSTBORO_CITY_HOUSE1".into(),
+            },
+            WarpInfo {
+                x: 12,
+                y: 35,
+                dest_map: "RUSTBORO_CITY_POKEMON_CENTER_1F".into(),
+            },
         ];
         g.observe_map(&town, 15);
 
@@ -1988,8 +2513,13 @@ mod tests {
         };
         let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &town, &ctx).expect("town goal");
         match goal {
-            ExploreGoal::TraverseEdge { dest_key, edge_id, .. } => {
-                assert!(!edge_id.contains("->border:"), "must pick a town building over south entry border, got {dest_key} ({edge_id})");
+            ExploreGoal::TraverseEdge {
+                dest_key, edge_id, ..
+            } => {
+                assert!(
+                    !edge_id.contains("->border:"),
+                    "must pick a town building over south entry border, got {dest_key} ({edge_id})"
+                );
             }
             other => panic!("expected town warp edge, got {other:?}"),
         }
@@ -2006,15 +2536,35 @@ mod tests {
         let town_refs: Vec<&str> = town_rows.iter().map(|s| s.as_str()).collect();
         let mut town = mk_basic_map("RUSTBORO_CITY", &town_refs, (10, 36), vec!["down"]);
         town.warps = vec![
-            WarpInfo { x: 10, y: 35, dest_map: "RUSTBORO_CITY_POKEMON_CENTER_1F".into() },
-            WarpInfo { x: 12, y: 35, dest_map: "RUSTBORO_CITY_MART".into() },
-            WarpInfo { x: 6, y: 6, dest_map: "RUSTBORO_CITY_GYM".into() },
-            WarpInfo { x: 14, y: 8, dest_map: "RUSTBORO_CITY_HOUSE1".into() },
+            WarpInfo {
+                x: 10,
+                y: 35,
+                dest_map: "RUSTBORO_CITY_POKEMON_CENTER_1F".into(),
+            },
+            WarpInfo {
+                x: 12,
+                y: 35,
+                dest_map: "RUSTBORO_CITY_MART".into(),
+            },
+            WarpInfo {
+                x: 6,
+                y: 6,
+                dest_map: "RUSTBORO_CITY_GYM".into(),
+            },
+            WarpInfo {
+                x: 14,
+                y: 8,
+                dest_map: "RUSTBORO_CITY_HOUSE1".into(),
+            },
         ];
         g.observe_map(&town, 24);
         let mk_leaf = |name: &str| {
             let mut m = mk_basic_map(name, &["#####", "#...#", "#...#", "#####"], (2, 2), vec![]);
-            m.warps = vec![WarpInfo { x: 2, y: 3, dest_map: "RUSTBORO_CITY".into() }];
+            m.warps = vec![WarpInfo {
+                x: 2,
+                y: 3,
+                dest_map: "RUSTBORO_CITY".into(),
+            }];
             m
         };
         g.observe_map(&mk_leaf("RUSTBORO_CITY_POKEMON_CENTER_1F"), 24);
@@ -2027,7 +2577,11 @@ mod tests {
         gym_rows.push("###########".to_string());
         let gym_refs: Vec<&str> = gym_rows.iter().map(|s| s.as_str()).collect();
         let mut gym = mk_basic_map("RUSTBORO_CITY_GYM", &gym_refs, (5, 18), vec![]);
-        gym.warps = vec![WarpInfo { x: 5, y: 18, dest_map: "RUSTBORO_CITY".into() }];
+        gym.warps = vec![WarpInfo {
+            x: 5,
+            y: 18,
+            dest_map: "RUSTBORO_CITY".into(),
+        }];
         gym.objects = vec![
             ObjInfo {
                 x: 5,
@@ -2066,10 +2620,14 @@ mod tests {
             party_lv: 16,
             caps: None,
         };
-        let (goal_town, _, _, _) = select_goal_sds(&g, &mut sds, &town, &ctx_town).expect("town recovery goal");
+        let (goal_town, _, _, _) =
+            select_goal_sds(&g, &mut sds, &town, &ctx_town).expect("town recovery goal");
         match goal_town {
             ExploreGoal::TraverseEdge { dest_key, .. } => {
-                assert_eq!(dest_key, "RUSTBOROCITYGYM", "must head straight to GYM instead of nearby PC/Mart");
+                assert_eq!(
+                    dest_key, "RUSTBOROCITYGYM",
+                    "must head straight to GYM instead of nearby PC/Mart"
+                );
             }
             other => panic!("expected RUSTBOROCITYGYM edge, got {other:?}"),
         }
@@ -2088,7 +2646,8 @@ mod tests {
             party_lv: 16,
             caps: None,
         };
-        let (goal_gym, _, _, _) = select_goal_sds(&g, &mut sds, &gym, &ctx_gym).expect("gym boss goal");
+        let (goal_gym, _, _, _) =
+            select_goal_sds(&g, &mut sds, &gym, &ctx_gym).expect("gym boss goal");
         assert!(
             matches!(goal_gym, ExploreGoal::Interact { .. }),
             "must engage trainers/boss inside gym and never backtrack out exit warp, got {goal_gym:?}"
@@ -2108,23 +2667,43 @@ mod tests {
         ];
         let mut pc = mk_basic_map("RUSTBORO_CITY_POKEMON_CENTER_1F", &rows, (4, 4), vec![]);
         pc.warps = vec![
-            WarpInfo { x: 3, y: 5, dest_map: "RUSTBORO_CITY".into() },
-            WarpInfo { x: 1, y: 1, dest_map: "RUSTBORO_CITY_POKEMON_CENTER_2F".into() },
+            WarpInfo {
+                x: 3,
+                y: 5,
+                dest_map: "RUSTBORO_CITY".into(),
+            },
+            WarpInfo {
+                x: 1,
+                y: 1,
+                dest_map: "RUSTBORO_CITY_POKEMON_CENTER_2F".into(),
+            },
         ];
         pc.objects = vec![
             ObjInfo {
-                x: 4, y: 1, graphics_id: "OBJ_EVENT_GFX_NURSE".into(),
-                movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(), range_x: 0, range_y: 0,
+                x: 4,
+                y: 1,
+                graphics_id: "OBJ_EVENT_GFX_NURSE".into(),
+                movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(),
+                range_x: 0,
+                range_y: 0,
                 trainer_type: "TRAINER_TYPE_NONE".into(),
             },
             ObjInfo {
-                x: 6, y: 3, graphics_id: "OBJ_EVENT_GFX_LASS".into(),
-                movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(), range_x: 0, range_y: 0,
+                x: 6,
+                y: 3,
+                graphics_id: "OBJ_EVENT_GFX_LASS".into(),
+                movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(),
+                range_x: 0,
+                range_y: 0,
                 trainer_type: "TRAINER_TYPE_NONE".into(),
             },
             ObjInfo {
-                x: 2, y: 3, graphics_id: "OBJ_EVENT_GFX_BOY_1".into(),
-                movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(), range_x: 0, range_y: 0,
+                x: 2,
+                y: 3,
+                graphics_id: "OBJ_EVENT_GFX_BOY_1".into(),
+                movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(),
+                range_x: 0,
+                range_y: 0,
                 trainer_type: "TRAINER_TYPE_NONE".into(),
             },
         ];
@@ -2145,7 +2724,8 @@ mod tests {
             party_lv: 12,
             caps: None,
         };
-        let (goal_heal, _, _, _) = select_goal_sds(&g, &mut sds, &pc, &ctx_heal).expect("heal goal");
+        let (goal_heal, _, _, _) =
+            select_goal_sds(&g, &mut sds, &pc, &ctx_heal).expect("heal goal");
         assert!(
             matches!(goal_heal, ExploreGoal::Interact { ref key, .. } if key.starts_with("heal:")),
             "must walk to Nurse Joy counter when heal_urgency is high, got {goal_heal:?}"
@@ -2165,10 +2745,14 @@ mod tests {
             party_lv: 12,
             caps: None,
         };
-        let (goal_exit, _, _, _) = select_goal_sds(&g, &mut sds, &pc, &ctx_done).expect("exit goal");
+        let (goal_exit, _, _, _) =
+            select_goal_sds(&g, &mut sds, &pc, &ctx_done).expect("exit goal");
         match goal_exit {
             ExploreGoal::TraverseEdge { dest_key, .. } => {
-                assert_eq!(dest_key, "RUSTBOROCITY", "must exit bottom door instead of 2F stairs or NPCs");
+                assert_eq!(
+                    dest_key, "RUSTBOROCITY",
+                    "must exit bottom door instead of 2F stairs or NPCs"
+                );
             }
             other => panic!("expected exit edge to RUSTBOROCITY, got {other:?}"),
         }
@@ -2185,10 +2769,18 @@ mod tests {
             "##########",
         ];
         let mut route = mk_basic_map("ROUTE_116", &rows, (1, 2), vec!["left"]);
-        route.warps = vec![WarpInfo { x: 8, y: 1, dest_map: "RUSTURF_TUNNEL".into() }];
+        route.warps = vec![WarpInfo {
+            x: 8,
+            y: 1,
+            dest_map: "RUSTURF_TUNNEL".into(),
+        }];
         route.objects = vec![ObjInfo {
-            x: 3, y: 2, graphics_id: "OBJ_EVENT_GFX_CUTTABLE_TREE".into(),
-            movement_type: "MOVEMENT_TYPE_LOOK_AROUND".into(), range_x: 0, range_y: 0,
+            x: 3,
+            y: 2,
+            graphics_id: "OBJ_EVENT_GFX_CUTTABLE_TREE".into(),
+            movement_type: "MOVEMENT_TYPE_LOOK_AROUND".into(),
+            range_x: 0,
+            range_y: 0,
             trainer_type: "TRAINER_TYPE_NONE".into(),
         }];
         g.observe_map(&route, 30);
@@ -2214,7 +2806,8 @@ mod tests {
             party_lv: 16,
             caps: Some(&caps),
         };
-        let (goal_hm, _, _, _) = select_goal_sds(&g, &mut sds, &route, &ctx).expect("hm obstacle goal");
+        let (goal_hm, _, _, _) =
+            select_goal_sds(&g, &mut sds, &route, &ctx).expect("hm obstacle goal");
         assert!(
             matches!(goal_hm, ExploreGoal::Interact { target: (2, 2), face: Button::Right, .. }),
             "ready Cuttable Tree must win purely via SDS Row 3 HmObstacle over warp, got {goal_hm:?}"
@@ -2235,22 +2828,50 @@ mod tests {
         // Outdoor town with 4 warps (is_town_hub=true, is_leaf=false) and a wandering NPC at (4, 2)
         let mut town = mk_basic_map("TEST_TOWN", &rows, (4, 3), vec!["down"]);
         town.warps = vec![
-            WarpInfo { x: 2, y: 1, dest_map: "BLDG_1".into() },
-            WarpInfo { x: 4, y: 1, dest_map: "BLDG_2".into() },
-            WarpInfo { x: 6, y: 1, dest_map: "BLDG_3".into() },
-            WarpInfo { x: 8, y: 1, dest_map: "BLDG_4".into() },
+            WarpInfo {
+                x: 2,
+                y: 1,
+                dest_map: "BLDG_1".into(),
+            },
+            WarpInfo {
+                x: 4,
+                y: 1,
+                dest_map: "BLDG_2".into(),
+            },
+            WarpInfo {
+                x: 6,
+                y: 1,
+                dest_map: "BLDG_3".into(),
+            },
+            WarpInfo {
+                x: 8,
+                y: 1,
+                dest_map: "BLDG_4".into(),
+            },
         ];
         town.objects = vec![ObjInfo {
-            x: 4, y: 2, graphics_id: "OBJ_EVENT_GFX_BOY_1".into(),
-            movement_type: "MOVEMENT_TYPE_WANDER_AROUND".into(), range_x: 1, range_y: 1,
+            x: 4,
+            y: 2,
+            graphics_id: "OBJ_EVENT_GFX_BOY_1".into(),
+            movement_type: "MOVEMENT_TYPE_WANDER_AROUND".into(),
+            range_x: 1,
+            range_y: 1,
             trainer_type: "TRAINER_TYPE_NONE".into(),
         }];
         g.observe_map(&town, 10);
         let mut sds = SdsNavState::new();
         let ctx = SdsDecisionCtx {
-            avoid_grass: true, heal_urgency: 0.0, shop_urgency: 0.0, row_boost: [0.0; 6], hp_ratio: 1.0,
-            recovery_target: None, macro_target: None, room_exit_blocked: false,
-            allow_wall_sweep: false, party_lv: 10, caps: None,
+            avoid_grass: true,
+            heal_urgency: 0.0,
+            shop_urgency: 0.0,
+            row_boost: [0.0; 6],
+            hp_ratio: 1.0,
+            recovery_target: None,
+            macro_target: None,
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 10,
+            caps: None,
         };
         let (goal_town, _, _, _) = select_goal_sds(&g, &mut sds, &town, &ctx).unwrap();
         assert!(
@@ -2260,10 +2881,18 @@ mod tests {
 
         // Indoor leaf house preserves Row 3 sweep
         let mut house = mk_basic_map("TEST_HOUSE", &rows, (4, 4), vec![]);
-        house.warps = vec![WarpInfo { x: 4, y: 5, dest_map: "TEST_TOWN".into() }];
+        house.warps = vec![WarpInfo {
+            x: 4,
+            y: 5,
+            dest_map: "TEST_TOWN".into(),
+        }];
         house.objects = vec![ObjInfo {
-            x: 3, y: 2, graphics_id: "OBJ_EVENT_GFX_WOMAN_1".into(),
-            movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(), range_x: 0, range_y: 0,
+            x: 3,
+            y: 2,
+            graphics_id: "OBJ_EVENT_GFX_WOMAN_1".into(),
+            movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(),
+            range_x: 0,
+            range_y: 0,
             trainer_type: "TRAINER_TYPE_NONE".into(),
         }];
         g.observe_map(&house, 10);
@@ -2288,49 +2917,75 @@ mod tests {
         // Wandering NPC ('N') stepped directly onto (4, 3) in front of Nurse Joy (4, 1)
         let mut pc = mk_basic_map("RUSTBORO_CITY_POKEMON_CENTER_1F", &rows, (4, 4), vec![]);
         pc.warps = vec![
-            WarpInfo { x: 3, y: 5, dest_map: "RUSTBORO_CITY".into() },
-            WarpInfo { x: 1, y: 1, dest_map: "RUSTBORO_CITY_POKEMON_CENTER_2F".into() },
+            WarpInfo {
+                x: 3,
+                y: 5,
+                dest_map: "RUSTBORO_CITY".into(),
+            },
+            WarpInfo {
+                x: 1,
+                y: 1,
+                dest_map: "RUSTBORO_CITY_POKEMON_CENTER_2F".into(),
+            },
         ];
         pc.objects = vec![
             ObjInfo {
-                x: 4, y: 1, graphics_id: "OBJ_EVENT_GFX_NURSE".into(),
-                movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(), range_x: 0, range_y: 0,
+                x: 4,
+                y: 1,
+                graphics_id: "OBJ_EVENT_GFX_NURSE".into(),
+                movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(),
+                range_x: 0,
+                range_y: 0,
                 trainer_type: "TRAINER_TYPE_NONE".into(),
             },
             ObjInfo {
-                x: 4, y: 3, graphics_id: "OBJ_EVENT_GFX_BOY_1".into(),
-                movement_type: "MOVEMENT_TYPE_WANDER_AROUND".into(), range_x: 1, range_y: 1,
+                x: 4,
+                y: 3,
+                graphics_id: "OBJ_EVENT_GFX_BOY_1".into(),
+                movement_type: "MOVEMENT_TYPE_WANDER_AROUND".into(),
+                range_x: 1,
+                range_y: 1,
                 trainer_type: "TRAINER_TYPE_NONE".into(),
             },
         ];
-        assert!(pc.is_ground_service_facility(), "Nurse Joy behind counter must still detect with 'N' at (x, y+2)");
+        assert!(
+            pc.is_ground_service_facility(),
+            "Nurse Joy behind counter must still detect with 'N' at (x, y+2)"
+        );
         g.observe_map(&pc, 20);
         // 2F stairs must be excluded from dynamic edges
         let es = g.edges.get(&pc.map_key).unwrap();
         assert!(
-            es.iter().all(|e| e.dest_key != "RUSTBOROCITYPOKEMONCENTER2F"),
+            es.iter()
+                .all(|e| e.dest_key != "RUSTBOROCITYPOKEMONCENTER2F"),
             "2F stairs must be filtered out of 1F Pokemon Center edges: {es:?}"
         );
         // With high heal_urgency while Joy tile is 'N', picks HealCounter wait tile instead of exiting
         let mut sds = SdsNavState::new();
         let ctx_heal = SdsDecisionCtx {
-            avoid_grass: true, heal_urgency: 0.95, shop_urgency: 0.0, row_boost: [0.0; 6], hp_ratio: 0.78,
-            recovery_target: None, macro_target: None, room_exit_blocked: false,
-            allow_wall_sweep: false, party_lv: 16, caps: None,
+            avoid_grass: true,
+            heal_urgency: 0.95,
+            shop_urgency: 0.0,
+            row_boost: [0.0; 6],
+            hp_ratio: 0.78,
+            recovery_target: None,
+            macro_target: None,
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 16,
+            caps: None,
         };
         let (goal, k, _, _) = select_goal_sds(&g, &mut sds, &pc, &ctx_heal).unwrap();
-        assert!(k.starts_with("heal:"), "must sidestep/wait near HealCounter when blocked by 'N', got {k} ({goal:?})");
+        assert!(
+            k.starts_with("heal:"),
+            "must sidestep/wait near HealCounter when blocked by 'N', got {k} ({goal:?})"
+        );
     }
 
     #[test]
     fn unvisited_frontier_entry_edge_beats_visited_epoch_backtrack() {
         let mut g = DynamicWorldGraph::new();
-        let rows = [
-            "########",
-            "........",
-            "........",
-            "########",
-        ];
+        let rows = ["########", "........", "........", "########"];
         let route = mk_basic_map("ROUTE_102", &rows, (2, 1), vec!["left", "right"]);
         g.observe_map(&route, 17);
         // Already visited right (OLDALE_TOWN), unvisited left (PETALBURG_CITY) sits near entry border (1 step bounce)
@@ -2338,23 +2993,37 @@ mod tests {
         g.epoch_visited.insert("DESTRIGHT".into());
         g.visit_counts.insert("DESTLEFT".into(), 0);
         // Mark an epoch-unvisited minor side path beyond DESTRIGHT (say d=2 via DESTRIGHT -> SIDE)
-        g.edges.insert("DESTRIGHT".into(), vec![DynamicEdge {
-            edge_id: "DESTRIGHT->warp:0:SIDE_HUT@1,1".into(),
-            dest_key: "SIDE_HUT".into(),
-            kind: DynamicEdgeKind::Warp { x: 1, y: 1 },
-        }]);
+        g.edges.insert(
+            "DESTRIGHT".into(),
+            vec![DynamicEdge {
+                edge_id: "DESTRIGHT->warp:0:SIDE_HUT@1,1".into(),
+                dest_key: "SIDE_HUT".into(),
+                kind: DynamicEdgeKind::Warp { x: 1, y: 1 },
+            }],
+        );
         g.visit_counts.insert("SIDE_HUT".into(), 1); // visited before, only epoch_visited is false
 
         let mut sds = SdsNavState::new();
         let ctx = SdsDecisionCtx {
-            avoid_grass: true, heal_urgency: 0.0, shop_urgency: 0.0, row_boost: [0.0; 6], hp_ratio: 1.0,
-            recovery_target: None, macro_target: None, room_exit_blocked: false,
-            allow_wall_sweep: false, party_lv: 10, caps: None,
+            avoid_grass: true,
+            heal_urgency: 0.0,
+            shop_urgency: 0.0,
+            row_boost: [0.0; 6],
+            hp_ratio: 1.0,
+            recovery_target: None,
+            macro_target: None,
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 10,
+            caps: None,
         };
         let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &route, &ctx).unwrap();
         match goal {
             ExploreGoal::TraverseEdge { dest_key, .. } => {
-                assert_eq!(dest_key, "DESTLEFT", "unvisited frontier DESTLEFT must beat visited epoch backtrack");
+                assert_eq!(
+                    dest_key, "DESTLEFT",
+                    "unvisited frontier DESTLEFT must beat visited epoch backtrack"
+                );
             }
             other => panic!("expected DESTLEFT, got {other:?}"),
         }
@@ -2371,10 +3040,26 @@ mod tests {
         let town_refs: Vec<&str> = town_rows.iter().map(|s| s.as_str()).collect();
         let mut town = mk_basic_map("RUSTBORO_CITY", &town_refs, (10, 12), vec!["down"]);
         town.warps = vec![
-            WarpInfo { x: 4, y: 4, dest_map: "RUSTBORO_CITY_GYM".into() },
-            WarpInfo { x: 14, y: 4, dest_map: "RUSTBORO_CITY_DEVON_CORP_1F".into() },
-            WarpInfo { x: 14, y: 12, dest_map: "RUSTBORO_CITY_HOUSE1".into() },
-            WarpInfo { x: 10, y: 15, dest_map: "RUSTBORO_CITY_POKEMON_CENTER_1F".into() },
+            WarpInfo {
+                x: 4,
+                y: 4,
+                dest_map: "RUSTBORO_CITY_GYM".into(),
+            },
+            WarpInfo {
+                x: 14,
+                y: 4,
+                dest_map: "RUSTBORO_CITY_DEVON_CORP_1F".into(),
+            },
+            WarpInfo {
+                x: 14,
+                y: 12,
+                dest_map: "RUSTBORO_CITY_HOUSE1".into(),
+            },
+            WarpInfo {
+                x: 10,
+                y: 15,
+                dest_map: "RUSTBORO_CITY_POKEMON_CENTER_1F".into(),
+            },
         ];
         g.observe_map(&town, 26);
         g.arena_maps.insert("RUSTBOROCITYGYM".into());
@@ -2400,7 +3085,10 @@ mod tests {
         let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &town, &ctx).unwrap();
         match goal {
             ExploreGoal::TraverseEdge { dest_key, .. } => {
-                assert_eq!(dest_key, "RUSTBOROCITYGYM", "ready arena must beat non-arena macro & unvisited town houses");
+                assert_eq!(
+                    dest_key, "RUSTBOROCITYGYM",
+                    "ready arena must beat non-arena macro & unvisited town houses"
+                );
             }
             other => panic!("expected RUSTBOROCITYGYM, got {other:?}"),
         }
@@ -2416,7 +3104,11 @@ mod tests {
         rows.push("####################".to_string());
         let refs: Vec<&str> = rows.iter().map(|s| s.as_str()).collect();
         let mut dung = mk_basic_map("CAVE_DEADEND", &refs, (4, 5), vec![]);
-        dung.warps = vec![WarpInfo { x: 4, y: 18, dest_map: "OUT_BACK".into() }];
+        dung.warps = vec![WarpInfo {
+            x: 4,
+            y: 18,
+            dest_map: "OUT_BACK".into(),
+        }];
         dung.objects = vec![ObjInfo {
             x: 10,
             y: 5,
@@ -2444,14 +3136,24 @@ mod tests {
         };
         // (a) Single-exit large cave keeps passthrough_damp == 1.0 so NPC sweep beats backtracking
         let (goal_deadend, _, _, _) = select_goal_sds(&g, &mut sds, &dung, &ctx).unwrap();
-        assert!(matches!(goal_deadend, ExploreGoal::Interact { .. }), "dead-end cave must sweep NPC, got {goal_deadend:?}");
+        assert!(
+            matches!(goal_deadend, ExploreGoal::Interact { .. }),
+            "dead-end cave must sweep NPC, got {goal_deadend:?}"
+        );
 
         // Blocking-object collision signal ensures SDS picks Interact even on a multi-exit cave
-        dung.warps.push(WarpInfo { x: 18, y: 18, dest_map: "OUT_FAR".into() });
+        dung.warps.push(WarpInfo {
+            x: 18,
+            y: 18,
+            dest_map: "OUT_FAR".into(),
+        });
         g.visit_counts.insert("OUT_FAR".into(), 0);
         g.mark_blocked_obj("CAVE_DEADEND", 10, 5);
         let (goal_blk, _, _, _) = select_goal_sds(&g, &mut sds, &dung, &ctx).unwrap();
-        assert!(matches!(goal_blk, ExploreGoal::Interact { .. }), "blocking object must win via SDS Row 3, got {goal_blk:?}");
+        assert!(
+            matches!(goal_blk, ExploreGoal::Interact { .. }),
+            "blocking object must win via SDS Row 3, got {goal_blk:?}"
+        );
     }
 
     #[test]
@@ -2477,7 +3179,10 @@ mod tests {
         let fp_scope = "PETALBURGCITYMART@1,5#start_menu#modal_cancel_no#l2";
         assert_eq!(fp.select_action(fp_scope, 2), Some(MenuAction::CancelB));
         assert_eq!(fp.select_action(fp_scope, 2), Some(MenuAction::Slot(0)));
-        assert_eq!(fp.select_action(fp_scope, 2), Some(MenuAction::ConfirmBurst));
+        assert_eq!(
+            fp.select_action(fp_scope, 2),
+            Some(MenuAction::ConfirmBurst)
+        );
         assert_eq!(fp.select_action(fp_scope, 2), Some(MenuAction::Slot(1)));
         assert_eq!(fp.select_action(fp_scope, 2), Some(MenuAction::WrapUp));
         assert_eq!(fp.select_action(fp_scope, 2), None);
@@ -2492,14 +3197,20 @@ mod tests {
 
         assert_eq!(arb.select_action(trap_sc, 2), Some(MenuAction::CancelB));
         assert_eq!(arb.select_action(trap_sc, 2), Some(MenuAction::Slot(0)));
-        assert_eq!(arb.select_action(trap_sc, 2), Some(MenuAction::ConfirmBurst));
+        assert_eq!(
+            arb.select_action(trap_sc, 2),
+            Some(MenuAction::ConfirmBurst)
+        );
         assert_eq!(arb.select_action(trap_sc, 2), Some(MenuAction::Slot(1)));
         assert_eq!(arb.select_action(trap_sc, 2), Some(MenuAction::WrapUp));
 
+        // First 4 stalled calls yield None (overworld probe window).
         for _ in 0..4 {
             assert_eq!(arb.select_action(trap_sc, 2), None);
         }
+        // 5th stalled call proves genuine trap and refreshes epoch so CancelB is retried.
         assert_eq!(arb.select_action(trap_sc, 2), Some(MenuAction::CancelB));
+        // Quarantined false-positive scopes survive epoch refresh.
         assert_eq!(arb.select_action(fp_sc, 2), None);
     }
 
@@ -2514,8 +3225,16 @@ mod tests {
         ];
         let mut tunnel = mk_basic_map("RUSTURF_TUNNEL", &rows, (4, 1), vec![]);
         tunnel.warps = vec![
-            WarpInfo { x: 20, y: 2, dest_map: "ROUTE_116".into() },
-            WarpInfo { x: 3, y: 2, dest_map: "ROUTE_116".into() },
+            WarpInfo {
+                x: 20,
+                y: 2,
+                dest_map: "ROUTE_116".into(),
+            },
+            WarpInfo {
+                x: 3,
+                y: 2,
+                dest_map: "ROUTE_116".into(),
+            },
         ];
         g.observe_map(&tunnel, 30);
         g.visit_counts.insert("ROUTE116".into(), 2);
@@ -2539,7 +3258,11 @@ mod tests {
         let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &tunnel, &ctx).unwrap();
         match goal {
             ExploreGoal::TraverseEdge { tile, .. } => {
-                assert_eq!(tile, (3, 2), "must pick closer warp (3,2) over distant warp (20,2)");
+                assert_eq!(
+                    tile,
+                    (3, 2),
+                    "must pick closer warp (3,2) over distant warp (20,2)"
+                );
             }
             other => panic!("expected TraverseEdge, got {other:?}"),
         }
@@ -2550,19 +3273,25 @@ mod tests {
         // (a) Split ROUTE104 South (separated from North by '#') bridges through PETALBURGWOODS toward macro_target ROUTE116
         let mut g = DynamicWorldGraph::new();
         let rows = [
-            "##.##",
-            "#...#",
-            "#...#",
-            "#####",
-            "#...#",
-            "#...#",
-            "##.##",
+            "##.##", "#...#", "#...#", "#####", "#...#", "#...#", "##.##",
         ];
         let mut r_south = mk_basic_map("ROUTE104", &rows, (2, 5), vec!["up", "down"]);
-        r_south.warps = vec![WarpInfo { x: 2, y: 4, dest_map: "PETALBURGWOODS".into() }];
+        r_south.warps = vec![WarpInfo {
+            x: 2,
+            y: 4,
+            dest_map: "PETALBURGWOODS".into(),
+        }];
         r_south.connections = vec![
-            crate::world_nav::ConnInfo { direction: "up".into(), map: "RUSTBOROCITY".into() },
-            crate::world_nav::ConnInfo { direction: "down".into(), map: "PETALBURGCITY".into() },
+            crate::world_nav::ConnInfo {
+                direction: "up".into(),
+                map: "RUSTBOROCITY".into(),
+                offset: 0,
+            },
+            crate::world_nav::ConnInfo {
+                direction: "down".into(),
+                map: "PETALBURGCITY".into(),
+                offset: 0,
+            },
         ];
         let mut r_north = r_south.clone();
         r_north.player = (2, 1);
@@ -2576,9 +3305,14 @@ mod tests {
             dest_key: to.into(),
             kind: DynamicEdgeKind::Warp { x: 2, y: 2 },
         };
-        g.edges.insert("RUSTBOROCITY".into(), vec![w("RUSTBOROCITY", "ROUTE116")]);
-        g.edges.insert("PETALBURGWOODS".into(), vec![w("PETALBURGWOODS", "ROUTE104")]);
-        g.edges.insert("PETALBURGCITY".into(), vec![w("PETALBURGCITY", "ROUTE104")]);
+        g.edges
+            .insert("RUSTBOROCITY".into(), vec![w("RUSTBOROCITY", "ROUTE116")]);
+        g.edges.insert(
+            "PETALBURGWOODS".into(),
+            vec![w("PETALBURGWOODS", "ROUTE104")],
+        );
+        g.edges
+            .insert("PETALBURGCITY".into(), vec![w("PETALBURGCITY", "ROUTE104")]);
         g.visit_counts.insert("ROUTE104".into(), 2);
         g.visit_counts.insert("PETALBURGCITY".into(), 3);
         g.visit_counts.insert("PETALBURGWOODS".into(), 2);
@@ -2603,29 +3337,44 @@ mod tests {
         let (goal_split, _, _, _) = select_goal_sds(&g, &mut sds, &r_south, &ctx_split).unwrap();
         match goal_split {
             ExploreGoal::TraverseEdge { dest_key, .. } => {
-                assert_eq!(dest_key, "PETALBURGWOODS", "split ROUTE104 South must bridge forward via PETALBURGWOODS, not U-turn");
+                assert_eq!(
+                    dest_key, "PETALBURGWOODS",
+                    "split ROUTE104 South must bridge forward via PETALBURGWOODS, not U-turn"
+                );
             }
             other => panic!("expected PETALBURGWOODS, got {other:?}"),
         }
 
         // (b) Global unvisited frontier (8 hops) beats repeatedly visited dead-end pending room (vc=4)
         let mut g2 = DynamicWorldGraph::new();
-        let house_rows = [
-            "#######",
-            "#.....#",
-            "#.....#",
-            "#######",
-        ];
+        let house_rows = ["#######", "#.....#", "#.....#", "#######"];
         let mut h1 = mk_basic_map("MAYSHOUSE1F", &house_rows, (2, 2), vec![]);
         h1.warps = vec![
-            WarpInfo { x: 2, y: 1, dest_map: "MAYSHOUSE2F".into() },
-            WarpInfo { x: 1, y: 2, dest_map: "LITTLEROOTTOWN".into() },
+            WarpInfo {
+                x: 2,
+                y: 1,
+                dest_map: "MAYSHOUSE2F".into(),
+            },
+            WarpInfo {
+                x: 1,
+                y: 2,
+                dest_map: "LITTLEROOTTOWN".into(),
+            },
         ];
         g2.observe_map(&h1, 29);
         g2.pending_object_maps.insert("MAYSHOUSE2F".into());
         g2.visit_counts.insert("MAYSHOUSE2F".into(), 4);
         g2.visit_counts.insert("LITTLEROOTTOWN".into(), 2);
-        let chain = ["LITTLEROOTTOWN", "H1", "H2", "H3", "H4", "H5", "H6", "ROUTE116"];
+        let chain = [
+            "LITTLEROOTTOWN",
+            "H1",
+            "H2",
+            "H3",
+            "H4",
+            "H5",
+            "H6",
+            "ROUTE116",
+        ];
         for pair in chain.windows(2) {
             g2.edges.insert(pair[0].into(), vec![w(pair[0], pair[1])]);
             g2.visit_counts.insert(pair[0].into(), 2);
@@ -2647,7 +3396,10 @@ mod tests {
         let (goal_unvis, _, _, _) = select_goal_sds(&g2, &mut sds2, &h1, &ctx_unvis).unwrap();
         match goal_unvis {
             ExploreGoal::TraverseEdge { dest_key, .. } => {
-                assert_eq!(dest_key, "LITTLEROOTTOWN", "8-hop unvisited frontier must beat vc=4 pending room MAYSHOUSE2F");
+                assert_eq!(
+                    dest_key, "LITTLEROOTTOWN",
+                    "8-hop unvisited frontier must beat vc=4 pending room MAYSHOUSE2F"
+                );
             }
             other => panic!("expected LITTLEROOTTOWN, got {other:?}"),
         }
@@ -2665,14 +3417,27 @@ mod tests {
         ];
         let mut m = mk_basic_map("LITTLEROOT_TOWN_MAYS_HOUSE_1F", &rows, (2, 2), vec![]);
         m.warps = vec![
-            WarpInfo { x: 2, y: 1, dest_map: "MAYS_HOUSE_2F".into() },
-            WarpInfo { x: 1, y: 4, dest_map: "LITTLEROOT_TOWN".into() },
-            WarpInfo { x: 2, y: 4, dest_map: "LITTLEROOT_TOWN".into() },
+            WarpInfo {
+                x: 2,
+                y: 1,
+                dest_map: "MAYS_HOUSE_2F".into(),
+            },
+            WarpInfo {
+                x: 1,
+                y: 4,
+                dest_map: "LITTLEROOT_TOWN".into(),
+            },
+            WarpInfo {
+                x: 2,
+                y: 4,
+                dest_map: "LITTLEROOT_TOWN".into(),
+            },
         ];
         // Leave walls walkable at (3..8, 1) except focus on (2,1) warp below '#' at (2,0)
         // Mark (3..8, 1) as walls in interacted_keys so ONLY (2,1) could ever look uninteracted
         for x in 3..9 {
-            g.interacted_keys.insert(format!("wall:{}:{x},1", m.map_key));
+            g.interacted_keys
+                .insert(format!("wall:{}:{x},1", m.map_key));
         }
         g.observe_map(&m, 29);
         let mut sds = SdsNavState::new();
@@ -2696,9 +3461,20 @@ mod tests {
         );
 
         let caps0 = crate::macro_planner::PlayerCapabilities::default();
-        assert_eq!(crate::macro_planner::MacroPlanner::room_pending_kind(&g, &m, &caps0), "wall");
-        let caps1 = crate::macro_planner::PlayerCapabilities { party_size: 1, party_lv: 22, badges: 1, ..Default::default() };
-        assert_eq!(crate::macro_planner::MacroPlanner::room_pending_kind(&g, &m, &caps1), "none");
+        assert_eq!(
+            crate::macro_planner::MacroPlanner::room_pending_kind(&g, &m, &caps0),
+            "wall"
+        );
+        let caps1 = crate::macro_planner::PlayerCapabilities {
+            party_size: 1,
+            party_lv: 22,
+            badges: 1,
+            ..Default::default()
+        };
+        assert_eq!(
+            crate::macro_planner::MacroPlanner::room_pending_kind(&g, &m, &caps1),
+            "none"
+        );
     }
 
     #[test]
@@ -2715,11 +3491,31 @@ mod tests {
 
         let mut hub = mk_basic_map("ENCLOSED_HUB", &grid_rows, (10, 10), vec![]);
         hub.warps = vec![
-            WarpInfo { x: 2, y: 2, dest_map: "SIDE_A".into() },
-            WarpInfo { x: 4, y: 2, dest_map: "SIDE_B".into() },
-            WarpInfo { x: 6, y: 2, dest_map: "SIDE_C".into() },
-            WarpInfo { x: 8, y: 2, dest_map: "SIDE_D".into() },
-            WarpInfo { x: 16, y: 16, dest_map: "MACRO_GOAL".into() },
+            WarpInfo {
+                x: 2,
+                y: 2,
+                dest_map: "SIDE_A".into(),
+            },
+            WarpInfo {
+                x: 4,
+                y: 2,
+                dest_map: "SIDE_B".into(),
+            },
+            WarpInfo {
+                x: 6,
+                y: 2,
+                dest_map: "SIDE_C".into(),
+            },
+            WarpInfo {
+                x: 8,
+                y: 2,
+                dest_map: "SIDE_D".into(),
+            },
+            WarpInfo {
+                x: 16,
+                y: 16,
+                dest_map: "MACRO_GOAL".into(),
+            },
         ];
         hub.objects.push(ObjInfo {
             x: 11,
@@ -2732,7 +3528,12 @@ mod tests {
         });
         g.observe_map(&hub, 1);
 
-        let caps = crate::macro_planner::PlayerCapabilities { party_size: 2, party_lv: 50, badges: 7, ..Default::default() };
+        let caps = crate::macro_planner::PlayerCapabilities {
+            party_size: 2,
+            party_lv: 50,
+            badges: 7,
+            ..Default::default()
+        };
         assert_eq!(
             crate::macro_planner::MacroPlanner::room_pending_kind(&g, &hub, &caps),
             "none",
@@ -2811,10 +3612,24 @@ mod axis1_arena_tests {
 
     #[test]
     fn sds_arena_prefers_floor_trigger_over_outside_exit() {
-        let rows = ["#########", "#.......#", "#.......#", "#.......#", "#.......#", "####D####"];
-        let m = arena(&rows, (4, 4), vec![WarpInfo { x: 4, y: 5, dest_map: "OUTSIDE".into() }]);
+        let rows = [
+            "#########",
+            "#.......#",
+            "#.......#",
+            "#......*#",
+            "#.......#",
+            "####D####",
+        ];
+        let m = arena(
+            &rows,
+            (4, 4),
+            vec![WarpInfo {
+                x: 4,
+                y: 5,
+                dest_map: "OUTSIDE".into(),
+            }],
+        );
         let mut g = DynamicWorldGraph::new();
-        g.coord_triggers.insert("ARENA".into(), vec![(7, 3)]);
         g.observe_map(&m, 5);
         g.interacted_keys.insert("obj:ARENA:2,1".into());
         g.interacted_keys.insert("obj:ARENA:6,1".into());
@@ -2822,19 +3637,33 @@ mod axis1_arena_tests {
         let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &m, &ctx()).expect("goal");
         match goal {
             ExploreGoal::WalkTile { target } => assert_eq!(target, (7, 3)),
-            other => panic!("expected floor trigger walk, got {other:?}"),
+            other => panic!("expected special tile walk, got {other:?}"),
         }
     }
 
     #[test]
     fn sds_arena_prefers_unvisited_component_portal_over_revisited_portal() {
-        let rows = ["#########", "#.......#", "#.......#", "#.......#", "#########"];
+        let rows = [
+            "#########",
+            "#.......#",
+            "#.......#",
+            "#.......#",
+            "#########",
+        ];
         let m = arena(
             &rows,
             (4, 3),
             vec![
-                WarpInfo { x: 2, y: 2, dest_map: "ARENA".into() },
-                WarpInfo { x: 6, y: 2, dest_map: "ARENA".into() },
+                WarpInfo {
+                    x: 2,
+                    y: 2,
+                    dest_map: "ARENA".into(),
+                },
+                WarpInfo {
+                    x: 6,
+                    y: 2,
+                    dest_map: "ARENA".into(),
+                },
             ],
         );
         let mut g = DynamicWorldGraph::new();
@@ -2849,14 +3678,19 @@ mod axis1_arena_tests {
             .expect("east portal")
             .edge_id
             .clone();
-        g.portal_dest_comp
-            .insert(("ARENA".into(), comp, revisit.clone()), ("ARENA".into(), 9999));
+        g.portal_dest_comp.insert(
+            ("ARENA".into(), comp, revisit.clone()),
+            ("ARENA".into(), 9999),
+        );
         g.visited_components.insert(("ARENA".into(), 9999));
         let mut sds = SdsNavState::new();
         let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &m, &ctx()).expect("goal");
         match goal {
             ExploreGoal::TraverseEdge { edge_id, .. } => {
-                assert_ne!(edge_id, revisit, "must prefer the portal leading to an unvisited component")
+                assert_ne!(
+                    edge_id, revisit,
+                    "must prefer the portal leading to an unvisited component"
+                )
             }
             other => panic!("expected portal traversal, got {other:?}"),
         }
@@ -2864,26 +3698,32 @@ mod axis1_arena_tests {
 
     #[test]
     fn sds_floor_trigger_never_drops_to_none_after_many_uses() {
-        let rows = ["#######", "#.....#", "#.....#", "#######"];
+        let rows = ["#######", "#.....#", "#....*#", "#######"];
         let mut m = arena(&rows, (1, 1), vec![]);
         m.objects.clear();
         let mut g = DynamicWorldGraph::new();
-        g.coord_triggers.insert("ARENA".into(), vec![(5, 2)]);
         g.observe_map(&m, 5);
         let comp = compute_component_id(&m);
         g.trigger_comp_uses.insert(("ARENA".into(), comp, 5, 2), 5);
         let mut sds = SdsNavState::new();
-        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &m, &ctx()).expect("must never return None");
+        let (goal, _, _, _) =
+            select_goal_sds(&g, &mut sds, &m, &ctx()).expect("must never return None");
         match goal {
             ExploreGoal::WalkTile { target } => assert_eq!(target, (5, 2)),
-            other => panic!("expected FloorTrigger WalkTile even after 5 uses, got {other:?}"),
+            other => panic!("expected SpecialTile WalkTile even after 5 uses, got {other:?}"),
         }
     }
 
     #[test]
     fn sds_service_facility_prefers_unvisited_north_door_over_south_exit() {
         let rows = [
-            "#####D###", "#.......#", "####.....", "#.......#", "#.......#", "#.......#", "#####D###",
+            "#####D###",
+            "#.......#",
+            "####.....",
+            "#.......#",
+            "#.......#",
+            "#.......#",
+            "#####D###",
         ];
         let grid: Vec<Vec<char>> = rows.iter().map(|r| r.chars().collect()).collect();
         let nurse = ObjInfo {
@@ -2903,8 +3743,16 @@ mod axis1_arena_tests {
             height: grid.len() as i32,
             grid,
             warps: vec![
-                WarpInfo { x: 5, y: 6, dest_map: "CITY".into() },
-                WarpInfo { x: 5, y: 0, dest_map: "HALL".into() },
+                WarpInfo {
+                    x: 5,
+                    y: 6,
+                    dest_map: "CITY".into(),
+                },
+                WarpInfo {
+                    x: 5,
+                    y: 0,
+                    dest_map: "HALL".into(),
+                },
             ],
             objects: vec![nurse],
             connections: vec![],
@@ -2918,7 +3766,10 @@ mod axis1_arena_tests {
         let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &svc, &ctx()).expect("goal");
         match goal {
             ExploreGoal::TraverseEdge { dest_key, .. } => {
-                assert_eq!(dest_key, "HALL", "healthy service hall must prioritize unvisited north progression door");
+                assert_eq!(
+                    dest_key, "HALL",
+                    "healthy service hall must prioritize unvisited north progression door"
+                );
             }
             other => panic!("expected north progression door, got {other:?}"),
         }
@@ -2926,13 +3777,27 @@ mod axis1_arena_tests {
 
     #[test]
     fn sds_arena_ignores_external_macro_and_ghost_object_at_player() {
-        let rows = ["#########", "#.......#", "#.......#", "#.......#", "####D####"];
+        let rows = [
+            "#########",
+            "#.......#",
+            "#.......#",
+            "#.......#",
+            "####D####",
+        ];
         let mut m = arena(
             &rows,
             (4, 3),
             vec![
-                WarpInfo { x: 4, y: 4, dest_map: "OUTSIDE".into() },
-                WarpInfo { x: 2, y: 1, dest_map: "ARENA".into() },
+                WarpInfo {
+                    x: 4,
+                    y: 4,
+                    dest_map: "OUTSIDE".into(),
+                },
+                WarpInfo {
+                    x: 2,
+                    y: 1,
+                    dest_map: "ARENA".into(),
+                },
             ],
         );
         // Ghost template object on the exact player entry tile
@@ -2951,7 +3816,9 @@ mod axis1_arena_tests {
             vec![DynamicEdge {
                 edge_id: "OUTSIDE->EXT".into(),
                 dest_key: "EXTERIOR".into(),
-                kind: DynamicEdgeKind::Border { dir: "right".into() },
+                kind: DynamicEdgeKind::Border {
+                    dir: "right".into(),
+                },
             }],
         );
         g.observe_map(&m, 5);
@@ -2973,13 +3840,27 @@ mod axis1_arena_tests {
 
     #[test]
     fn sds_interfloor_arena_portal_switches_away_from_revisited_portal() {
-        let rows = ["#########", "#.......#", "#.......#", "#.......#", "#########"];
+        let rows = [
+            "#########",
+            "#.......#",
+            "#.......#",
+            "#.......#",
+            "#########",
+        ];
         let m = arena(
             &rows,
             (4, 2),
             vec![
-                WarpInfo { x: 2, y: 2, dest_map: "SUBFLOOR".into() },
-                WarpInfo { x: 6, y: 2, dest_map: "SUBFLOOR".into() },
+                WarpInfo {
+                    x: 2,
+                    y: 2,
+                    dest_map: "SUBFLOOR".into(),
+                },
+                WarpInfo {
+                    x: 6,
+                    y: 2,
+                    dest_map: "SUBFLOOR".into(),
+                },
             ],
         );
         let mut g = DynamicWorldGraph::new();
@@ -2995,15 +3876,21 @@ mod axis1_arena_tests {
             .unwrap()
             .edge_id
             .clone();
-        g.portal_dest_comp
-            .insert(("ARENA".into(), comp, rev_edge.clone()), ("SUBFLOOR".into(), 100));
+        g.portal_dest_comp.insert(
+            ("ARENA".into(), comp, rev_edge.clone()),
+            ("SUBFLOOR".into(), 100),
+        );
         g.visited_components.insert(("SUBFLOOR".into(), 100));
-        g.edge_comp_uses.insert(("ARENA".into(), comp, rev_edge.clone()), 1);
+        g.edge_comp_uses
+            .insert(("ARENA".into(), comp, rev_edge.clone()), 1);
         let mut sds = SdsNavState::new();
         let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &m, &ctx()).expect("goal");
         match goal {
             ExploreGoal::TraverseEdge { edge_id, .. } => {
-                assert_ne!(edge_id, rev_edge, "must explore alternative inter-floor portal");
+                assert_ne!(
+                    edge_id, rev_edge,
+                    "must explore alternative inter-floor portal"
+                );
             }
             other => panic!("expected alternative inter-floor portal, got {other:?}"),
         }
@@ -3012,14 +3899,28 @@ mod axis1_arena_tests {
     #[test]
     fn sds_puzzle_tiles_keeps_player_inside_zero_trainer_room() {
         let rows = [
-            "#########", "#.......#", "#.......#", "#.......#", "#.......#", "#.......#", "####D####",
+            "#########",
+            "#.......#",
+            "#.......#",
+            "#.......#",
+            "#.......#",
+            "#.......#",
+            "####D####",
         ];
         let mut m = arena(
             &rows,
             (4, 5),
             vec![
-                WarpInfo { x: 4, y: 6, dest_map: "OUTSIDE".into() },
-                WarpInfo { x: 7, y: 4, dest_map: "SUBROOM".into() },
+                WarpInfo {
+                    x: 4,
+                    y: 6,
+                    dest_map: "OUTSIDE".into(),
+                },
+                WarpInfo {
+                    x: 7,
+                    y: 4,
+                    dest_map: "SUBROOM".into(),
+                },
             ],
         );
         m.objects.clear();
@@ -3040,7 +3941,10 @@ mod axis1_arena_tests {
         let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &m, &ctx()).expect("goal");
         match goal {
             ExploreGoal::TraverseEdge { dest_key, .. } => {
-                assert_ne!(dest_key, "OUTSIDE", "puzzle tiles must keep player inside rather than exiting south")
+                assert_ne!(
+                    dest_key, "OUTSIDE",
+                    "puzzle tiles must keep player inside rather than exiting south"
+                )
             }
             ExploreGoal::Interact { .. } => {}
             other => panic!("expected interior action, got {other:?}"),
@@ -3052,7 +3956,13 @@ mod axis1_arena_tests {
         // Mirror healthy service hall with macro_target=Some("HALL") where HALL wins both Row 4 and Row 5
         // while CITY only competes in Row 4: Row 5 LAPJV displacement onto CITY must NEVER pick CITY.
         let rows = [
-            "#####D###", "#.......#", "####.....", "#.......#", "#.......#", "#.......#", "#####D###",
+            "#####D###",
+            "#.......#",
+            "####.....",
+            "#.......#",
+            "#.......#",
+            "#.......#",
+            "#####D###",
         ];
         let grid: Vec<Vec<char>> = rows.iter().map(|r| r.chars().collect()).collect();
         let nurse = ObjInfo {
@@ -3072,8 +3982,16 @@ mod axis1_arena_tests {
             height: grid.len() as i32,
             grid,
             warps: vec![
-                WarpInfo { x: 5, y: 6, dest_map: "CITY".into() },
-                WarpInfo { x: 5, y: 0, dest_map: "HALL".into() },
+                WarpInfo {
+                    x: 5,
+                    y: 6,
+                    dest_map: "CITY".into(),
+                },
+                WarpInfo {
+                    x: 5,
+                    y: 0,
+                    dest_map: "HALL".into(),
+                },
             ],
             objects: vec![nurse],
             connections: vec![],
@@ -3089,7 +4007,10 @@ mod axis1_arena_tests {
         let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &svc, &c).expect("goal");
         match goal {
             ExploreGoal::TraverseEdge { dest_key, .. } => {
-                assert_eq!(dest_key, "HALL", "must pick HALL rather than LAPJV-displaced CITY");
+                assert_eq!(
+                    dest_key, "HALL",
+                    "must pick HALL rather than LAPJV-displaced CITY"
+                );
             }
             other => panic!("expected HALL, got {other:?}"),
         }
@@ -3098,7 +4019,13 @@ mod axis1_arena_tests {
     #[test]
     fn sds_service_facility_prefers_visited_north_door_when_forward_goal_exists() {
         let rows = [
-            "#####D###", "#.......#", "####.....", "#.......#", "#.......#", "#.......#", "#####D###",
+            "#####D###",
+            "#.......#",
+            "####.....",
+            "#.......#",
+            "#.......#",
+            "#.......#",
+            "#####D###",
         ];
         let grid: Vec<Vec<char>> = rows.iter().map(|r| r.chars().collect()).collect();
         let nurse = ObjInfo {
@@ -3118,8 +4045,16 @@ mod axis1_arena_tests {
             height: grid.len() as i32,
             grid,
             warps: vec![
-                WarpInfo { x: 5, y: 6, dest_map: "CITY".into() },
-                WarpInfo { x: 5, y: 0, dest_map: "HALL".into() },
+                WarpInfo {
+                    x: 5,
+                    y: 6,
+                    dest_map: "CITY".into(),
+                },
+                WarpInfo {
+                    x: 5,
+                    y: 0,
+                    dest_map: "HALL".into(),
+                },
             ],
             objects: vec![nurse],
             connections: vec![],
@@ -3138,18 +4073,30 @@ mod axis1_arena_tests {
         let mut c = ctx();
         c.macro_target = Some("HALL");
         c.row_boost[5] = 0.25;
-        match select_goal_sds(&g, &mut sds, &svc, &c).expect("goal with macro").0 {
+        match select_goal_sds(&g, &mut sds, &svc, &c)
+            .expect("goal with macro")
+            .0
+        {
             ExploreGoal::TraverseEdge { dest_key, .. } => {
-                assert_eq!(dest_key, "HALL", "visited north progression door toward macro_target must beat bottom exit");
+                assert_eq!(
+                    dest_key, "HALL",
+                    "visited north progression door toward macro_target must beat bottom exit"
+                );
             }
             other => panic!("expected HALL, got {other:?}"),
         }
 
         // Normal Pokecenter with NO forward goal exits south cleanly
         let mut sds2 = SdsNavState::new();
-        match select_goal_sds(&g, &mut sds2, &svc, &ctx()).expect("goal without macro").0 {
+        match select_goal_sds(&g, &mut sds2, &svc, &ctx())
+            .expect("goal without macro")
+            .0
+        {
             ExploreGoal::TraverseEdge { dest_key, .. } => {
-                assert_eq!(dest_key, "CITY", "normal healthy center with no forward goal must still exit south");
+                assert_eq!(
+                    dest_key, "CITY",
+                    "normal healthy center with no forward goal must still exit south"
+                );
             }
             other => panic!("expected CITY exit, got {other:?}"),
         }
@@ -3163,7 +4110,10 @@ mod axis1_arena_tests {
         assert_eq!(arb.select_action(fp_scope, 4), Some(MenuAction::CancelB));
         // CancelB -> Slot(0) -> ConfirmBurst -> Slot(1)
         assert_eq!(arb.select_action(fp_scope, 4), Some(MenuAction::Slot(0)));
-        assert_eq!(arb.select_action(fp_scope, 4), Some(MenuAction::ConfirmBurst));
+        assert_eq!(
+            arb.select_action(fp_scope, 4),
+            Some(MenuAction::ConfirmBurst)
+        );
         assert_eq!(arb.select_action(fp_scope, 4), Some(MenuAction::Slot(1)));
         // Player moves on same map after Down+A -> must quarantine fp_scope immediately
         arb.on_overworld_frame("RUSTBOROCITY", Some((23, 13)), false);
@@ -3187,103 +4137,814 @@ mod axis1_arena_tests {
         assert!(back.is_some());
         // Re-entering nav_sc must explore a slot instead of looping CancelB forever
         let act2 = arb.select_action(nav_sc, 4);
-        assert_ne!(act2, Some(MenuAction::CancelB), "must explore submenu slots after CancelB cycled back to visited start_sc");
+        assert_ne!(
+            act2,
+            Some(MenuAction::CancelB),
+            "must explore submenu slots after CancelB cycled back to visited start_sc"
+        );
         // After a new script dialog triggers inside nested submenu, arbiter resets so CancelB is freshly tried first
         arb.on_dialog_event("MR. STONE: Glad you got POKéNAV!");
         assert_eq!(arb.select_action(nav_sc, 4), Some(MenuAction::CancelB));
     }
 
     #[test]
-    fn menu_sds_on_dialog_completed_re_enables_cancel_b() {
-        let mut arb = SdsMenuArbiter::new();
-        let start_sc = "RUSTBOROCITY@11,17#start_menu#l2#p00ff";
-        let nav_sc = "RUSTBOROCITY@11,17#start_menu#l3#p0f0f";
-        arb.pending = Some((start_sc.to_string(), "slot_3".to_string()));
-        arb.visited_scopes_this_trap.insert(start_sc.to_string());
-        assert_eq!(arb.select_action(nav_sc, 4), Some(MenuAction::CancelB));
-        assert!(arb.select_action(start_sc, 4).is_some());
-        assert_ne!(arb.select_action(nav_sc, 4), Some(MenuAction::CancelB));
-        // Even under --no-ocr (empty dialog_text), dialog completion resets cycle memory
-        arb.on_dialog_completed();
-        assert_eq!(arb.select_action(nav_sc, 4), Some(MenuAction::CancelB));
+    fn battle_arbiter_escapes_wild_and_switches_to_fight_when_blocked() {
+        let mut arb = SdsBattleArbiter::new();
+        arb.on_battle_start();
+        assert_eq!(arb.select_intent(false, false, 1.0), BattleIntent::Run);
+        arb.on_dialog_text("Can't escape!");
+        assert_eq!(arb.select_intent(false, false, 1.0), BattleIntent::Run);
+        arb.on_dialog_text("Couldn't get away!");
+        assert!(arb.escape_blocked);
+        assert_eq!(arb.select_intent(false, false, 1.0), BattleIntent::Fight);
+
+        arb.on_battle_start();
+        arb.on_dialog_text("No! There's no running from a TRAINER battle!");
+        assert_eq!(arb.select_intent(false, false, 0.2), BattleIntent::Fight);
+
+        arb.on_battle_start();
+        assert_eq!(arb.select_intent(false, true, 0.9), BattleIntent::Fight);
+        arb.on_battle_end();
+        assert!(!arb.active);
     }
 
     #[test]
-    fn sds_does_not_suppress_arena_when_no_grass_reachable() {
-        let rows = ["#########", "#.......#", "#.......#", "####D####"];
-        let mut island = super::tests::mk_basic_map("ISLANDTOWN", &rows, (4, 2), vec![]);
-        island.warps = vec![
-            WarpInfo { x: 4, y: 3, dest_map: "ISLANDGYM".into() },
-            WarpInfo { x: 2, y: 1, dest_map: "HOUSE".into() },
+    fn sds_selects_frontier_on_partially_observed_slam_map() {
+        let rows = [
+            "#########",
+            "#.......?",
+            "#.......?",
+            "#..D....?",
+            "#.......?",
+            "#########",
         ];
-        let mut gym = super::tests::mk_basic_map("ISLANDGYM", &rows, (4, 2), vec![]);
-        gym.warps = vec![WarpInfo { x: 4, y: 3, dest_map: "ISLANDTOWN".into() }];
+        let grid: Vec<Vec<char>> = rows.iter().map(|r| r.chars().collect()).collect();
+        let mut m = LiveMapData {
+            location: "ROUTE104_SLAM".into(),
+            map_key: "ROUTE104SLAM".into(),
+            player: (2, 2),
+            height: grid.len() as i32,
+            width: grid[0].len() as i32,
+            grid,
+            warps: vec![],
+            objects: vec![],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        m.warps = vec![WarpInfo {
+            x: 3,
+            y: 3,
+            dest_map: "__UNEXPLORED_WARP_ROUTE104SLAM_3_3".into(),
+        }];
         let mut g = DynamicWorldGraph::new();
-        g.observe_map(&island, 5);
-        g.observe_map(&gym, 5);
-        g.arena_maps.insert("ISLANDGYM".into());
-        g.arena_retreat_maps.insert("ISLANDGYM".into());
-        g.record_arena_whiteout("ISLANDGYM", 50);
-        g.record_arena_whiteout("ISLANDGYM", 50);
-        g.visit_counts.insert("HOUSE".into(), 1);
-        g.epoch_visited.insert("HOUSE".into());
-        g.cleared_minor_rooms.insert("HOUSE".into());
-        g.visit_counts.remove("ISLANDGYM");
+        g.observe_map(&m, 5);
+        let mut sds = SdsNavState::new();
+        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &m, &ctx()).expect("frontier goal");
+        match goal {
+            ExploreGoal::WalkTile { target } => assert_eq!(target.0, 7),
+            other => panic!("expected clustered Frontier WalkTile at x=7 before unexplored house, got {other:?}"),
+        }
+    }
 
-        let c = SdsDecisionCtx {
+    #[test]
+    fn sds_frontier_decays_and_exhausts_on_revisited_void_edge() {
+        let rows = [
+            "##########",
+            "#........#",
+            "#........#",
+            "#.D......#",
+            "#####?##?#",
+        ];
+        let grid: Vec<Vec<char>> = rows.iter().map(|r| r.chars().collect()).collect();
+        let mut m = LiveMapData {
+            location: "CUTTERS_HOUSE".into(),
+            map_key: "CUTTERSHOUSE".into(),
+            player: (4, 3),
+            height: grid.len() as i32,
+            width: grid[0].len() as i32,
+            grid,
+            warps: vec![WarpInfo {
+                x: 2,
+                y: 3,
+                dest_map: "RUSTBOROCITY".into(),
+            }],
+            objects: vec![],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        let mut g = DynamicWorldGraph::new();
+        g.observe_map(&m, 5);
+        g.record_visit("CUTTERSHOUSE", 5, 3);
+        let mut sds = SdsNavState::new();
+        let (goal1, _, _, _) =
+            select_goal_sds(&g, &mut sds, &m, &ctx()).expect("fresh frontier goal");
+        match goal1 {
+            ExploreGoal::WalkTile { target } => {
+                assert_eq!(
+                    target,
+                    (8, 3),
+                    "unvisited frontier cluster (8,3) must beat visited (5,3)"
+                );
+            }
+            other => panic!("expected fresh frontier (8,3), got {other:?}"),
+        }
+
+        // Once all void-adjacent tiles reach exhaustion heat >= 2.4, Frontier count becomes 0 and room exits cleanly
+        for x in [5, 8] {
+            g.visit_heat.insert(("CUTTERSHOUSE".into(), x, 3), 2.4);
+        }
+        m.player = (8, 3);
+        let cands = enumerate_candidates(&g, &m, &ctx());
+        assert_eq!(
+            cands
+                .iter()
+                .filter(|c| matches!(c.kind, CandKind::Frontier { .. }))
+                .count(),
+            0,
+            "exhausted void-adjacent tiles must stop generating Frontier candidates"
+        );
+        let mut sds2 = SdsNavState::new();
+        let (goal2, _, _, _) = select_goal_sds(&g, &mut sds2, &m, &ctx()).expect("exit goal");
+        match goal2 {
+            ExploreGoal::TraverseEdge { dest_key, .. } => assert_eq!(dest_key, "RUSTBOROCITY"),
+            other => {
+                panic!("expected exit to RUSTBOROCITY after frontier exhaustion, got {other:?}")
+            }
+        }
+    }
+
+    #[test]
+    fn sds_frontier_skips_warp_doormats_and_phantom_tiles_behind_warps() {
+        let rows = [
+            "##########",
+            "#........#",
+            "#.....?###",
+            "#........#",
+            "#........#",
+            "#........#",
+            "#........#",
+            "#....DD..#",
+            "#####?####",
+            "#####?####",
+        ];
+        let mut grid: Vec<Vec<char>> = rows.iter().map(|r| r.chars().collect()).collect();
+        // Simulate a transient phantom '.' at (6, 8) immediately south of exit doormat (6, 7), touching '?' at (5, 8) & (6, 9)
+        grid[8][6] = '.';
+        let mut m = LiveMapData {
+            location: "DEWFORD_GYM_SLAM".into(),
+            map_key: "DEWFORDGYMSLAM".into(),
+            player: (5, 6),
+            height: grid.len() as i32,
+            width: grid[0].len() as i32,
+            grid,
+            warps: vec![WarpInfo {
+                x: 5,
+                y: 7,
+                dest_map: "DEWFORDTOWN".into(),
+            }],
+            objects: vec![],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        let mut g = DynamicWorldGraph::new();
+        g.observe_map(&m, 5);
+        let cands = enumerate_candidates(&g, &m, &ctx());
+        for c in &cands {
+            if let CandKind::Frontier { .. } = c.kind {
+                if let ExploreGoal::WalkTile { target } = c.goal {
+                    assert_ne!(
+                        target,
+                        (5, 7),
+                        "Frontier must never target entry/exit doormat (5,7)"
+                    );
+                    assert_ne!(
+                        target,
+                        (6, 7),
+                        "Frontier must never target partner doormat (6,7)"
+                    );
+                    assert_ne!(
+                        target,
+                        (6, 8),
+                        "Frontier must never traverse through doormat to phantom (6,8)"
+                    );
+                }
+            }
+        }
+        let mut sds = SdsNavState::new();
+        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &m, &ctx()).expect("inward frontier");
+        match goal {
+            ExploreGoal::WalkTile { target } => assert_eq!(target, (5, 2)),
+            other => panic!("expected inward frontier WalkTile (5,2), got {other:?}"),
+        }
+        // Check from standing directly on (5, 7) doormat: still expands inward to (5, 2) and avoids (6, 7)/(6, 8)
+        m.player = (5, 7);
+        let (goal_on_mat, _, _, _) =
+            select_goal_sds(&g, &mut sds, &m, &ctx()).expect("inward frontier from mat");
+        match goal_on_mat {
+            ExploreGoal::WalkTile { target } => assert_eq!(target, (5, 2)),
+            other => panic!("expected inward frontier WalkTile (5,2) from doormat, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn single_exit_double_doormat_and_experience_arena_sweep_interior_npc_over_exit() {
+        let mut rows = vec!["##################".to_string()];
+        for _ in 1..26 {
+            rows.push("#................#".to_string());
+        }
+        rows.push("#####DD###########".to_string());
+        rows.push("##################".to_string());
+        let refs: Vec<&str> = rows.iter().map(|s| s.as_str()).collect();
+        let mut gym = LiveMapData {
+            location: "TEST_DARK_GYM".into(),
+            map_key: "TESTDARKGYM".into(),
+            player: (5, 26),
+            grid: refs.iter().map(|r| r.chars().collect()).collect(),
+            width: 18,
+            height: 28,
+            warps: vec![
+                WarpInfo {
+                    x: 5,
+                    y: 26,
+                    dest_map: "DEWFORDTOWN".into(),
+                },
+                WarpInfo {
+                    x: 6,
+                    y: 26,
+                    dest_map: "DEWFORDTOWN".into(),
+                },
+                WarpInfo {
+                    x: 15,
+                    y: 13,
+                    dest_map: "__UNEXPLORED_WARP_TESTDARKGYM_15_13".into(),
+                },
+            ],
+            objects: vec![ObjInfo {
+                x: 16,
+                y: 8,
+                graphics_id: "VISUAL_OBJ".into(),
+                movement_type: "VISUAL_OBJ".into(),
+                range_x: 0,
+                range_y: 0,
+                trainer_type: String::new(),
+            }],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        let town_grid: Vec<Vec<char>> = vec![
+            "......".chars().collect(),
+            ".DDD..".chars().collect(),
+            "......".chars().collect(),
+        ];
+        let town = LiveMapData {
+            location: "DEWFORDTOWN".into(),
+            map_key: "DEWFORDTOWN".into(),
+            player: (2, 2),
+            grid: town_grid,
+            width: 6,
+            height: 3,
+            warps: vec![
+                WarpInfo {
+                    x: 1,
+                    y: 1,
+                    dest_map: "DEWFORDTOWNHOUSE1".into(),
+                },
+                WarpInfo {
+                    x: 2,
+                    y: 1,
+                    dest_map: "TESTDARKGYM".into(),
+                },
+                WarpInfo {
+                    x: 3,
+                    y: 1,
+                    dest_map: "DEWFORDTOWNPOKEMONCENTER1F".into(),
+                },
+            ],
+            objects: vec![],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        let mut g = DynamicWorldGraph::new();
+        g.observe_map(&town, 30);
+        g.visit_counts.insert("DEWFORDTOWN".into(), 5);
+        g.visit_counts.insert("DEWFORDTOWNHOUSE1".into(), 0);
+        g.observe_map(&gym, 30);
+        gym.player = (16, 10);
+        g.observe_map(&gym, 30);
+
+        let mut sds = SdsNavState::new();
+        let healthy_ctx = SdsDecisionCtx {
+            avoid_grass: true,
+            heal_urgency: 0.0,
+            shop_urgency: 0.0,
+            row_boost: [0.0; 6],
+            hp_ratio: 0.65,
+            recovery_target: None,
+            macro_target: None,
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 23,
+            caps: None,
+        };
+        let (g_pre, _, _, _) =
+            select_goal_sds(&g, &mut sds, &gym, &healthy_ctx).expect("goal before arena flag");
+        assert!(
+            matches!(g_pre, ExploreGoal::Interact { .. }),
+            "double exit doormat + unvisited town warp must not crush interior NPC sweep, got {g_pre:?}"
+        );
+
+        // Once promoted to arena_maps by live trainer-battle experience, long walk from (5,26) still sweeps NPC
+        gym.player = (5, 26);
+        g.arena_maps.insert("TESTDARKGYM".into());
+        let (g_arena, _, _, _) =
+            select_goal_sds(&g, &mut sds, &gym, &healthy_ctx).expect("goal as arena");
+        assert!(
+            matches!(g_arena, ExploreGoal::Interact { .. }),
+            "experience-promoted arena must sweep visual NPC instead of exiting, got {g_arena:?}"
+        );
+
+        // When low HP triggers heal urgency, exits cleanly toward town/heal hub
+        g.heal_hubs.insert("DEWFORDTOWNPOKEMONCENTER1F".into());
+        g.confirmed_heal_hubs
+            .insert("DEWFORDTOWNPOKEMONCENTER1F".into());
+        let heal_ctx = SdsDecisionCtx {
+            heal_urgency: 0.85,
+            hp_ratio: 0.25,
+            ..healthy_ctx
+        };
+        let (g_heal, _, _, _) = select_goal_sds(&g, &mut sds, &gym, &heal_ctx).expect("heal exit");
+        assert!(
+            matches!(g_heal, ExploreGoal::TraverseEdge { ref dest_key, .. } if dest_key == "DEWFORDTOWN"),
+            "low HP arena must exit to heal, got {g_heal:?}"
+        );
+    }
+
+    #[test]
+    fn fresh_indoor_frontier_beats_visited_entry_backtrack_even_at_long_corridor() {
+        let mut rows = vec!["##################".to_string()];
+        rows.push("#...............?#".to_string());
+        rows.push("#...............##".to_string());
+        for _ in 3..26 {
+            rows.push("#................#".to_string());
+        }
+        rows.push("#####D############".to_string());
+        rows.push("##################".to_string());
+        let room = LiveMapData {
+            location: "DARKHALL".into(),
+            map_key: "DARKHALL".into(),
+            player: (12, 23),
+            grid: rows.iter().map(|s| s.chars().collect()).collect(),
+            width: 18,
+            height: 28,
+            warps: vec![WarpInfo {
+                x: 5,
+                y: 26,
+                dest_map: "DEWFORDTOWN".into(),
+            }],
+            objects: vec![],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        let town = LiveMapData {
+            location: "DEWFORDTOWN".into(),
+            map_key: "DEWFORDTOWN".into(),
+            player: (1, 2),
+            grid: vec![
+                "...".chars().collect(),
+                ".D.".chars().collect(),
+                "...".chars().collect(),
+            ],
+            width: 3,
+            height: 3,
+            warps: vec![WarpInfo {
+                x: 1,
+                y: 1,
+                dest_map: "DEWFORDTOWNHOUSE1".into(),
+            }],
+            objects: vec![],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        let mut g = DynamicWorldGraph::new();
+        g.observe_map(&town, 30);
+        g.entry_tile.insert("DARKHALL".into(), (5, 26));
+        g.visit_counts.insert("DEWFORDTOWN".into(), 4);
+        g.visit_counts.insert("DEWFORDTOWNHOUSE1".into(), 0);
+        g.observe_map(&room, 30);
+
+        let mut sds = SdsNavState::new();
+        let ctx = SdsDecisionCtx {
+            avoid_grass: true,
+            heal_urgency: 0.0,
+            shop_urgency: 0.0,
+            row_boost: [0.0; 6],
+            hp_ratio: 0.65,
+            recovery_target: None,
+            macro_target: None,
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 23,
+            caps: None,
+        };
+        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &room, &ctx).expect("frontier goal");
+        assert!(
+            matches!(goal, ExploreGoal::WalkTile { target } if target == (15, 1)),
+            "fresh corridor frontier must beat visited entry backtrack to town, got {goal:?}"
+        );
+
+        g.visit_heat.insert(("DARKHALL".into(), 15, 1), 2.4);
+        let (goal_exit, _, _, _) = select_goal_sds(&g, &mut sds, &room, &ctx).expect("exit goal");
+        assert!(
+            matches!(goal_exit, ExploreGoal::TraverseEdge { ref dest_key, .. } if dest_key == "DEWFORDTOWN"),
+            "once frontier heat is exhausted, room must exit cleanly, got {goal_exit:?}"
+        );
+    }
+
+    #[test]
+    fn live_visual_npc_on_walked_floor_is_not_skipped_by_walked_on_filter() {
+        let mut g = DynamicWorldGraph::new();
+        let rows = [
+            "#########",
+            "#.......#",
+            "#.......#",
+            "#.......#",
+            "#....N..#",
+            "#.......#",
+            "#####.###",
+        ];
+        let house = LiveMapData {
+            location: "TEST_COTTAGE".into(),
+            map_key: "TEST_COTTAGE".into(),
+            player: (5, 6),
+            grid: rows.iter().map(|s| s.chars().collect()).collect(),
+            width: 9,
+            height: 7,
+            warps: vec![WarpInfo {
+                x: 5,
+                y: 6,
+                dest_map: "TEST_ROUTE".into(),
+            }],
+            objects: vec![ObjInfo {
+                x: 5,
+                y: 4,
+                graphics_id: "VISUAL_LIVE_NPC".into(),
+                movement_type: "VISUAL_LIVE_NPC".into(),
+                range_x: 0,
+                range_y: 0,
+                trainer_type: String::new(),
+            }],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        for y in 1..=5 {
+            for x in 1..=7 {
+                g.visit_heat.insert(("TEST_COTTAGE".into(), x, y), 2.0);
+            }
+        }
+        g.observe_map(&house, 10);
+        let mut sds = SdsNavState::new();
+        let ctx = SdsDecisionCtx {
             avoid_grass: true,
             heal_urgency: 0.0,
             shop_urgency: 0.0,
             row_boost: [0.0; 6],
             hp_ratio: 1.0,
             recovery_target: None,
-            macro_target: Some("ISLANDGYM"),
+            macro_target: None,
             room_exit_blocked: false,
             allow_wall_sweep: false,
-            party_lv: 50,
+            party_lv: 22,
             caps: None,
         };
-        let mut sds = SdsNavState::new();
-        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &island, &c).expect("goal");
+        let (goal, _, _, _) =
+            select_goal_sds(&g, &mut sds, &house, &ctx).expect("live npc interact");
         assert!(
-            matches!(goal, ExploreGoal::TraverseEdge { ref dest_key, .. } if dest_key == "ISLANDGYM"),
-            "with zero reachable grass or unvisited land borders, must still enter ISLANDGYM instead of wandering HOUSE: {goal:?}"
+            matches!(goal, ExploreGoal::Interact { target: (5, 5), face: Button::Up, ref key } if key == "obj:TEST_COTTAGE:5,4"),
+            "VISUAL_LIVE_NPC on previously walked floor must trigger Interact before room exit, got {goal:?}"
+        );
+    }
+
+    #[test]
+    fn indoor_live_visual_npc_beats_nearby_empty_frontier_before_npc_leaves() {
+        let mut g = DynamicWorldGraph::new();
+        let mut rows = vec![
+            "#############".to_string(),
+            "#?..........#".to_string(),
+            "#?..........#".to_string(),
+            "#?..........#".to_string(),
+            "#?....N.....#".to_string(),
+            "#?..........#".to_string(),
+            "#?..........#".to_string(),
+            "#####.#######".to_string(),
+        ];
+        let house = LiveMapData {
+            location: "TEST_COTTAGE_FRONTIER".into(),
+            map_key: "TEST_COTTAGE_FRONTIER".into(),
+            player: (3, 6),
+            grid: rows.drain(..).map(|s| s.chars().collect()).collect(),
+            width: 13,
+            height: 8,
+            warps: vec![WarpInfo {
+                x: 5,
+                y: 7,
+                dest_map: "TEST_ROUTE".into(),
+            }],
+            objects: vec![ObjInfo {
+                x: 6,
+                y: 4,
+                graphics_id: "VISUAL_LIVE_NPC".into(),
+                movement_type: "VISUAL_LIVE_NPC".into(),
+                range_x: 0,
+                range_y: 0,
+                trainer_type: String::new(),
+            }],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        g.observe_map(&house, 10);
+        let mut sds = SdsNavState::new();
+        let ctx = SdsDecisionCtx {
+            avoid_grass: true,
+            heal_urgency: 0.0,
+            shop_urgency: 0.0,
+            row_boost: [0.0; 6],
+            hp_ratio: 1.0,
+            recovery_target: None,
+            macro_target: None,
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 22,
+            caps: None,
+        };
+        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &house, &ctx).expect("live npc goal");
+        assert!(
+            matches!(goal, ExploreGoal::Interact { ref key, .. } if key == "obj:TEST_COTTAGE_FRONTIER:6,4"),
+            "spotted indoor VISUAL_LIVE_NPC at path_len=5 must beat nearby 6-tile empty frontier at path_len=2, got {goal:?}"
         );
     }
 
     #[test]
     fn row0_heal_discover_skips_retreated_arena_and_picks_unvisited_town_door() {
         let mut g = DynamicWorldGraph::new();
+        // Mainland heal hub disconnected from this town island (`cur_heal_hops == 99`)
         g.heal_hubs.insert("MAINLANDCENTER".into());
         g.arena_maps.insert("ISLANDGYM".into());
         g.arena_retreat_maps.insert("ISLANDGYM".into());
+        // Arena visit_counts == 0 as happens on heal-retreat
         g.visit_counts.insert("ISLANDHOUSE1".into(), 1);
         g.visit_counts.insert("ISLANDHALL".into(), 1);
 
         let rows = [
-            "###############",
-            "#..D....D....D#",
-            "#.............#",
-            "#..D..........#",
-            "#.............#",
-            "###############",
+            "###############".to_string(),
+            "#..D....D....D#".to_string(),
+            "#.............#".to_string(),
+            "#..D..........#".to_string(),
+            "#.............#".to_string(),
+            "###############".to_string(),
         ];
-        let mut town = super::tests::mk_basic_map("ISLANDTOWN", &rows, (3, 4), vec![]);
-        town.warps = vec![
-            WarpInfo { x: 3, y: 3, dest_map: "ISLANDGYM".into() },
-            WarpInfo { x: 3, y: 1, dest_map: "ISLANDHOUSE1".into() },
-            WarpInfo { x: 8, y: 1, dest_map: "ISLANDHALL".into() },
-            WarpInfo { x: 13, y: 1, dest_map: "ISLANDCENTER".into() },
-        ];
-        g.observe_map(&town, 5);
-        g.visit_counts.insert("ISLANDTOWN".into(), 2);
-
-        let mut c = SdsDecisionCtx {
+        let town = LiveMapData {
+            location: "ISLAND TOWN".into(),
+            map_key: "ISLANDTOWN".into(),
+            player: (3, 4),
+            grid: rows.into_iter().map(|s| s.chars().collect()).collect(),
+            width: 15,
+            height: 6,
+            warps: vec![
+                WarpInfo {
+                    x: 3,
+                    y: 3,
+                    dest_map: "ISLANDGYM".into(),
+                },
+                WarpInfo {
+                    x: 3,
+                    y: 1,
+                    dest_map: "ISLANDHOUSE1".into(),
+                },
+                WarpInfo {
+                    x: 8,
+                    y: 1,
+                    dest_map: "ISLANDHALL".into(),
+                },
+                WarpInfo {
+                    x: 13,
+                    y: 1,
+                    dest_map: "__UNEXPLORED_WARP_ISLANDTOWN_13_1".into(),
+                },
+            ],
+            objects: vec![],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        g.observe_map(&town, 10);
+        let mut sds = SdsNavState::new();
+        let ctx = SdsDecisionCtx {
             avoid_grass: true,
-            heal_urgency: 0.9,
+            heal_urgency: 0.95,
             shop_urgency: 0.0,
             row_boost: [0.0; 6],
-            hp_ratio: 0.3,
+            hp_ratio: 0.79,
+            recovery_target: None,
+            macro_target: None,
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 23,
+            caps: None,
+        };
+        let (goal, _, _, _) =
+            select_goal_sds(&g, &mut sds, &town, &ctx).expect("town heal discover goal");
+        assert!(
+            matches!(goal, ExploreGoal::TraverseEdge { ref dest_key, .. } if dest_key == "__UNEXPLORED_WARP_ISLANDTOWN_13_1"),
+            "Row 0 Heal must skip retreated arena (even at vc=0, path_len=1) and pick unexplored town door, got {goal:?}"
+        );
+    }
+
+    #[test]
+    fn row0_heal_inside_arena_without_reachable_hub_exits_to_town_over_npc_and_frontier() {
+        let mut g = DynamicWorldGraph::new();
+        g.arena_maps.insert("ISLANDGYM".into());
+        g.visit_counts.insert("ISLANDTOWN".into(), 2);
+
+        let town_rows = [
+            "###############".to_string(),
+            "#..D....D....D#".to_string(),
+            "#.............#".to_string(),
+            "#..D..........#".to_string(),
+            "###############".to_string(),
+        ];
+        let town = LiveMapData {
+            location: "ISLAND TOWN".into(),
+            map_key: "ISLANDTOWN".into(),
+            player: (3, 4),
+            grid: town_rows.into_iter().map(|s| s.chars().collect()).collect(),
+            width: 15,
+            height: 5,
+            warps: vec![
+                WarpInfo {
+                    x: 3,
+                    y: 1,
+                    dest_map: "ISLANDHOUSE1".into(),
+                },
+                WarpInfo {
+                    x: 8,
+                    y: 1,
+                    dest_map: "ISLANDHALL".into(),
+                },
+                WarpInfo {
+                    x: 3,
+                    y: 3,
+                    dest_map: "ISLANDGYM".into(),
+                },
+            ],
+            objects: vec![],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        g.observe_map(&town, 10);
+
+        let gym_rows = [
+            "#########".to_string(),
+            "#???????#".to_string(),
+            "#....N..#".to_string(),
+            "#.......#".to_string(),
+            "#...D...#".to_string(),
+            "#########".to_string(),
+        ];
+        let gym = LiveMapData {
+            location: "ISLAND GYM".into(),
+            map_key: "ISLANDGYM".into(),
+            player: (4, 3),
+            grid: gym_rows.into_iter().map(|s| s.chars().collect()).collect(),
+            width: 9,
+            height: 6,
+            warps: vec![WarpInfo {
+                x: 4,
+                y: 4,
+                dest_map: "ISLANDTOWN".into(),
+            }],
+            objects: vec![ObjInfo {
+                x: 5,
+                y: 2,
+                graphics_id: "VISUAL_LIVE_NPC".into(),
+                movement_type: "VISUAL_LIVE_NPC".into(),
+                range_x: 0,
+                range_y: 0,
+                trainer_type: String::new(),
+            }],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        g.observe_map(&gym, 10);
+
+        let mut sds = SdsNavState::new();
+        let ctx = SdsDecisionCtx {
+            avoid_grass: true,
+            heal_urgency: 0.95,
+            shop_urgency: 0.0,
+            row_boost: [0.0; 6],
+            hp_ratio: 0.79,
+            recovery_target: None,
+            macro_target: None,
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 23,
+            caps: None,
+        };
+        let (goal, _, _, _) =
+            select_goal_sds(&g, &mut sds, &gym, &ctx).expect("arena heal exit goal");
+        assert!(
+            matches!(goal, ExploreGoal::TraverseEdge { ref dest_key, .. } if dest_key == "ISLANDTOWN"),
+            "Row 0 Heal inside arena without reachable hub must exit to town over NPC and dark frontier, got {goal:?}"
+        );
+    }
+
+    #[test]
+    fn row0_heal_inspects_unmapped_non_arena_building_before_exiting_or_taking_stairs() {
+        let mut g = DynamicWorldGraph::new();
+        g.visit_counts.insert("ISLANDTOWN".into(), 2);
+
+        let town_rows = [
+            "###############".to_string(),
+            "#..D....D....D#".to_string(),
+            "#.............#".to_string(),
+            "#..D..........#".to_string(),
+            "###############".to_string(),
+        ];
+        let town = LiveMapData {
+            location: "ISLAND TOWN".into(),
+            map_key: "ISLANDTOWN".into(),
+            player: (3, 2),
+            grid: town_rows.into_iter().map(|s| s.chars().collect()).collect(),
+            width: 15,
+            height: 5,
+            warps: vec![
+                WarpInfo {
+                    x: 3,
+                    y: 1,
+                    dest_map: "ISLANDHOUSE1".into(),
+                },
+                WarpInfo {
+                    x: 8,
+                    y: 1,
+                    dest_map: "ISLANDCENTER".into(),
+                },
+                WarpInfo {
+                    x: 13,
+                    y: 1,
+                    dest_map: "ISLANDHALL".into(),
+                },
+            ],
+            objects: vec![],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        g.observe_map(&town, 10);
+
+        let unmapped_pc_rows = [
+            "###############".to_string(),
+            "#?????????????#".to_string(),
+            "#?????????????#".to_string(),
+            "#?????????????#".to_string(),
+            "#D............#".to_string(),
+            "#.............#".to_string(),
+            "#.............#".to_string(),
+            "#......D......#".to_string(),
+            "###############".to_string(),
+        ];
+        let pc_entry = LiveMapData {
+            location: "ISLAND CENTER".into(),
+            map_key: "ISLANDCENTER".into(),
+            player: (7, 7),
+            grid: unmapped_pc_rows
+                .into_iter()
+                .map(|s| s.chars().collect())
+                .collect(),
+            width: 15,
+            height: 9,
+            warps: vec![
+                WarpInfo {
+                    x: 1,
+                    y: 4,
+                    dest_map: "__UNEXPLORED_WARP_ISLANDCENTER_1_4".into(),
+                },
+                WarpInfo {
+                    x: 7,
+                    y: 7,
+                    dest_map: "ISLANDTOWN".into(),
+                },
+            ],
+            objects: vec![],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        g.observe_map(&pc_entry, 10);
+
+        let mut sds = SdsNavState::new();
+        let ctx = SdsDecisionCtx {
+            avoid_grass: true,
+            heal_urgency: 0.95,
+            shop_urgency: 0.0,
+            row_boost: [0.0; 6],
+            hp_ratio: 0.36,
             recovery_target: None,
             macro_target: None,
             room_exit_blocked: false,
@@ -3291,27 +4952,149 @@ mod axis1_arena_tests {
             party_lv: 22,
             caps: None,
         };
-        c.row_boost[0] = 0.25;
-        let mut sds = SdsNavState::new();
-        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &town, &c).expect("row0 discover");
+        let (goal1, _, _, _) =
+            select_goal_sds(&g, &mut sds, &pc_entry, &ctx).expect("inspect goal");
         assert!(
-            matches!(goal, ExploreGoal::TraverseEdge { ref dest_key, .. } if dest_key == "ISLANDCENTER"),
-            "Row 0 heal must skip retreated ISLANDGYM and pick unvisited ISLANDCENTER: {goal:?}"
+            matches!(goal1, ExploreGoal::WalkTile { .. }),
+            "unmapped non-arena building under heal=1 must inspect north frontiers first before exiting or taking stairs, got {goal1:?}"
+        );
+
+        let cleared_non_heal_rows = [
+            "###############".to_string(),
+            "#.............#".to_string(),
+            "#.............#".to_string(),
+            "#.............#".to_string(),
+            "#D............#".to_string(),
+            "#.............#".to_string(),
+            "#.............#".to_string(),
+            "#......D......#".to_string(),
+            "###############".to_string(),
+        ];
+        let pc_mapped = LiveMapData {
+            location: "ISLAND CENTER".into(),
+            map_key: "ISLANDCENTER".into(),
+            player: (7, 4),
+            grid: cleared_non_heal_rows
+                .into_iter()
+                .map(|s| s.chars().collect())
+                .collect(),
+            width: 15,
+            height: 9,
+            warps: vec![
+                WarpInfo {
+                    x: 1,
+                    y: 4,
+                    dest_map: "__UNEXPLORED_WARP_ISLANDCENTER_1_4".into(),
+                },
+                WarpInfo {
+                    x: 7,
+                    y: 7,
+                    dest_map: "ISLANDTOWN".into(),
+                },
+            ],
+            objects: vec![],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        g.observe_map(&pc_mapped, 10);
+        let (goal2, _, _, _) =
+            select_goal_sds(&g, &mut sds, &pc_mapped, &ctx).expect("exit non-heal goal");
+        assert!(
+            matches!(goal2, ExploreGoal::TraverseEdge { ref dest_key, .. } if dest_key == "ISLANDTOWN"),
+            "once frontiers == 0 with no HealCounter, Row 0 Heal must exit back to town, got {goal2:?}"
         );
     }
 
-    #[test]
-    fn non_puzzle_floor_trigger_capped_after_first_use() {
-        let rows = ["#######", "#.....#", "#.....#", "###D###"];
-        let mut cave = super::tests::mk_basic_map("CAVE", &rows, (2, 1), vec![]);
-        cave.warps = vec![WarpInfo { x: 3, y: 3, dest_map: "OUTSIDE".into() }];
-        let mut g = DynamicWorldGraph::new();
-        g.coord_triggers.insert("CAVE".into(), vec![(5, 1)]);
-        g.observe_map(&cave, 5);
-        let comp = compute_component_id(&cave);
-        g.trigger_comp_uses.insert(("CAVE".into(), comp, 5, 1), 1);
+    fn mk_basic_map(
+        name: &str,
+        rows: &[&str],
+        player: (i32, i32),
+        conns: Vec<&str>,
+    ) -> LiveMapData {
+        use crate::world_nav::ConnInfo;
+        let grid: Vec<Vec<char>> = rows.iter().map(|r| r.chars().collect()).collect();
+        let height = grid.len() as i32;
+        let width = grid[0].len() as i32;
+        LiveMapData {
+            location: name.to_string(),
+            map_key: LiveMapData::canonical_key(name),
+            player,
+            grid,
+            width,
+            height,
+            warps: vec![],
+            objects: vec![],
+            connections: conns
+                .into_iter()
+                .map(|d| ConnInfo {
+                    direction: d.to_string(),
+                    map: format!("DEST_{}", d.to_uppercase()),
+                    offset: 0,
+                })
+                .collect(),
+            has_puzzle_tiles: false,
+        }
+    }
 
-        let c = SdsDecisionCtx {
+    #[test]
+    fn town_hub_finishes_fresh_local_frontiers_before_border_exit() {
+        let mut g = DynamicWorldGraph::new();
+        let rows = [
+            "#######################",
+            "#........######....???#",
+            "#..D..D..#....#....???#",
+            "#........#....#.......#",
+            "#..D..D...............#",
+            "#.....................#",
+            "##########............#",
+            "##########...##########",
+        ];
+        let mut town = mk_basic_map("HUBTOWN", &rows, (11, 5), vec!["down"]);
+        town.connections = vec![crate::world_nav::ConnInfo {
+            direction: "down".into(),
+            map: "SOUTHROUTE".into(),
+            offset: 0,
+        }];
+        town.warps = vec![
+            WarpInfo {
+                x: 3,
+                y: 2,
+                dest_map: "BLDGA".into(),
+            },
+            WarpInfo {
+                x: 6,
+                y: 2,
+                dest_map: "BLDGB".into(),
+            },
+            WarpInfo {
+                x: 3,
+                y: 4,
+                dest_map: "BLDGC".into(),
+            },
+            WarpInfo {
+                x: 6,
+                y: 4,
+                dest_map: "BLDGD".into(),
+            },
+        ];
+        for (b, xy) in [
+            ("BLDGA", (3, 2)),
+            ("BLDGB", (6, 2)),
+            ("BLDGC", (3, 4)),
+            ("BLDGD", (6, 4)),
+        ] {
+            g.visit_counts.insert(b.into(), 1);
+            g.epoch_visited.insert(b.into());
+            g.cleared_minor_rooms.insert(b.into());
+            g.used_warp_entries
+                .entry(("HUBTOWN".into(), b.into()))
+                .or_default()
+                .push(xy);
+        }
+        g.observe_map(&town, 10);
+
+        let mut sds = SdsNavState::new();
+        let ctx = SdsDecisionCtx {
             avoid_grass: true,
             heal_urgency: 0.0,
             shop_urgency: 0.0,
@@ -3321,22 +5104,441 @@ mod axis1_arena_tests {
             macro_target: None,
             room_exit_blocked: false,
             allow_wall_sweep: false,
-            party_lv: 22,
+            party_lv: 20,
             caps: None,
         };
-        let mut sds = SdsNavState::new();
-        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &cave, &c).expect("goal");
+        let (goal1, _, _, _) = select_goal_sds(&g, &mut sds, &town, &ctx).expect("frontier first");
         assert!(
-            matches!(goal, ExploreGoal::TraverseEdge { ref dest_key, .. } if dest_key == "OUTSIDE"),
-            "non-puzzle cave with warp must exit instead of repeating used FloorTrigger: {goal:?}"
+            matches!(goal1, ExploreGoal::WalkTile { .. }),
+            "town hub with fresh distant frontier must finish mapping town before exiting nearby south border, got {goal1:?}"
+        );
+
+        // Once frontier cells are heated (>= 0.8), town hub cleanly exits the unvisited border.
+        for x in 17..=21 {
+            for y in 1..=5 {
+                g.visit_heat.insert(("HUBTOWN".into(), x, y), 1.0);
+            }
+        }
+        let mut sds2 = SdsNavState::new();
+        let (goal2, _, _, _) =
+            select_goal_sds(&g, &mut sds2, &town, &ctx).expect("border after town mapped");
+        assert!(
+            matches!(goal2, ExploreGoal::TraverseEdge { ref dest_key, .. } if dest_key == "SOUTHROUTE"),
+            "once fresh town frontiers are heated, town hub must cross border SOUTHROUTE, got {goal2:?}"
         );
     }
 
     #[test]
-    fn menu_sds_start_confirm_follows_cancel_b_when_allowed() {
-        let mut arb = SdsMenuArbiter::new();
-        let sc = "TESTROOM@8,4#modal_confirm#l3#p1234";
-        assert_eq!(arb.select_action_with_start(sc, 4, true), Some(MenuAction::CancelB));
-        assert_eq!(arb.select_action_with_start(sc, 4, true), Some(MenuAction::StartConfirm));
+    fn open_frontier_maps_pulls_navigation_and_cognitive_tier1() {
+        let mut g = DynamicWorldGraph::new();
+        let rows = [
+            "#########",
+            ".........",
+            "#.......#",
+            "#.......#",
+            "#########",
+        ];
+        let mut outer = mk_basic_map("OUTERROUTE", &rows, (4, 2), vec!["left", "right"]);
+        outer.connections = vec![
+            crate::world_nav::ConnInfo {
+                direction: "left".into(),
+                map: "HUBTOWN".into(),
+                offset: 0,
+            },
+            crate::world_nav::ConnInfo {
+                direction: "right".into(),
+                map: "DEADROUTE".into(),
+                offset: 0,
+            },
+        ];
+        g.visit_counts.insert("HUBTOWN".into(), 1);
+        g.visit_counts.insert("DEADROUTE".into(), 2);
+        g.epoch_visited.insert("HUBTOWN".into());
+        g.epoch_visited.insert("DEADROUTE".into());
+        g.open_frontier_maps.insert("HUBTOWN".into());
+        g.edges.insert(
+            "HUBTOWN".into(),
+            vec![DynamicEdge {
+                edge_id: "HUBTOWN->border:right:OUTERROUTE".into(),
+                dest_key: "OUTERROUTE".into(),
+                kind: DynamicEdgeKind::Border {
+                    dir: "right".into(),
+                },
+            }],
+        );
+        g.edges.insert(
+            "DEADROUTE".into(),
+            vec![DynamicEdge {
+                edge_id: "DEADROUTE->border:left:OUTERROUTE".into(),
+                dest_key: "OUTERROUTE".into(),
+                kind: DynamicEdgeKind::Border { dir: "left".into() },
+            }],
+        );
+        g.observe_map(&outer, 10);
+
+        let ranked = g.rank_cognitive_candidates("OUTERROUTE", false, 20, 4);
+        assert_eq!(
+            ranked.first().map(String::as_str),
+            Some("HUBTOWN"),
+            "open_frontier_maps must promote HUBTOWN to Tier 1 ahead of visited DEADROUTE: {ranked:?}"
+        );
+
+        let mut sds = SdsNavState::new();
+        let ctx = SdsDecisionCtx {
+            avoid_grass: true,
+            heal_urgency: 0.0,
+            shop_urgency: 0.0,
+            row_boost: [0.0; 6],
+            hp_ratio: 1.0,
+            recovery_target: None,
+            macro_target: None,
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 20,
+            caps: None,
+        };
+        let (goal, _, _, _) =
+            select_goal_sds(&g, &mut sds, &outer, &ctx).expect("pull back to open frontier map");
+        assert!(
+            matches!(goal, ExploreGoal::TraverseEdge { ref dest_key, .. } if dest_key == "HUBTOWN"),
+            "d_unvis via open_frontier_maps must route back to partially explored HUBTOWN, got {goal:?}"
+        );
+    }
+
+    #[test]
+    fn split_map_anti_uturn_avoids_entry_and_same_component_loop_exits() {
+        let mut g = DynamicWorldGraph::new();
+        let split_small = [
+            "##########",
+            "#........#",
+            "##########",
+            "#####....#",
+            "#####..D.#",
+            "##########",
+        ];
+        let mut r_south_1 = mk_basic_map("ROUTESPLIT", &split_small, (7, 4), vec!["up"]);
+        r_south_1.connections = vec![crate::world_nav::ConnInfo {
+            direction: "up".into(),
+            map: "NORTHCITY".into(),
+            offset: 0,
+        }];
+        r_south_1.warps = vec![WarpInfo {
+            x: 7,
+            y: 4,
+            dest_map: "WOODS".into(),
+        }];
+        g.observe_map(&r_south_1, 10);
+        let (cid_s1, _) = g.observe_component(&r_south_1);
+
+        let woods_rows = [
+            "###########",
+            "#....D....#",
+            "#.........#",
+            "#.........#",
+            "#.........#",
+            "#.........#",
+            "#.D...D...#",
+            "###########",
+        ];
+        let mut woods = mk_basic_map("WOODS", &woods_rows, (5, 3), vec![]);
+        woods.warps = vec![
+            WarpInfo {
+                x: 5,
+                y: 1,
+                dest_map: "ROUTESPLIT".into(),
+            },
+            WarpInfo {
+                x: 2,
+                y: 6,
+                dest_map: "ROUTESPLIT".into(),
+            },
+            WarpInfo {
+                x: 6,
+                y: 6,
+                dest_map: "ROUTESPLIT".into(),
+            },
+        ];
+        g.observe_map(&woods, 10);
+        let (cid_w, _) = g.observe_component(&woods);
+
+        // Simulate having taken SE exit (6,6) earlier -> landed at (7,4) on ROUTESPLIT South.
+        let se_edge = g
+            .edges
+            .get("WOODS")
+            .unwrap()
+            .iter()
+            .find(|e| matches!(e.kind, DynamicEdgeKind::Warp { x: 6, y: 6 }))
+            .unwrap()
+            .edge_id
+            .clone();
+        g.note_portal_attempt("WOODS", cid_w, &se_edge);
+
+        // ROUTESPLIT South later expands leftward (2..8, 4), shifting its connected-component min_pt!
+        let split_grown = [
+            "##########",
+            "#........#",
+            "##########",
+            "#........#",
+            "#......D.#",
+            "##########",
+        ];
+        let mut r_south_2 = mk_basic_map("ROUTESPLIT", &split_grown, (7, 4), vec!["up"]);
+        r_south_2.connections = r_south_1.connections.clone();
+        r_south_2.warps = r_south_1.warps.clone();
+        g.observe_map(&r_south_2, 10);
+        let (cid_s2, _) = g.observe_component(&r_south_2);
+        assert_ne!(
+            cid_s1, cid_s2,
+            "SLAM expansion must shift min_pt component id"
+        );
+
+        // Re-enter WOODS at SW entry (2, 6) from grown ROUTESPLIT South (SE loop-back (6,6) is much closer than North (5,1)).
+        let mut woods_reentry = woods.clone();
+        woods_reentry.player = (2, 6);
+        g.observe_map(&woods_reentry, 10);
+        g.observe_component(&woods_reentry);
+        g.edges.insert(
+            "ROUTESPLIT".into(),
+            vec![DynamicEdge {
+                edge_id: "ROUTESPLIT->border:up:NORTHCITY".into(),
+                dest_key: "NORTHCITY".into(),
+                kind: DynamicEdgeKind::Border { dir: "up".into() },
+            }],
+        );
+        g.visit_counts.insert("ROUTESPLIT".into(), 2);
+        g.visit_counts.insert("WOODS".into(), 2);
+        g.open_frontier_maps.insert("NORTHCITY".into());
+
+        // (a) Row 5 macro_target = NORTHCITY must avoid SW entry & SE same-component exit -> choose North (5,1)
+        let mut rb = [0.0f32; 6];
+        rb[5] = 0.25;
+        let ctx_macro = SdsDecisionCtx {
+            avoid_grass: true,
+            heal_urgency: 0.0,
+            shop_urgency: 0.0,
+            row_boost: rb,
+            hp_ratio: 1.0,
+            recovery_target: None,
+            macro_target: Some("NORTHCITY"),
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 20,
+            caps: None,
+        };
+        let mut sds_m = SdsNavState::new();
+        let (g_macro, _, _, _) =
+            select_goal_sds(&g, &mut sds_m, &woods_reentry, &ctx_macro).expect("macro goal");
+        match g_macro {
+            ExploreGoal::TraverseEdge { tile, .. } => {
+                assert_eq!(
+                    tile,
+                    (5, 1),
+                    "Row 5 must pick North exit (5,1), not SW entry or SE loop-back"
+                );
+            }
+            other => panic!("expected North exit (5,1), got {other:?}"),
+        }
+
+        // (b) Row 4 d_unvis via open_frontier_maps (no macro_target) must also pick North (5,1)
+        let ctx_unvis = SdsDecisionCtx {
+            avoid_grass: true,
+            heal_urgency: 0.0,
+            shop_urgency: 0.0,
+            row_boost: [0.0; 6],
+            hp_ratio: 1.0,
+            recovery_target: None,
+            macro_target: None,
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 20,
+            caps: None,
+        };
+        let mut sds_u = SdsNavState::new();
+        let (g_unvis, _, _, _) =
+            select_goal_sds(&g, &mut sds_u, &woods_reentry, &ctx_unvis).expect("unvis goal");
+        match g_unvis {
+            ExploreGoal::TraverseEdge { tile, .. } => {
+                assert_eq!(
+                    tile,
+                    (5, 1),
+                    "Row 4 d_unvis must pick North exit (5,1), not SW entry or SE loop-back"
+                );
+            }
+            other => panic!("expected North exit (5,1), got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn stale_macro_target_yields_to_local_and_open_frontier_maps_while_urgent_macro_retains_priority(
+    ) {
+        let mut g = DynamicWorldGraph::new();
+        // Topology: OPENFRONTIER <-(left)- CURMAP -(right)-> STALEMACRO
+        let cur_with_frontier_rows = [
+            "###########",
+            "........???",
+            "#.......???",
+            "#..........",
+            "###########",
+        ];
+        let mut cur_frontier = mk_basic_map(
+            "CURMAP",
+            &cur_with_frontier_rows,
+            (4, 2),
+            vec!["left", "right"],
+        );
+        cur_frontier.connections = vec![
+            crate::world_nav::ConnInfo {
+                direction: "left".into(),
+                map: "OPENFRONTIER".into(),
+                offset: 0,
+            },
+            crate::world_nav::ConnInfo {
+                direction: "right".into(),
+                map: "STALEMACRO".into(),
+                offset: 0,
+            },
+        ];
+        g.observe_map(&cur_frontier, 10);
+        g.visit_counts.insert("OPENFRONTIER".into(), 1);
+        g.visit_counts.insert("STALEMACRO".into(), 2);
+        g.epoch_visited.insert("OPENFRONTIER".into());
+        g.epoch_visited.insert("STALEMACRO".into());
+        g.open_frontier_maps.insert("OPENFRONTIER".into());
+        g.edges.insert(
+            "OPENFRONTIER".into(),
+            vec![DynamicEdge {
+                edge_id: "OPENFRONTIER->border:right:CURMAP".into(),
+                dest_key: "CURMAP".into(),
+                kind: DynamicEdgeKind::Border {
+                    dir: "right".into(),
+                },
+            }],
+        );
+        g.edges.insert(
+            "STALEMACRO".into(),
+            vec![DynamicEdge {
+                edge_id: "STALEMACRO->border:left:CURMAP".into(),
+                dest_key: "CURMAP".into(),
+                kind: DynamicEdgeKind::Border { dir: "left".into() },
+            }],
+        );
+
+        let mut rb = [0.0f32; 6];
+        rb[5] = 0.25;
+        let stale_ctx = SdsDecisionCtx {
+            avoid_grass: true,
+            heal_urgency: 0.0,
+            shop_urgency: 0.0,
+            row_boost: rb,
+            hp_ratio: 1.0,
+            recovery_target: None,
+            macro_target: Some("STALEMACRO"),
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 22,
+            caps: None,
+        };
+
+        // (a) With fresh local frontiers (cluster_size >= 2, heat=0), stale visited macro_target yields to local frontier
+        let mut sds_a = SdsNavState::new();
+        let (goal_a, _, _, _) =
+            select_goal_sds(&g, &mut sds_a, &cur_frontier, &stale_ctx).expect("local frontier");
+        assert!(
+            matches!(goal_a, ExploreGoal::WalkTile { .. }),
+            "stale non-urgent macro_target must not interrupt fresh local frontiers, got {goal_a:?}"
+        );
+
+        // (b) Without local frontiers, zero-info stale macro_target yields to d_unvis toward open_frontier_maps
+        let cur_mapped_rows = [
+            "###########",
+            "...........",
+            "#.........#",
+            "...........",
+            "###########",
+        ];
+        let mut cur_mapped =
+            mk_basic_map("CURMAP", &cur_mapped_rows, (5, 2), vec!["left", "right"]);
+        cur_mapped.connections = cur_frontier.connections.clone();
+        g.observe_map(&cur_mapped, 10);
+
+        let mut sds_b = SdsNavState::new();
+        let (goal_b, _, _, _) =
+            select_goal_sds(&g, &mut sds_b, &cur_mapped, &stale_ctx).expect("open frontier hop");
+        assert!(
+            matches!(goal_b, ExploreGoal::TraverseEdge { ref dest_key, .. } if dest_key == "OPENFRONTIER"),
+            "stale zero-info macro_target must yield to open_frontier_maps (OPENFRONTIER), got {goal_b:?}"
+        );
+
+        // (c) Urgent macro_target (e.g. milestone-reopened !epoch_visited or arena) retains Row 5 priority
+        g.epoch_visited.remove("STALEMACRO");
+        let mut sds_c = SdsNavState::new();
+        let (goal_c, _, _, _) =
+            select_goal_sds(&g, &mut sds_c, &cur_mapped, &stale_ctx).expect("urgent macro");
+        assert!(
+            matches!(goal_c, ExploreGoal::TraverseEdge { ref dest_key, .. } if dest_key == "STALEMACRO"),
+            "urgent milestone-reopened (!epoch_visited) macro_target must retain Row 5 priority, got {goal_c:?}"
+        );
+
+        g.epoch_visited.insert("STALEMACRO".into());
+        g.arena_maps.insert("STALEMACRO".into());
+        let mut sds_d = SdsNavState::new();
+        let (goal_d, _, _, _) =
+            select_goal_sds(&g, &mut sds_d, &cur_mapped, &stale_ctx).expect("arena macro");
+        assert!(
+            matches!(goal_d, ExploreGoal::TraverseEdge { ref dest_key, .. } if dest_key == "STALEMACRO"),
+            "arena macro_target must retain Row 5 priority, got {goal_d:?}"
+        );
+    }
+
+    #[test]
+    fn open_frontier_macro_target_beats_new_route_frontiers_to_finish_hub() {
+        let mut g = DynamicWorldGraph::new();
+        let route_rows = [
+            "##.######",
+            "........?",
+            "#.......?",
+            "#........",
+            "#########",
+        ];
+        let mut route = mk_basic_map("ROUTENEW", &route_rows, (2, 1), vec!["up", "right"]);
+        route.connections = vec![
+            crate::world_nav::ConnInfo {
+                direction: "up".into(),
+                map: "HUBTOWN".into(),
+                offset: 0,
+            },
+            crate::world_nav::ConnInfo {
+                direction: "right".into(),
+                map: "FARROUTE".into(),
+                offset: 0,
+            },
+        ];
+        g.observe_map(&route, 29);
+        g.visit_counts.insert("HUBTOWN".into(), 1);
+        g.epoch_visited.insert("HUBTOWN".into());
+        g.open_frontier_maps.insert("HUBTOWN".into());
+        g.visit_counts.insert("FARROUTE".into(), 0);
+
+        let mut rb = [0.0f32; 6];
+        rb[5] = 0.25;
+        let ctx = SdsDecisionCtx {
+            avoid_grass: true,
+            heal_urgency: 0.0,
+            shop_urgency: 0.0,
+            row_boost: rb,
+            hp_ratio: 1.0,
+            recovery_target: None,
+            macro_target: Some("HUBTOWN"),
+            room_exit_blocked: false,
+            allow_wall_sweep: false,
+            party_lv: 22,
+            caps: None,
+        };
+        let mut sds = SdsNavState::new();
+        let (goal, _, _, _) = select_goal_sds(&g, &mut sds, &route, &ctx).expect("route goal");
+        assert!(
+            matches!(goal, ExploreGoal::TraverseEdge { ref dest_key, .. } if dest_key == "HUBTOWN"),
+            "open_frontier_maps macro_target HUBTOWN must retain full urgency and beat new route frontiers, got {goal:?}"
+        );
     }
 }

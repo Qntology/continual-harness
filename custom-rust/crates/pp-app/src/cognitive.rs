@@ -10,6 +10,10 @@ use serde_json::{json, Value};
 use std::collections::{HashSet, VecDeque};
 use std::time::Duration;
 
+/// JEV is an advisory semantic signal, not the navigation controller.
+/// SDS and the learned perception/indoor policies keep primary authority.
+pub const JEV_SDS_ADVISORY_SCALE: f32 = 0.5;
+
 /// Domain-neutral working memory ring buffer for long-horizon JEV context (ZERO hardcoded game strings).
 #[derive(Debug, Clone, Default)]
 pub struct EpisodeJournal {
@@ -39,7 +43,11 @@ impl EpisodeJournal {
         hms: &[String],
         badges: u32,
     ) {
-        let mut uniq: Vec<String> = key_items.iter().filter(|s| !s.is_empty()).cloned().collect();
+        let mut uniq: Vec<String> = key_items
+            .iter()
+            .filter(|s| !s.is_empty())
+            .cloned()
+            .collect();
         uniq.sort();
         uniq.dedup();
         for k in &uniq {
@@ -73,7 +81,8 @@ impl EpisodeJournal {
             .take(60)
             .collect();
         self.blocked_hints.retain(|(m, _)| m != dest_map);
-        self.blocked_hints.push_back((dest_map.to_string(), cleaned));
+        self.blocked_hints
+            .push_back((dest_map.to_string(), cleaned));
         while self.blocked_hints.len() > 3 {
             self.blocked_hints.pop_front();
         }
@@ -87,7 +96,12 @@ impl EpisodeJournal {
 
     pub fn compact_fields(&self) -> (String, String, String) {
         let ki = self.key_items.join(",");
-        let hist = self.recent_events.iter().cloned().collect::<Vec<_>>().join(";");
+        let hist = self
+            .recent_events
+            .iter()
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(";");
         let blk = self
             .blocked_hints
             .iter()
@@ -113,8 +127,12 @@ pub struct CognitiveSubgoal {
     #[allow(dead_code)]
     pub choice_idx: Option<usize>,
     pub confidence: f32,
+    pub n_options: usize,
     #[allow(dead_code)]
     pub plane: ResolvedPlane,
+    /// True only for recovery events where SDS has explicitly asked for help
+    /// (stall/blocked). Routine cap-change JEV decisions remain advisory.
+    pub allow_macro_target: bool,
     pub expires_at_step: u64,
     pub last_d_macro: usize,
     pub last_progress_step: u64,
@@ -136,7 +154,7 @@ pub struct CognitiveManager {
 impl CognitiveManager {
     pub fn new(url: Option<String>) -> Self {
         let agent = ureq::AgentBuilder::new()
-            .timeout(Duration::from_secs(12))
+            .timeout(Duration::from_secs(30))
             .build();
         Self {
             url: url.filter(|s| !s.trim().is_empty()),
@@ -160,6 +178,7 @@ impl CognitiveManager {
         is_modal_with_dlg: bool,
         sds_tie: bool,
         edge_blocked_now: bool,
+        steps_since_progress: u32,
     ) -> Option<&'static str> {
         let since = step.saturating_sub(self.last_call_step);
         if arena_wo < self.last_arena_wo {
@@ -182,6 +201,9 @@ impl CognitiveManager {
             return Some("stall");
         }
         if same_map_iters >= 240 && same_map_iters % 240 == 0 && since >= 80 {
+            return Some("stall");
+        }
+        if steps_since_progress >= 360 && since >= 200 {
             return Some("stall");
         }
         None
@@ -217,7 +239,7 @@ impl CognitiveManager {
             for m in ranked_candidates
                 .iter()
                 .filter(|m| m.as_str() != cur_map && !m.is_empty())
-                .take(4)
+                .take(8)
             {
                 opts.push(format!("GOTO_MAP:{m}"));
             }
@@ -234,7 +256,7 @@ impl CognitiveManager {
             for m in ranked_candidates
                 .iter()
                 .filter(|m| m.as_str() != cur_map && !m.is_empty())
-                .take(3)
+                .take(8)
             {
                 opts.push(format!("GOTO_MAP:{m}"));
             }
@@ -248,7 +270,7 @@ impl CognitiveManager {
         for m in ranked_candidates
             .iter()
             .filter(|m| m.as_str() != cur_map && !m.is_empty())
-            .take(4)
+            .take(8)
         {
             opts.push(format!("GOTO_MAP:{m}"));
         }
@@ -298,6 +320,7 @@ impl CognitiveManager {
         step: u64,
         selected_option: String,
         confidence: f32,
+        n_options: usize,
         discovered_maps: &HashSet<String>,
     ) {
         let (gt, mut tmap, yn, cidx) = Self::parse_option(&selected_option);
@@ -314,7 +337,9 @@ impl CognitiveManager {
             yes_no: yn,
             choice_idx: cidx,
             confidence,
+            n_options: n_options.max(2),
             plane: ResolvedPlane::Cognitive,
+            allow_macro_target: false,
             expires_at_step: step + ttl,
             last_d_macro: 99,
             last_progress_step: step,
@@ -341,7 +366,13 @@ impl CognitiveManager {
         if let Some(je) = native_jev {
             if let Ok(res) = je.score_pointer(task, facts, options, discovered_maps) {
                 self.hits_live += 1;
-                self.set_active_subgoal(step, res.selected_option, res.confidence, discovered_maps);
+                self.set_active_subgoal(
+                    step,
+                    res.selected_option,
+                    res.confidence,
+                    options.len(),
+                    discovered_maps,
+                );
                 return ResolvedPlane::Cognitive;
             }
         }
@@ -366,7 +397,13 @@ impl CognitiveManager {
                         if let Some(sel) = v["selected_option"].as_str() {
                             let conf = v["confidence"].as_f64().unwrap_or(0.5) as f32;
                             self.hits_live += 1;
-                            self.set_active_subgoal(step, sel.to_string(), conf, discovered_maps);
+                            self.set_active_subgoal(
+                                step,
+                                sel.to_string(),
+                                conf,
+                                options.len(),
+                                discovered_maps,
+                            );
                             return ResolvedPlane::Cognitive;
                         }
                     }
@@ -377,14 +414,12 @@ impl CognitiveManager {
         if let Some(js) = jev_student {
             let f_str = Self::facts_to_tokens(facts);
             if let Ok(probs) = js.score_options(&f_str, options) {
-                if let Some((best_i, &conf)) = probs
-                    .iter()
-                    .enumerate()
-                    .max_by(|a, b| a.1.total_cmp(b.1))
+                if let Some((best_i, &conf)) =
+                    probs.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1))
                 {
                     let sel = options[best_i].clone();
                     self.hits_vulkan += 1;
-                    self.set_active_subgoal(step, sel, conf, discovered_maps);
+                    self.set_active_subgoal(step, sel, conf, options.len(), discovered_maps);
                     return ResolvedPlane::Cognitive;
                 }
             }
@@ -436,7 +471,9 @@ impl CognitiveManager {
         if sg.goal_type == "YES_OR_NO" {
             return (boost, None);
         }
-        let conf_scale = ((sg.confidence - 0.50) / 0.40).clamp(0.0, 1.0);
+        let uniform = 1.0 / (sg.n_options.max(2) as f32);
+        let tau = (2.2 * uniform).clamp(0.28, 0.50);
+        let conf_scale = ((sg.confidence - tau) / (0.85 - tau).max(0.20)).clamp(0.0, 1.0);
         if conf_scale <= 0.0 {
             return (boost, None);
         }
@@ -447,25 +484,41 @@ impl CognitiveManager {
             1.0
         };
         let eff = conf_scale * healthy_scale * sweep_damp;
+        // Routine JEV decisions may only nudge SDS intent rows. A concrete map
+        // target is allowed only when SDS itself is stalled/blocked and asked
+        // for recovery help.
+        let adv = JEV_SDS_ADVISORY_SCALE;
         let mut macro_target = None;
         match sg.goal_type.as_str() {
-            "HEAL_AT_CENTER" => boost[0] += 0.35 * conf_scale,
-            "SHOP_PREP" => boost[1] += 0.35 * eff,
-            "GRIND_LEVEL" | "CHALLENGE_ARENA" => boost[2] += 0.30 * eff,
-            "SWEEP_ROOM" => boost[3] += 0.30 * conf_scale * healthy_scale,
-            "ADVANCE_FRONTIER" => boost[4] += 0.20 * eff,
+            "HEAL_AT_CENTER" => boost[0] += 0.35 * conf_scale * adv,
+            "SHOP_PREP" => boost[1] += 0.35 * eff * adv,
+            "GRIND_LEVEL" | "CHALLENGE_ARENA" => boost[2] += 0.30 * eff * adv,
+            "SWEEP_ROOM" => boost[3] += 0.30 * conf_scale * healthy_scale * adv,
+            "ADVANCE_FRONTIER" => boost[4] += 0.20 * eff * adv,
             "GOTO_MAP" => {
                 let arena_damp = if ready_arena_now
-                    && sg.target_map.as_ref().is_none_or(|tm| !arena_maps.contains(tm))
+                    && sg
+                        .target_map
+                        .as_ref()
+                        .is_none_or(|tm| !arena_maps.contains(tm))
                 {
                     0.15
                 } else {
                     1.0
                 };
                 let gm = eff * arena_damp;
-                boost[5] += 0.25 * gm;
-                if gm >= 0.15 {
-                    macro_target = sg.target_map.clone();
+                if sg.allow_macro_target {
+                    // Recovery-only: SDS is stalled/blocked, so a JEV map
+                    // target may help it escape. Routine cap-change decisions
+                    // stay advisory and never reach this branch.
+                    boost[5] += 0.25 * gm * adv;
+                    if gm > 0.16 {
+                        macro_target = sg.target_map.clone();
+                    }
+                } else {
+                    // Keep only the semantic "advance toward the frontier"
+                    // advice. The concrete map is deliberately left to SDS.
+                    boost[4] += 0.20 * gm * adv;
                 }
             }
             _ => {}
@@ -481,16 +534,54 @@ mod tests {
     #[test]
     fn trigger_gates_normal_frames_and_fires_on_events() {
         let mut cm = CognitiveManager::new(None);
-        assert_eq!(cm.should_trigger(50, 10, false, 0, false, false, false), None);
-        assert_eq!(cm.should_trigger(50, 100, false, 0, false, false, false), None);
-        assert_eq!(cm.should_trigger(100, 240, false, 0, false, false, false), Some("stall"));
-        assert_eq!(cm.should_trigger(50, 0, true, 0, false, false, false), Some("cap_change"));
-        assert_eq!(cm.should_trigger(80, 0, false, 2, false, false, false), Some("arena_whiteout"));
-        assert_eq!(cm.should_trigger(160, 0, false, 2, false, false, false), None);
-        assert_eq!(cm.should_trigger(200, 0, false, 3, false, false, false), Some("arena_whiteout"));
-        assert_eq!(cm.should_trigger(50, 0, false, 0, true, false, false), Some("yes_no"));
-        assert_eq!(cm.should_trigger(120, 15, false, 0, false, false, true), Some("blocked"));
-        assert_eq!(cm.should_trigger(350, 60, false, 0, false, true, false), Some("stall"));
+        assert_eq!(
+            cm.should_trigger(50, 10, false, 0, false, false, false, 0),
+            None
+        );
+        assert_eq!(
+            cm.should_trigger(50, 100, false, 0, false, false, false, 0),
+            None
+        );
+        assert_eq!(
+            cm.should_trigger(100, 240, false, 0, false, false, false, 0),
+            Some("stall")
+        );
+        assert_eq!(
+            cm.should_trigger(50, 0, true, 0, false, false, false, 0),
+            Some("cap_change")
+        );
+        assert_eq!(
+            cm.should_trigger(80, 0, false, 2, false, false, false, 0),
+            Some("arena_whiteout")
+        );
+        assert_eq!(
+            cm.should_trigger(160, 0, false, 2, false, false, false, 0),
+            None
+        );
+        assert_eq!(
+            cm.should_trigger(200, 0, false, 3, false, false, false, 0),
+            Some("arena_whiteout")
+        );
+        assert_eq!(
+            cm.should_trigger(50, 0, false, 0, true, false, false, 0),
+            Some("yes_no")
+        );
+        assert_eq!(
+            cm.should_trigger(120, 15, false, 0, false, false, true, 0),
+            Some("blocked")
+        );
+        assert_eq!(
+            cm.should_trigger(350, 60, false, 0, false, true, false, 0),
+            Some("stall")
+        );
+        assert_eq!(
+            cm.should_trigger(200, 20, false, 0, false, false, false, 360),
+            Some("stall")
+        );
+        assert_eq!(
+            cm.should_trigger(199, 20, false, 0, false, false, false, 360),
+            None
+        );
     }
 
     #[test]
@@ -500,13 +591,23 @@ mod tests {
         disc.insert("MAP_A".to_string());
         disc.insert("MAP_B".to_string());
         let ranked = vec!["MAP_B".to_string()];
-        let opts = CognitiveManager::build_options("cap_change", "MAP_A", &ranked, "none", 0, 1, 1000);
+        let opts =
+            CognitiveManager::build_options("cap_change", "MAP_A", &ranked, "none", 0, 1, 1000);
         assert!(opts.iter().any(|o| o == "GOTO_MAP:MAP_B"));
-        let opts_stall = CognitiveManager::build_options("stall", "MAP_A", &ranked, "none", 0, 1, 1000);
+        let opts_stall =
+            CognitiveManager::build_options("stall", "MAP_A", &ranked, "none", 0, 1, 1000);
         assert!(opts_stall.iter().any(|o| o == "ADVANCE_FRONTIER"));
         assert!(opts_stall.iter().any(|o| o == "HEAL_AT_CENTER"));
         assert!(opts_stall.iter().any(|o| o == "GOTO_MAP:MAP_B"));
-        let plane = cm.query(100, "test", &json!({"ev":"cap_change"}), &opts, &disc, None, None);
+        let plane = cm.query(
+            100,
+            "test",
+            &json!({"ev":"cap_change"}),
+            &opts,
+            &disc,
+            None,
+            None,
+        );
         assert_eq!(plane, ResolvedPlane::RuleFallback);
         assert_eq!(cm.fallbacks, 1);
     }
@@ -523,30 +624,33 @@ mod tests {
             yes_no: None,
             choice_idx: None,
             confidence: 0.90,
+            n_options: 2,
             plane: ResolvedPlane::Cognitive,
+            allow_macro_target: false,
             expires_at_step: 200,
             last_d_macro: 1,
             last_progress_step: 100,
             hop_budget_steps: 180,
         });
-        // Healthy & unobstructed -> full Row 5 boost + macro target
+        // Healthy & unobstructed -> advisory frontier bias, never a JEV map target.
         let (b_ok, t_ok) = cm.sds_row_bias(100, "MAP_A", 0.0, false, &arenas, false, 1);
-        assert!(b_ok[5] > 0.20);
-        assert_eq!(t_ok.as_deref(), Some("MAP_B"));
+        assert!(b_ok[4] > 0.05);
+        assert_eq!(b_ok[5], 0.0);
+        assert!(t_ok.is_none());
 
-        // Ready unfinished arena damps non-arena GOTO_MAP bias cleanly
+        // Ready unfinished arena damps non-arena GOTO_MAP advice cleanly.
         let (b_arena, t_arena) = cm.sds_row_bias(100, "MAP_A", 0.0, false, &arenas, true, 1);
-        assert!(b_arena[5] < 0.05 && t_arena.is_none());
+        assert!(b_arena[4] < 0.02 && t_arena.is_none());
 
-        // High protect_sweep damps non-SWEEP_ROOM GOTO_MAP bias
+        // High protect_sweep damps non-SWEEP_ROOM GOTO_MAP advice.
         let (b_sw, t_sw) = cm.sds_row_bias(100, "MAP_A", 0.0, true, &arenas, false, 1);
-        assert!(b_sw[5] < 0.05 && t_sw.is_none());
+        assert!(b_sw[4] < 0.02 && t_sw.is_none());
 
-        // High heal_urgency suppresses exploration macro bias smoothly to zero
+        // High heal_urgency suppresses exploration advice smoothly to zero.
         let (b_heal, t_heal) = cm.sds_row_bias(100, "MAP_A", 0.95, false, &arenas, false, 1);
-        assert!(b_heal[5] < 0.02 && t_heal.is_none());
+        assert!(b_heal[4] < 0.02 && t_heal.is_none());
 
-        // Low confidence (<= 0.50) produces zero bias without hard mode switch
+        // Low confidence (<= uniform) produces zero bias without a hard switch.
         cm.active.as_mut().unwrap().confidence = 0.45;
         let (b_low, t_low) = cm.sds_row_bias(100, "MAP_A", 0.0, false, &arenas, false, 1);
         assert_eq!(b_low, [0.0; 6]);
@@ -575,16 +679,31 @@ mod tests {
         j.sync_inventory_and_badges("RUSTBORO", &["DEVONGOODS".into()], &["HM01".into()], 1);
         let (ki, hist, blk) = j.compact_fields();
         assert_eq!(ki, "DEVONGOODS");
-        assert!(hist.contains("item:DEVONGOODS") && hist.contains("hm:HM01") && hist.contains("bdg:1@RUSTBORO"));
+        assert!(
+            hist.contains("item:DEVONGOODS")
+                && hist.contains("hm:HM01")
+                && hist.contains("bdg:1@RUSTBORO")
+        );
         assert!(blk.contains("ROUTE102:Sketching footprints"));
     }
 
     #[test]
     fn blocked_event_triggers_and_emits_goto_map_options() {
         let mut cm = CognitiveManager::new(None);
-        assert_eq!(cm.should_trigger(120, 20, false, 0, false, false, true), Some("blocked"));
+        assert_eq!(
+            cm.should_trigger(120, 20, false, 0, false, false, true, 0),
+            Some("blocked")
+        );
         let ranked = vec!["PETALBURGCITYGYM".into(), "ROUTE102".into()];
-        let opts = CognitiveManager::build_options("blocked", "PETALBURGCITY", &ranked, "none", 0, 1, 1000);
+        let opts = CognitiveManager::build_options(
+            "blocked",
+            "PETALBURGCITY",
+            &ranked,
+            "none",
+            0,
+            1,
+            1000,
+        );
         assert!(opts.iter().any(|o| o == "ADVANCE_FRONTIER"));
         assert!(opts.iter().any(|o| o == "GOTO_MAP:PETALBURGCITYGYM"));
         assert!(opts.iter().any(|o| o == "HEAL_AT_CENTER"));
@@ -598,16 +717,17 @@ mod tests {
         disc.insert("MAP_A".into());
         disc.insert("MAP_B".into());
         disc.insert("MAP_C".into());
-        cm.set_active_subgoal(100, "GOTO_MAP:MAP_C".into(), 0.90, &disc);
+        cm.set_active_subgoal(100, "GOTO_MAP:MAP_C".into(), 0.90, 4, &disc);
 
-        // Initial hop d=2 -> budget = 360 steps
-        let (_, t1) = cm.sds_row_bias(110, "MAP_A", 0.0, false, &arenas, false, 2);
-        assert_eq!(t1.as_deref(), Some("MAP_C"));
+        // Initial hop d=2 -> budget = 360 steps. The map target remains advisory
+        // only; the concrete destination is never exported to SDS.
+        let (b1, t1) = cm.sds_row_bias(110, "MAP_A", 0.0, false, &arenas, false, 2);
+        assert!(b1[4] > 0.0 && t1.is_none() && cm.active.is_some());
         // Progress to d=1 at step 350 -> resets budget (+180 -> until step 530!)
-        let (_, t2) = cm.sds_row_bias(350, "MAP_B", 0.0, false, &arenas, false, 1);
-        assert_eq!(t2.as_deref(), Some("MAP_C"));
-        let (_, t3) = cm.sds_row_bias(500, "MAP_B", 0.0, false, &arenas, false, 1);
-        assert_eq!(t3.as_deref(), Some("MAP_C"));
+        let (b2, t2) = cm.sds_row_bias(350, "MAP_B", 0.0, false, &arenas, false, 1);
+        assert!(b2[4] > 0.0 && t2.is_none() && cm.active.is_some());
+        let (b3, t3) = cm.sds_row_bias(500, "MAP_B", 0.0, false, &arenas, false, 1);
+        assert!(b3[4] > 0.0 && t3.is_none() && cm.active.is_some());
 
         // Stall past hop budget (531 > 350 + 180) -> expires cleanly
         let (b_exp, t_exp) = cm.sds_row_bias(535, "MAP_B", 0.0, false, &arenas, false, 1);
@@ -616,10 +736,55 @@ mod tests {
         assert!(cm.active.is_none());
 
         // Unreachable target (d=99) expires immediately
-        cm.set_active_subgoal(600, "GOTO_MAP:MAP_C".into(), 0.90, &disc);
+        cm.set_active_subgoal(600, "GOTO_MAP:MAP_C".into(), 0.90, 4, &disc);
         let (b_unreach, t_unreach) = cm.sds_row_bias(610, "MAP_A", 0.0, false, &arenas, false, 99);
         assert_eq!(b_unreach, [0.0; 6]);
         assert!(t_unreach.is_none());
         assert!(cm.active.is_none());
+    }
+
+    #[test]
+    fn multi_option_confidence_scales_smoothly_above_uniform() {
+        let mut cm = CognitiveManager::new(None);
+        let arenas = HashSet::new();
+        let mut disc = HashSet::new();
+        disc.insert("MAP_A".into());
+        disc.insert("MAP_B".into());
+        // With 9 options (uniform=0.111, tau=0.28), conf=0.40 carries a small
+        // advisory frontier signal but never a concrete map target.
+        cm.set_active_subgoal(100, "GOTO_MAP:MAP_B".into(), 0.40, 9, &disc);
+        let (b_sig, t_sig) = cm.sds_row_bias(110, "MAP_A", 0.0, false, &arenas, false, 1);
+        assert!(
+            b_sig[4] > 0.0,
+            "expected advisory Row 4 bias, got {:?}",
+            b_sig
+        );
+        assert_eq!(b_sig[5], 0.0);
+        assert!(t_sig.is_none());
+
+        // Near-uniform confidence (0.15 < tau=0.28) produces zero bias
+        cm.set_active_subgoal(200, "GOTO_MAP:MAP_B".into(), 0.15, 9, &disc);
+        let (b_low, t_low) = cm.sds_row_bias(210, "MAP_A", 0.0, false, &arenas, false, 1);
+        assert_eq!(b_low, [0.0; 6]);
+        assert!(t_low.is_none());
+    }
+
+    #[test]
+    fn jev_goto_map_is_advisory_and_never_exports_a_macro_target() {
+        let mut cm = CognitiveManager::new(None);
+        let arenas = HashSet::new();
+        let mut disc = HashSet::new();
+        disc.insert("MAP_B".into());
+        cm.set_active_subgoal(10, "GOTO_MAP:MAP_B".into(), 0.95, 4, &disc);
+        let (boost, target) = cm.sds_row_bias(20, "MAP_A", 0.0, false, &arenas, false, 1);
+        assert!(boost[4] > 0.0, "frontier advice should remain available");
+        assert_eq!(boost[5], 0.0);
+        assert!(target.is_none(), "JEV must not choose the SDS map target");
+
+        // Recovery events may explicitly allow a map target to break a stall.
+        cm.active.as_mut().unwrap().allow_macro_target = true;
+        let (boost_rec, target_rec) = cm.sds_row_bias(30, "MAP_A", 0.0, false, &arenas, false, 1);
+        assert!(boost_rec[5] > 0.0);
+        assert_eq!(target_rec.as_deref(), Some("MAP_B"));
     }
 }

@@ -708,6 +708,172 @@ def make_v5_fullgame_scenarios(seed: int, start_sid: int) -> list[dict]:
     return out
 
 
+def make_v6_heal_scenarios(seed: int, start_sid: int) -> list[dict]:
+    """32 generic isolated-gauntlet & trainer-battle healing scenarios (64 taps)."""
+    rng = random.Random(seed + 606)
+    out: list[dict] = []
+    sid = start_sid
+
+    def add(scr: str, tb: str, tm: str, tier: float, is_val: bool, obs: str, variant: str):
+        nonlocal sid
+        out.append({
+            "sid": sid, "screen": scr, "screen_id": SCREENS.index(scr), "variant": variant,
+            "ruleset": "GEN3", "game": "emerald", "t_battle": PID[tb], "t_move": PID[tm],
+            "tier": tier, "is_val": is_val, "obs": obs,
+        })
+        sid += 1
+
+    for i in range(16):
+        hp = "crit" if i < 6 else "low"
+        mg = ["danger", "tight", "safe"][i % 3]
+        obj = ["route", "dungeon", "arena"][i % 3]
+        obs = v5_obs(
+            "field_overworld", 0, 0, 0, 1, rng.randint(1, 6), hp, mg, rng.choice(["low", "ok"]),
+            rng.choice(["few", "stocked"]), rng.choice(["poor", "buy", "rich"]), "far",
+            rng.choice(["mid", "far"]), rng.choice(["under", "even", "over"]), 0, 0, "yes", "none", 0,
+            obj, 0, rng.randint(0, 8), room_pend="none", loop=0, arena_wo=0,
+        )
+        add("field_overworld", "battle_bag_heal", "bag_use_potion", 3.0, (i % 5) == 4, obs, "v6_far_ow_bag_heal")
+
+    for i in range(16):
+        hp = "crit" if i < 8 else "low"
+        mg = "danger" if i % 2 == 0 else "tight"
+        obj = ["arena", "dungeon", "route"][i % 3]
+        obs = v5_obs(
+            "battle_root", 1, 0, 1, 0, rng.randint(1, 6), hp, mg, "ok",
+            rng.choice(["few", "stocked"]), rng.choice(["buy", "rich"]),
+            rng.choice(["near", "mid", "far"]), rng.choice(["near", "far"]),
+            rng.choice(["under", "even", "over"]), 0, 0, "no", "none", 0,
+            obj, 0, rng.randint(0, 8), room_pend="none", loop=0, arena_wo=0,
+        )
+        add("battle_root", "battle_bag_heal", "battle_bag_heal", 3.0, (i % 5) == 4, obs, "v6_battle_bag_heal")
+
+    assert len(out) == 32, f"expected 32, got {len(out)}"
+    return out
+
+
+def make_v6_healthy_push_scenarios(seed: int, start_sid: int) -> list[dict]:
+    """16 healthy far-from-heal overworld push scenarios (32 taps) to balance bag_use_potion vs field_path_progress."""
+    rng = random.Random(seed + 607)
+    out: list[dict] = []
+    sid = start_sid
+    for i in range(16):
+        hp = "high" if i < 10 else "mid"
+        obj = ["arena", "dungeon", "route"][i % 3]
+        obs = v5_obs(
+            "field_overworld", 0, 0, 0, 1, rng.randint(1, 6), hp, "safe",
+            rng.choice(["low", "ok"]), rng.choice(["few", "stocked"]),
+            rng.choice(["poor", "buy", "rich"]), "far", rng.choice(["mid", "far"]),
+            rng.choice(["under", "even", "over"]), 0, 0, "yes", "none", 0,
+            obj, 0, rng.randint(0, 8), room_pend="none", loop=0, arena_wo=0,
+        )
+        out.append({
+            "sid": sid, "screen": "field_overworld", "screen_id": SCREENS.index("field_overworld"),
+            "variant": "v6_far_ow_healthy_push", "ruleset": "GEN3", "game": "emerald",
+            "t_battle": PID["field_interact_npc_item"], "t_move": PID["field_path_progress"],
+            "tier": 3.0, "is_val": (i % 5) == 4, "obs": obs,
+        })
+        sid += 1
+    assert len(out) == 16, f"expected 16, got {len(out)}"
+    return out
+
+
+def make_v6_center_heal_priority_scenarios(seed: int, start_sid: int) -> list[dict]:
+    """24 PokéCenter-priority overworld scenarios (48 taps): empty-bag or near/inside center."""
+    rng = random.Random(seed + 608)
+    out: list[dict] = []
+    sid = start_sid
+    for i in range(24):
+        if i < 12:
+            pot = "none"
+            hp = "crit" if i < 6 else "low"
+            mg = "danger" if i % 2 == 0 else "tight"
+            hd = ["here", "near", "mid", "far"][i % 4]
+            obj = ["center", "town", "route", "dungeon", "arena"][i % 5]
+        else:
+            hd = "here" if i < 18 else "near"
+            pot = ["none", "few", "stocked"][i % 3]
+            hp = "crit" if i % 2 == 0 else "low"
+            mg = "danger" if i % 2 == 0 else "tight"
+            obj = "center" if hd == "here" else ["town", "route"][i % 2]
+        obs = v5_obs(
+            "field_overworld", 0, 0, 0, 1, rng.randint(1, 6), hp, mg,
+            rng.choice(["low", "ok"]), pot, rng.choice(["poor", "buy", "rich"]), hd,
+            rng.choice(["near", "far"]), rng.choice(["under", "even", "over"]), 0, 0, "yes", "none", 0,
+            obj, 0, rng.randint(0, 8), room_pend="none", loop=0, arena_wo=0,
+        )
+        out.append({
+            "sid": sid, "screen": "field_overworld", "screen_id": SCREENS.index("field_overworld"),
+            "variant": "v6_center_heal_priority", "ruleset": "GEN3", "game": "emerald",
+            "t_battle": PID["field_portal_warp"], "t_move": PID["field_portal_warp"],
+            "tier": 3.0, "is_val": (i % 5) == 4, "obs": obs,
+        })
+        sid += 1
+    assert len(out) == 24, f"expected 24, got {len(out)}"
+    return out
+
+
+def make_v6_awo_bag_heal_scenarios(seed: int, start_sid: int) -> list[dict]:
+    """32 generic overworld bag-heal scenarios (64 taps) covering arena_wo=1/2 & post-Revive mid HP."""
+    rng = random.Random(seed + 609)
+    out: list[dict] = []
+    sid = start_sid
+    for i in range(32):
+        if i < 20:
+            hp = "crit" if i < 10 else "low"
+            mg = ["danger", "tight", "safe"][i % 3]
+            pot = "stocked" if i % 3 != 0 else "few"
+            arena_wo = 1 if i % 2 == 0 else 2
+        else:
+            hp = "mid"
+            mg = "danger" if i < 26 else "tight"
+            pot = "stocked" if i % 2 == 0 else "few"
+            arena_wo = [0, 1, 2][i % 3]
+        obj = ["arena", "route", "dungeon"][i % 3]
+        obs = v5_obs(
+            "field_overworld", 0, 0, 0, 1, rng.randint(1, 6), hp, mg,
+            rng.choice(["low", "ok"]), pot, rng.choice(["poor", "buy", "rich"]), "far",
+            rng.choice(["mid", "far"]), rng.choice(["under", "even", "over"]), 0, 0, "yes", "none", 0,
+            obj, 0, rng.randint(0, 8), room_pend="none", loop=0, arena_wo=arena_wo,
+        )
+        out.append({
+            "sid": sid, "screen": "field_overworld", "screen_id": SCREENS.index("field_overworld"),
+            "variant": "v6_awo_bag_heal", "ruleset": "GEN3", "game": "emerald",
+            "t_battle": PID["bag_use_potion"], "t_move": PID["bag_use_potion"],
+            "tier": 3.0, "is_val": (i % 5) == 4, "obs": obs,
+        })
+        sid += 1
+    assert len(out) == 32, f"expected 32, got {len(out)}"
+    return out
+
+
+def make_v6_awo_empty_bag_scenarios(seed: int, start_sid: int) -> list[dict]:
+    """16 generic empty-bag overworld scenarios (32 taps) contrasting pot=none -> field_portal_warp across awo=0/1/2."""
+    rng = random.Random(seed + 610)
+    out: list[dict] = []
+    sid = start_sid
+    for i in range(16):
+        hp = "crit" if i < 10 else "low"
+        mg = "danger" if i % 2 == 0 else "tight"
+        obj = ["arena", "arena", "route", "dungeon"][i % 4]
+        arena_wo = [0, 1, 2][i % 3]
+        obs = v5_obs(
+            "field_overworld", 0, 0, 0, 1, rng.randint(1, 6), hp, mg,
+            rng.choice(["low", "ok"]), "none", rng.choice(["poor", "buy", "rich"]), "far",
+            rng.choice(["mid", "far"]), rng.choice(["under", "even", "over"]), 0, 0, "yes", "none", 0,
+            obj, 0, rng.randint(0, 8), room_pend="none", loop=0, arena_wo=arena_wo,
+        )
+        out.append({
+            "sid": sid, "screen": "field_overworld", "screen_id": SCREENS.index("field_overworld"),
+            "variant": "v6_awo_empty_bag", "ruleset": "GEN3", "game": "emerald",
+            "t_battle": PID["field_portal_warp"], "t_move": PID["field_portal_warp"],
+            "tier": 3.0, "is_val": (i % 5) == 4, "obs": obs,
+        })
+        sid += 1
+    assert len(out) == 16, f"expected 16, got {len(out)}"
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, default=OUT)
@@ -723,6 +889,11 @@ def main() -> int:
     ap.add_argument("--append-v2-strategic", action="store_true", help="keep 480 base taps and append ~170 compact v2 strategic + DAgger scenarios")
     ap.add_argument("--append-v4-master", action="store_true", help="keep 480 base taps and append 256 knowledge-grounded v4 scenarios (512 taps)")
     ap.add_argument("--append-v5-fullgame", action="store_true", help="keep 480 base taps and append 332 v5 full-game scenarios (664 taps)")
+    ap.add_argument("--append-v6-heal", action="store_true", help="keep existing taps and append 32 generic v6 healing scenarios (64 taps)")
+    ap.add_argument("--append-v6-healthy", action="store_true", help="keep existing taps and append 16 healthy far-OW scenarios (32 taps)")
+    ap.add_argument("--append-v6-center", action="store_true", help="keep existing taps and append 24 PokéCenter-priority scenarios (48 taps)")
+    ap.add_argument("--append-v6-awo-bag", action="store_true", help="keep existing taps and append 32 awo/mid-mg bag-heal scenarios (64 taps)")
+    ap.add_argument("--append-v6-awo-empty", action="store_true", help="keep existing taps and append 16 empty-bag center contrast scenarios (32 taps)")
     ap.add_argument("--v2-strategic", action="store_true", help="build full v2 strategic + DAgger dataset (~660 scenarios)")
     ap.add_argument("--dry", action="store_true", help="only build prompts, no model")
     a = ap.parse_args()
@@ -762,6 +933,46 @@ def main() -> int:
         base_taps = raw_taps[keep_idx]
         max_sid = max((m["sid"] for m in base_meta), default=-1)
         scen = make_v5_fullgame_scenarios(a.seed, max_sid + 1)
+    elif a.append_v6_heal and (a.out / "raon_episodes.jsonl").exists() and (a.out / "raon_taps_cache.npz").exists():
+        raw_meta = [json.loads(l) for l in (a.out / "raon_episodes.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+        raw_taps = np.load(a.out / "raon_taps_cache.npz")["taps"]
+        keep_idx = [i for i, m in enumerate(raw_meta) if not str(m.get("variant", "")).startswith("v6_")]
+        base_meta = [raw_meta[i] for i in keep_idx]
+        base_taps = raw_taps[keep_idx]
+        max_sid = max((m["sid"] for m in base_meta), default=-1)
+        scen = make_v6_heal_scenarios(a.seed, max_sid + 1)
+    elif a.append_v6_healthy and (a.out / "raon_episodes.jsonl").exists() and (a.out / "raon_taps_cache.npz").exists():
+        raw_meta = [json.loads(l) for l in (a.out / "raon_episodes.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+        raw_taps = np.load(a.out / "raon_taps_cache.npz")["taps"]
+        keep_idx = [i for i, m in enumerate(raw_meta) if str(m.get("variant", "")) != "v6_far_ow_healthy_push"]
+        base_meta = [raw_meta[i] for i in keep_idx]
+        base_taps = raw_taps[keep_idx]
+        max_sid = max((m["sid"] for m in base_meta), default=-1)
+        scen = make_v6_healthy_push_scenarios(a.seed, max_sid + 1)
+    elif a.append_v6_center and (a.out / "raon_episodes.jsonl").exists() and (a.out / "raon_taps_cache.npz").exists():
+        raw_meta = [json.loads(l) for l in (a.out / "raon_episodes.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+        raw_taps = np.load(a.out / "raon_taps_cache.npz")["taps"]
+        keep_idx = [i for i, m in enumerate(raw_meta) if str(m.get("variant", "")) != "v6_center_heal_priority"]
+        base_meta = [raw_meta[i] for i in keep_idx]
+        base_taps = raw_taps[keep_idx]
+        max_sid = max((m["sid"] for m in base_meta), default=-1)
+        scen = make_v6_center_heal_priority_scenarios(a.seed, max_sid + 1)
+    elif a.append_v6_awo_bag and (a.out / "raon_episodes.jsonl").exists() and (a.out / "raon_taps_cache.npz").exists():
+        raw_meta = [json.loads(l) for l in (a.out / "raon_episodes.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+        raw_taps = np.load(a.out / "raon_taps_cache.npz")["taps"]
+        keep_idx = [i for i, m in enumerate(raw_meta) if str(m.get("variant", "")) != "v6_awo_bag_heal"]
+        base_meta = [raw_meta[i] for i in keep_idx]
+        base_taps = raw_taps[keep_idx]
+        max_sid = max((m["sid"] for m in base_meta), default=-1)
+        scen = make_v6_awo_bag_heal_scenarios(a.seed, max_sid + 1)
+    elif a.append_v6_awo_empty and (a.out / "raon_episodes.jsonl").exists() and (a.out / "raon_taps_cache.npz").exists():
+        raw_meta = [json.loads(l) for l in (a.out / "raon_episodes.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+        raw_taps = np.load(a.out / "raon_taps_cache.npz")["taps"]
+        keep_idx = [i for i, m in enumerate(raw_meta) if str(m.get("variant", "")) != "v6_awo_empty_bag"]
+        base_meta = [raw_meta[i] for i in keep_idx]
+        base_taps = raw_taps[keep_idx]
+        max_sid = max((m["sid"] for m in base_meta), default=-1)
+        scen = make_v6_awo_empty_bag_scenarios(a.seed, max_sid + 1)
     elif a.append_v2_strategic and (a.out / "raon_episodes.jsonl").exists() and (a.out / "raon_taps_cache.npz").exists():
         raw_meta = [json.loads(l) for l in (a.out / "raon_episodes.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
         raw_taps = np.load(a.out / "raon_taps_cache.npz")["taps"]

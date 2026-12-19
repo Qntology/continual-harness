@@ -1,0 +1,183 @@
+# Model Development and Validation Workflow
+
+Last updated: 2026-12-19
+
+This is the mandatory order of work. It exists to prevent premature stage tests, contaminated
+metrics, and model changes in the middle of validation.
+
+For the full training/distillation component list and GPU coverage, see
+`TRAINING_DISTILLATION_MATRIX.md`. A Vulkan smoke test or runtime GPU inference does not mean
+the full training/distillation pipeline is GPU-enabled.
+
+## Non-negotiable rules
+
+1. **Final stage validation starts only after the model set is complete and frozen.**
+2. A model candidate that is still training is not part of the runtime model set.
+3. Baseline-only runs are diagnostics, not final validation. They must be labeled, recorded,
+   and must not change clear counts.
+4. Never replace a model while a stage group is running.
+5. A failed candidate is rolled back by component; do not roll back unrelated fixes.
+6. Every candidate, timeout, rollback, and final refit is recorded in the improvement ledger.
+
+## Phase 0: Stop and snapshot
+
+- Stop all stage runners, game processes, tracers, and emulator servers.
+- Confirm no `run_parallel_stages.py`, `raon-pokepilot.exe stage-run`, `fast_server.py`, or
+  `trace_stage_state.py` process remains.
+- Back up the active model artifacts and reports outside the repository.
+- Record current SHA256 hashes and the active release binary timestamp.
+- Record the current clear counts separately from the new validation run.
+
+## Phase 1: Data and split integrity
+
+- Run `python tools/distill/audit_split_leakage.py`.
+- JEV: option-order and scenario variants must be split-atomic.
+- UI: contiguous capture runs and whole source-image tags must be split-atomic.
+- Indoor policy: report both known-map fit and map-disjoint holdout results.
+- A baseline evaluated on data it already saw is a **contaminated reference**, not a clean A/B
+  baseline.
+- Save the split audit output and dataset summary.
+
+## Phase 2: Train one candidate component at a time
+
+- Change one component per experiment: JEV, UI head, indoor policy, or runtime policy.
+- Do not run stage tests while the candidate is training.
+- Check the compute backend before assuming CPU is required. Runtime inference already uses
+  the RX 6600 through Candle/Vulkan. A Vulkan AdamW smoke test passed on 2026-12-19
+  (`custom-rust/crates/pp-model/examples/vulkan_train_smoke.rs`), so GPU training is possible;
+  the existing Python training loops still need a Vulkan/DirectML port or backend change.
+- Save candidate weights and reports separately from the active artifacts.
+- Record the exact command, epoch budget, timeout, dataset, split strategy, and compute backend.
+- A timeout before export is `aborted_timeout_no_artifact`; verify the active artifact hash
+  before relaunching.
+- Do not tune repeatedly against the same holdout without recording the risk of holdout
+  overfitting.
+
+## Phase 3: Offline candidate gate
+
+Evaluate the candidate on the same clean holdout and compare it with the active baseline only
+when that baseline is not contaminated.
+
+### JEV gate
+
+- Yes/No and scenario variants are split-atomic.
+- Report overall, per-category, student, and world-graph metrics.
+- Runtime authority is checked separately from model accuracy.
+- Current runtime policy: JEV is advisory; `GOTO_MAP` cannot set the SDS macro target.
+
+### UI head gate
+
+- Report source-disjoint `ui_source_val_top1`, `v3_run_val_top1`, per-class accuracy,
+  crop accuracy, and `field_val_false_ui_rate`.
+- Do not claim improvement from the old baseline's contaminated score.
+- If the candidate fails, restore the previous head and student.
+
+### Indoor policy gate
+
+- Report known-map fit, map-disjoint `id_map_val_top1`, OOD abstain, and perturbation metrics.
+- A map-disjoint failure is a generalization warning even when known-map fit is high.
+- If the candidate fails, restore the previous policy and runtime hash weights.
+
+## Phase 4: Final all-source refit
+
+A holdout model must not be deployed with the holdout maps/source images missing from its
+training data.
+
+- After the holdout gate passes, refit on all source data using the same architecture and
+  validated hyperparameters.
+- Keep the holdout report as the generalization estimate; mark the final artifact as an
+  all-source refit.
+- Record the refit command, initialization artifact, epochs, learning rate, and final SHA256.
+- Do not present the final refit's training accuracy as a holdout metric.
+
+## Phase 5: Runtime integration and unit gates
+
+- Runtime policy changes are reviewed separately from model changes.
+- Run:
+  - `cargo test -p pp-app`
+  - `cargo test -p pp-model`
+  - `cargo test --release -p pp-app`
+  - `cargo build --release -p pp-app`
+- Confirm JEV `GOTO_MAP` remains advisory and cannot set a macro target.
+- Record the release binary timestamp and test results.
+
+## Phase 6: Freeze the model set
+
+Create a frozen manifest before any final stage run with:
+
+```
+python tools/freeze_model_set.py
+```
+
+The output is `custom-rust/reports/parallel/frozen_model_set.json`. It must contain:
+
+- SHA256 of every runtime model artifact
+- JEV, UI head, indoor policy, and vision student report paths
+- dataset and split-audit paths
+- release binary path, timestamp, and SHA256
+- runtime policy flags: 50x turbo, SLAM off, JEV advisory scale, watchdog disabled
+- the exact group commands
+
+Any model, dataset, runtime-policy, or binary change invalidates the frozen set. Return to the
+affected phase and rerun the affected validation groups.
+
+## Phase 7: Final 50x parallel validation
+
+Run groups sequentially with the frozen set:
+
+1. `stage_01,stage_02,stage_03` on ports 8001-8003, JEV 8765
+2. `stage_04,stage_05,stage_06` on ports 8011-8013, JEV 8766
+3. `stage_07,stage_08,stage_09` on ports 8021-8023, JEV 8767
+
+Required flags:
+
+- `--mode stages`
+- `--workers 3`
+- `--exclude-cleared 0`
+- `--shared-jev on`
+- `--watchdog-seconds 0`
+- 50x turbo server path
+- traces enabled
+
+During each run, the assistant performs the multi-layer review defined in
+`MANUAL_REVIEW_PROTOCOL.md` about every 3 minutes. This is not a log-tail-only check.
+
+- process/infra, visual perception, RAM state, map/terrain/objects, SDS, JEV, learned policies,
+  and evaluation are checked independently
+- all stages in the group are compared in the same pass for shared failure signatures
+- each pass appends a record to `custom-rust/reports/parallel/manual_reviews.jsonl`
+- trace/log/RAM/map evidence is required before stopping a stage
+
+No automatic watchdog is used.
+
+## Phase 8: Acceptance, ledger, and rollback
+
+A current clear requires a fresh post-reset `stage_XX.json` with `passed=true`,
+`vision_watchdog_triggers=0`, and the frozen model set.
+
+After each group:
+
+- preserve logs, traces, reports, and the frozen manifest
+- update `MODEL_IMPROVEMENT_LOG.md`
+- append `custom-rust/reports/model_improvement_ledger.jsonl`
+- update `current_validation_baseline.json` only from fresh reports
+- record clears and regressions separately
+
+If a component regresses:
+
+1. stop the affected group
+2. roll back only that component
+3. rebuild and rerun unit gates
+4. create a new frozen manifest
+5. rerun the affected group, then the remaining groups
+
+## Current position
+
+- JEV runtime authority reduction: implemented, unit-tested, pending final fixed-set validation.
+- JEV 1,552-row candidates: rejected and rolled back.
+- Indoor map-disjoint, map-invariant, and map-dropout candidates: rejected and rolled back.
+- UI source-disjoint candidate: training in progress; no candidate artifact yet.
+- Stage validation: stopped. The earlier baseline Group A run was a diagnostic and is not a
+  final result.
+- Next action: finish the UI candidate, evaluate it, perform the all-source refit, freeze the
+  model set, then start Group A.

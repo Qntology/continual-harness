@@ -1,0 +1,128 @@
+"""Read-only detailed state/action tracer for stage diagnosis.
+
+Polls the fast server's public /state and /recent_actions endpoints and writes
+compact JSONL snapshots. It never sends inputs or mutates the game.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+
+def get_json(url: str, timeout: float = 3.0) -> dict[str, Any]:
+    with urllib.request.urlopen(url, timeout=timeout) as resp:
+        return json.load(resp)
+
+
+def compact_state(st: dict[str, Any]) -> dict[str, Any]:
+    player = st.get("player") or {}
+    game = st.get("game") or {}
+    map_info = st.get("map") or {}
+    pory = map_info.get("porymap") or {}
+    party = player.get("party") or game.get("party") or []
+    ascii_map = pory.get("ascii")
+    if isinstance(ascii_map, str) and len(ascii_map) > 4000:
+        ascii_map = None
+    return {
+        "location": player.get("location"),
+        "position": player.get("position"),
+        "money": game.get("money", player.get("money")),
+        "badges": game.get("badges"),
+        "in_battle": bool(game.get("is_in_battle") or game.get("in_battle")),
+        "battle_info": game.get("battle_info"),
+        "dialog": game.get("dialog_text") or "",
+        "progress": game.get("progress_context") or {},
+        "map": {
+            "source": map_info.get("map_source"),
+            "dimensions": pory.get("dimensions"),
+            "warps": pory.get("warps"),
+            "objects": pory.get("objects"),
+            "runtime_objects": map_info.get("object_events"),
+            "ascii": ascii_map,
+        },
+        "party": [
+            {
+                "species": p.get("species_name") or p.get("species"),
+                "level": p.get("level"),
+                "hp": p.get("current_hp"),
+                "max_hp": p.get("max_hp"),
+                "status": p.get("status"),
+                "moves": p.get("moves"),
+                "move_pp": p.get("move_pp"),
+            }
+            for p in party
+            if isinstance(p, dict)
+        ],
+        "inventory": player.get("inventory") or {},
+    }
+
+
+def action_key(a: dict[str, Any]) -> tuple[Any, ...]:
+    # start_pos/end_pos are lists in the server payload and therefore not
+    # hashable; serialize them for the de-duplication key.
+    pos = json.dumps(a.get("start_pos"), sort_keys=True, ensure_ascii=False)
+    return (
+        a.get("timestamp"),
+        a.get("sequence_index"),
+        a.get("button"),
+        a.get("source"),
+        pos,
+    )
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--interval", type=float, default=0.20)
+    args = ap.parse_args()
+
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    base = f"http://127.0.0.1:{args.port}"
+    last_state: dict[str, Any] | None = None
+    seen_actions: set[tuple[Any, ...]] = set()
+    # Prime the action de-duplicator so old history is not replayed as new.
+    try:
+        old = get_json(f"{base}/recent_actions").get("recent_buttons") or []
+        seen_actions.update(action_key(a) for a in old if isinstance(a, dict))
+    except Exception:
+        pass
+
+    with out.open("a", encoding="utf-8") as f:
+        while True:
+            try:
+                st = get_json(f"{base}/state")
+                cur = compact_state(st)
+                if cur != last_state:
+                    f.write(json.dumps({"kind": "state", "t": time.time(), "state": cur}, ensure_ascii=False) + "\n")
+                    f.flush()
+                    last_state = cur
+
+                actions = get_json(f"{base}/recent_actions").get("recent_buttons") or []
+                for a in actions:
+                    if not isinstance(a, dict):
+                        continue
+                    k = action_key(a)
+                    if k in seen_actions:
+                        continue
+                    seen_actions.add(k)
+                    f.write(json.dumps({"kind": "action", "t": time.time(), "action": a}, ensure_ascii=False) + "\n")
+                f.flush()
+            except (urllib.error.URLError, TimeoutError, OSError):
+                # The stage server exits when its run is over.
+                break
+            except Exception as exc:
+                f.write(json.dumps({"kind": "trace_error", "t": time.time(), "error": str(exc)}) + "\n")
+                f.flush()
+            time.sleep(max(0.05, args.interval))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
