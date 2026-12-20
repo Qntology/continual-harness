@@ -300,3 +300,15 @@ New guards must be registered with blast radius and expiry condition.
   arena_retreat insert also requires `battled_inside || whiteout`.
   pp-app 153/153.
 - Replay #3: `custom-rust/reports/dev_replays/20261220_2045_stage02_heal_arena/`.
+
+## 21:07 KST — replay #3: arena row gone, Briney reached, sail not triggered
+
+- At the post-tunnel Briney visit (7413-7449) `rw=[0,0,0,1,0.88,0]` (arena row
+  gone). Peeko 0.940 → Briney 0.904 → after the Peeko dialog Briney still wins
+  (0.870) and the run walks around the table (9,6)→(10,6)→(10,5)→(10,4)→(9,4).
+- Step 7433: at (9,4) facing Briney (9,3) with the Interact goal. Afterwards both
+  objects are marked interacted (objs=0) and the goal switches to exit, but no
+  dialog/modal screen appears (`scr=field_overworld`) and Dewford is never entered.
+- Next bottleneck: Briney interaction does not trigger the Dewford sail
+  (Yes/No prompt handling / interaction confirmation). Replay still running
+  (step 9214, back in Rusturf Tunnel). No PASS yet.

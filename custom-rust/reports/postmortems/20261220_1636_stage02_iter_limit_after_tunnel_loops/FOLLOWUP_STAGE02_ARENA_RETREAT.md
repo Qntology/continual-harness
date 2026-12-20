@@ -109,3 +109,17 @@ Change:
 - Test updated (`...while_battle_preserves_gym`, heal-only now exhausts);
   `cargo test -p pp-app` 153/153.
 - Replay #3: `custom-rust/reports/dev_replays/20261220_2045_stage02_heal_arena/`.
+
+### Replay #3 — the fix works: the run reached Briney (21:05 KST)
+
+- At the post-tunnel Briney house visit (step 7413-7449) the matrix now has
+  `rw=[0,0,0,1,0.88,0]` (arena row gone): Peeko 0.940 → Briney 0.904 → after the
+  Peeko dialog Briney is still selected (0.870) and the run walks
+  (9,6)→(10,6)→(10,5)→(10,4)→(9,4), i.e. around the table instead of giving up.
+- At step 7433 it stands at (9,4) facing Briney (9,3) with the Interact goal.
+  After that both objects are marked interacted (`objs=0`), the goal switches to
+  the exit, and no dialog/modal screen appears in NAV_DEBUG (`scr=field_overworld`).
+  Dewford is never entered (0 occurrences in the log).
+- Next bottleneck: the Briney interaction does not produce the Dewford sail
+  (Yes/No prompt handling or interaction confirmation). Replay still running
+  (step 9214, Rusturf Tunnel again) — no PASS claimed.
