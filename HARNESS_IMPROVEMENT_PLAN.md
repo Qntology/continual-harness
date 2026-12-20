@@ -189,3 +189,8 @@ New guards must be registered with blast radius and expiry condition.
   (steps 11502, wall 1653s, battles 72, cog 47) after Rusturf Tunnel 4826->9354 loop and
   Rustboro/Route104/Petalburg cycling. Postmortem:
   custom-rust/reports/postmortems/20261220_1636_stage02_iter_limit_after_tunnel_loops/.
+
+- 2026-12-20 16:54 KST — stage_02-only retry (max-iters 8000, manifest b6f25919) stopped at review #31
+  no_progress_3: ROUTE 103 step 4411, SDS candidate collapse (SDS_PICK top1=0.010 n=1, Route103->border down Oldale),
+  no new map, stats unchanged. stage_01 and stage_03 remain cleared -> official 2/9 (22.2%). Postmortem:
+  custom-rust/reports/postmortems/20261220_1654_stage02_retry_no_progress3_route103_loop/.
