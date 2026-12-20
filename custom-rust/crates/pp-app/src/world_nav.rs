@@ -1704,6 +1704,16 @@ impl DynamicWorldGraph {
                 self.blocked_moves.clear();
                 self.transitions_since_new_map = 0;
             }
+            // Fresh-visit reset: bump-derived virtual obstacles are guesses;
+            // re-entering the same map is a new attempt. stage_06 Fortree Gym:
+            // the first bump at (4,19)→(4,18) marked a normal floor tile and
+            // every later visit kept the same blocked graph → objs=0 → exit
+            // loop (SDS_EMPTY virtual=3 at re-entry, 11 later).
+            if vc_now >= 2 {
+                let mk = map.map_key.as_str();
+                self.virtual_obstacles.retain(|(m, _, _)| m != mk);
+                self.blocked_moves.retain(|(m, _, _, _, _)| m != mk);
+            }
             self.entry_tile.insert(map.map_key.clone(), map.player);
             self.active_goal = None;
             self.recent_maps.push_back(map.map_key.clone());

@@ -659,3 +659,13 @@ New guards must be registered with blast radius and expiry condition.
   increment `stuck`.
 - `virtual_obstacles` / `blocked_moves` persist across map visits (SDS_EMPTY
   virtual=3 at re-entry) and are cleared only on epoch advance / unbox paths.
+
+## 05:50 KST — fresh-visit virtual obstacle reset (stage_06)
+
+- `world_nav.rs::observe_map` map-change block: when `vc_now >= 2` (re-entering
+  a map), drop that map's `virtual_obstacles` and `blocked_moves` entries.
+- Rationale: bump-derived obstacles persist across visits (cleared only on
+  epoch advance / 12-transition when blocked_edges non-empty / unbox); in
+  stage_06 the epoch stayed 29 → after the first bump the gym stayed broken
+  (virtual=3 at re-entry, 11 later) → objs=0 → exit loop.
+- pp-app 153/153. Replay: `.../20261221_0550_stage06_freshvisit/`.
