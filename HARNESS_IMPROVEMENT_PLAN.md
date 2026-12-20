@@ -850,3 +850,20 @@ New guards must be registered with blast radius and expiry condition.
   temp_vars; 2 tests. pp-app **155/155**.
 - Next: wire into the pilot — detect gate map (gate config + temp_vars),
   plan_path to the goal, execute the direction sequence.
+
+## 08:55 KST — gate planner wired into pilot (Fortree: reaches trainer 5,17)
+
+- pilot.rs `rotating_gate_next_dir(st, map, goal)`: gates_for_map +
+  temp_vars orientations → plan_path to the goal's target tile → first
+  direction. Hook right before `match goal` sends it via send_and_wait
+  ("model_gate_rotate"). GATE_DBG prints under PP_NAV_DEBUG.
+- Replay from the (4,19) state (`.../20261221_0840_stage06_gateplan2/`,
+  1011 steps, 210s, badges 5): **gate plan works** — plan=10 at (4,19),
+  moves (4,19)→(4,20)→(3,20)→(2,20)→…→(5,18) → battles trainer (5,17)
+  (battles_seen 1). This trainer was unreachable before.
+- After the battle SDS candidates n=6: `SDS_PICK` exit warp top1=0.882 vs
+  obj 15,21 top2=0.869 → **exits the gym** (step 515). Then wanders in
+  Fortree (macro=Some(FORTREECITYGYM) d_macro=1), max-iters 800 ended.
+- So the SDS candidate scoring does not know gate reachability (the plain
+  A* from the gate-side positions fails) → the exit wins by 0.013.
+  Next: make the SDS candidate scoring gate-aware.
