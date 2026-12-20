@@ -734,3 +734,13 @@ New guards must be registered with blast radius and expiry condition.
 - So elevation mismatch alone does not explain the (4,19)→(4,18) bump.
   Next: verify the live collision map (from memory) at (4,18), or the
   IsMetatileDirectionallyImpassable path.
+
+## 07:30 KST — tracer --full-state-pos; dump at (4,19)
+
+- `trace_stage_state.py --full-state-pos x,y` (+ dev_replay_stage pass-through):
+  dump the full /state JSON when the player is at that position.
+- Replay: `.../20261221_0730_stage06_posdump/` with `--full-state-pos 4,19`.
+- Purpose: the state's 15x15 `map.tiles` window is read from the live RAM map
+  buffer (metatile_id | collision<<10 | elevation<<12) — standing at (4,19)
+  puts (4,18) inside the window so we can compare the live collision bit with
+  porymap raw_tiles.

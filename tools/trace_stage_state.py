@@ -83,6 +83,8 @@ def main() -> int:
     ap.add_argument("--interval", type=float, default=0.20)
     ap.add_argument("--full-state-match", default=None,
                     help="save the full /state JSON while location contains this substring")
+    ap.add_argument("--full-state-pos", default=None,
+                    help="x,y: also save the full /state JSON when the player is at this position")
     ap.add_argument("--full-state-max", type=int, default=20)
     args = ap.parse_args()
 
@@ -94,7 +96,14 @@ def main() -> int:
     retry_deadline = time.time() + 60.0
     full_dir = None
     full_saved = 0
-    if args.full_state_match:
+    pos_match = None
+    if args.full_state_pos:
+        try:
+            px_s, py_s = args.full_state_pos.split(",")
+            pos_match = (int(px_s), int(py_s))
+        except ValueError:
+            pos_match = None
+    if args.full_state_match or pos_match is not None:
         full_dir = out.with_name(out.name + ".full")
         full_dir.mkdir(parents=True, exist_ok=True)
     # Prime the action de-duplicator so old history is not replayed as new.
@@ -113,11 +122,15 @@ def main() -> int:
                     f.write(json.dumps({"kind": "state", "t": time.time(), "state": cur}, ensure_ascii=False) + "\n")
                     f.flush()
                     last_state = cur
-                    if (
-                        full_dir is not None
-                        and full_saved < args.full_state_max
+                    hit = bool(
+                        args.full_state_match
                         and args.full_state_match in (cur.get("location") or "")
-                    ):
+                    )
+                    if pos_match is not None:
+                        p = cur.get("position") or {}
+                        if p.get("x") == pos_match[0] and p.get("y") == pos_match[1]:
+                            hit = True
+                    if full_dir is not None and full_saved < args.full_state_max and hit:
                         fp = full_dir / f"full_{full_saved:03d}_step{cur.get('step_number')}.json"
                         fp.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
                         full_saved += 1

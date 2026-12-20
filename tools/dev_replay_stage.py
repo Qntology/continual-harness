@@ -45,6 +45,8 @@ def main() -> int:
                     help="widen the SDS_SCORE debug dump (PP_SDS_DEBUG_MATCH)")
     ap.add_argument("--full-state-match", default=None,
                     help="tracer: save the full /state JSON while location contains this substring")
+    ap.add_argument("--full-state-pos", default=None,
+                    help="tracer: x,y — also save the full /state JSON when the player is at this position")
     ap.add_argument("--full-state-max", type=int, default=20)
     a = ap.parse_args()
 
@@ -92,6 +94,13 @@ def main() -> int:
             tracer_cmd += [
                 "--full-state-match",
                 a.full_state_match,
+                "--full-state-max",
+                str(a.full_state_max),
+            ]
+        if a.full_state_pos:
+            tracer_cmd += [
+                "--full-state-pos",
+                a.full_state_pos,
                 "--full-state-max",
                 str(a.full_state_max),
             ]
