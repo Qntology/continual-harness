@@ -4776,6 +4776,7 @@ impl<'a> RustPilot<'a> {
                 arena_wo,
                 potions,
                 money,
+                need_heal_flag,
             );
             let facts = if ev == "yes_no" {
                 json!({
@@ -4920,8 +4921,9 @@ impl<'a> RustPilot<'a> {
         if std::env::var_os("PP_NAV_DEBUG").is_some() && !in_battle {
             if let Some(ref m) = map_opt {
                 eprintln!(
-                    "[NAV_DEBUG {stage} step={} scr={eff_scr} vscr={} map={} pos={:?} heal={} grind={} goal={:?} m_proto={}]",
-                    self.steps, vis.screen_family, m.map_key, m.player, need_heal_flag as u8, grind_mode as u8, goal_opt, move_dec.proto_name
+                    "[NAV_DEBUG {stage} step={} scr={eff_scr} vscr={} map={} pos={:?} heal={} grind={} topo={} goal={:?} m_proto={}]",
+                    self.steps, vis.screen_family, m.map_key, m.player, need_heal_flag as u8, grind_mode as u8,
+                    self.graph.sds.last_topology.map(|t| t.as_str()).unwrap_or("-"), goal_opt, move_dec.proto_name
                 );
             }
         }

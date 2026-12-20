@@ -44,11 +44,32 @@ def _runtime_xy(obj):
     return obj.get("current_x", obj.get("x")), obj.get("current_y", obj.get("y"))
 
 
+def _runtime_objects_untrusted(runtime):
+    """True when every runtime object came from the IWRAM coordinate scan."""
+    if not runtime:
+        return False
+    return all(str(o.get("source") or "").startswith("iwram_scan") for o in runtime)
+
+
 def _reconciled_ps_format(*args, **kwargs):
-    result = _orig_ps_format(*args, **kwargs)
     runtime = kwargs.get("runtime_object_events")
     if runtime is None and len(args) >= 5:
         runtime = args[4]
+    if _runtime_objects_untrusted(runtime):
+        # The IWRAM coordinate scan is a last-resort fallback (no template or
+        # gobject-verified objects exist on this save state). Its local_ids and
+        # coordinates are heuristic; reconciling against it mints phantom
+        # objects (stage_01 postmortem 20261220_1047: 2F (8,2)/(4,2) loop).
+        # Fall back to the static Porymap object list (flag-filtered) instead.
+        if "runtime_object_events" in kwargs:
+            kwargs = dict(kwargs)
+            kwargs["runtime_object_events"] = None
+        elif len(args) >= 5:
+            args = list(args)
+            args[4] = None
+            args = tuple(args)
+        return _orig_ps_format(*args, **kwargs)
+    result = _orig_ps_format(*args, **kwargs)
     if not runtime or not getattr(result, "json_map", None):
         return result
 
@@ -96,6 +117,14 @@ def _reconciled_ps_format(*args, **kwargs):
                 merged = dict(sobj)
                 merged["x"], merged["y"] = rx, ry
             else:
+                source = str(robj.get("source") or "")
+                if source.startswith("iwram_scan"):
+                    # The IWRAM coordinate scan is a last-resort fallback and
+                    # can mint phantom objects on walkable tiles (stage_01
+                    # postmortem 20261220_1047: 2F (8,2)/(4,2) Interact loop).
+                    # Only template/gobject-verified runtime objects may add
+                    # an unmatched object to the map.
+                    continue
                 merged = {
                     "x": rx,
                     "y": ry,

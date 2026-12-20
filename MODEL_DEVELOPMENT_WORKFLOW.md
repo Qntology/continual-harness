@@ -78,6 +78,29 @@ when that baseline is not contaminated.
 - A map-disjoint failure is a generalization warning even when known-map fit is high.
 - If the candidate fails, restore the previous policy and runtime hash weights.
 
+## Phase 3.5: Stage and vulnerability slice non-inferiority gate
+
+No candidate may proceed to Phase 4 unless it passes the slice gate on the same clean holdout
+(see `HARNESS_ISOLATION_CONTRACT.md` section 4). Run:
+
+```
+python tools/distill/check_slice_non_inferiority.py --baseline <baseline.json> --candidate <candidate.json>
+```
+
+- Slices: 9 stage slices (`stage_01`..`stage_09`) plus 5 vulnerability slices
+  (`visual_only_no_ram_dlg`, `bright_floor_field`, `multi_floor_warp`,
+  `service_counter_mart_heal`, `gym_switch_barrier`); add low-luma/fog when the data exists.
+- Seeds: 20260501 + i per slice. Every metric must carry its slice id.
+- Floor: no slice below the active baseline by more than **−2.00pp**. For
+  `field_val_false_ui_rate` the rule is NoWorse: at most **+0.50pp** worse.
+- A single regressed slice returns `GateExit::Regressed` and blocks Phase 4 (no all-source
+  refit) even when the overall average improved.
+- A shared model is kept only while all slices are non-inferior. If a shared refit rotates the
+  base and a slice regresses (overfitting), split the distillation by stage slice and connect
+  the per-slice adapters through the domain-neutral situation router (frozen base + orthogonal
+  residual adapter + calibrated ABSTAIN). Record the split in the ledger.
+- Record the gate report path and the candidate hash in the improvement ledger.
+
 ## Phase 4: Final all-source refit
 
 A holdout model must not be deployed with the holdout maps/source images missing from its
@@ -100,6 +123,15 @@ training data.
   - `cargo build --release -p pp-app`
 - Confirm JEV `GOTO_MAP` remains advisory and cannot set a macro target.
 - Record the release binary timestamp and test results.
+
+## Phase 5.5: Static stage-canary gate
+
+Before any freeze, run the static stage-canary parity gate (`pp-bench` POKE-G7) against the
+locked fixtures (`custom-rust/fixtures/stage_canaries/`). For every non-target stage the flip
+counts must be zero: `topology_route_flip_count`, `ui_proto_flip_count`,
+`sds_top1_goal_flip_count`, `jev_yes_no_flip_count`, `indoor_abstain_regression_count`. An
+intended margin change is allowed only with a postmortem ID, the margin delta, and a golden
+vector update in the same change.
 
 ## Phase 6: Freeze the model set
 
@@ -188,11 +220,13 @@ If a component regresses:
 
 ## Current position
 
-- JEV runtime authority reduction: implemented, unit-tested, pending final fixed-set validation.
-- JEV 1,552-row candidates: rejected and rolled back.
-- Indoor map-disjoint, map-invariant, and map-dropout candidates: rejected and rolled back.
-- UI source-disjoint candidate: training in progress; no candidate artifact yet.
-- Stage validation: stopped. The earlier baseline Group A run was a diagnostic and is not a
-  final result.
-- Next action: finish the UI candidate, evaluate it, perform the all-source refit, freeze the
-  model set, then start Group A.
+- 2026-12-20 10:47 KST Group A (50x, shared JEV): stage_03 fresh PASS (badges=3, steps=1755,
+  wd=0) → official 1/9 (11.1%). stage_01 stopped on the mandatory map-pair trigger
+  (Brendan House 1F↔2F loop; postmortem
+  `custom-rust/reports/postmortems/20261220_1047_stage01_brendanhouse_1f2f_warp_pingpong/`).
+  stage_02 was still progressing when the group was stopped.
+- Harness improvement: `HARNESS_IMPROVEMENT_PLAN.md` and `HARNESS_ISOLATION_CONTRACT.md`
+  (W0 docs, W1 routing/isolation, W2 slice-gated distillation, W3 Track R).
+- Previous JEV 1,552-row and indoor map-disjoint/map-dropout candidates: rejected, rolled back.
+- Next action: implement W1 routing/pre-masking, run Track D canary + targeted replay, then
+  continue W2 and W3 in order.

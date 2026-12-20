@@ -10,6 +10,7 @@
 use crate::world_nav::{
     astar_exact_field, DynamicEdge, DynamicEdgeKind, DynamicWorldGraph, ExploreGoal, LiveMapData,
 };
+use crate::situation_router::{route_nav_situation, NavSituationSignals, NavTopology};
 use pp_types::Button;
 use premium_discount_sds::matrix::{double_center_with_none, ABSENT};
 use premium_discount_sds::route::{route, Routing, Situation, Testimony};
@@ -33,6 +34,9 @@ pub struct SdsNavState {
     pub last_routing: Option<Routing>,
     pub last_tie_gap: f32,
     pub last_map_has_fresh_frontier: Option<(String, bool)>,
+    /// Last situation topology selected by the domain-neutral router
+    /// (T0..T5, see `situation_router.rs`). Diagnostic + partial-matrix mask.
+    pub last_topology: Option<NavTopology>,
 }
 
 impl Default for SdsNavState {
@@ -58,6 +62,7 @@ impl SdsNavState {
             last_routing: None,
             last_tie_gap: 1.0,
             last_map_has_fresh_frontier: None,
+            last_topology: None,
         }
     }
 
@@ -67,6 +72,7 @@ impl SdsNavState {
         self.last_routing = None;
         self.last_tie_gap = 1.0;
         self.last_map_has_fresh_frontier = None;
+        self.last_topology = None;
     }
 
     pub fn record_selected(&mut self, scope_primary: String, cand_key: String) {
@@ -1583,6 +1589,36 @@ pub fn select_goal_sds(
             * has_macro_f)
             .clamp(0.0, 0.98),
     ];
+
+    // Domain-neutral situation routing (T0..T5). The topology selects the
+    // active partial matrix BEFORE double_center_with_none, so a change in one
+    // topology cannot move another topology's column means.
+    let patrolling_npc = map.real_objects().iter().any(|o| {
+        let m = o.movement_type.to_ascii_uppercase();
+        m.contains("WANDER") || m.contains("WALK") || m.contains("RUN")
+    });
+    let signals = NavSituationSignals {
+        in_battle: false,
+        ram_dialog: false,
+        transition_settle: false,
+        visual_ui_only: false,
+        indoor: indoor_ns || in_service,
+        multi_floor_warp: has_intra_warps,
+        puzzle_or_switch: map.has_puzzle_tiles || has_coord_trigs,
+        patrolling_npc,
+        service_counter: in_service,
+        service_demand: eff_hu > 0.05 || eff_su > 0.05,
+        stall_recovery: ctx.room_exit_blocked && graph.has_clearable_blockers(),
+    };
+    let nav_topology = route_nav_situation(&signals);
+    sds.last_topology = Some(nav_topology);
+    let mut row_weights = row_weights;
+    let topo_mask = nav_topology.row_mask();
+    for r in 0..6 {
+        if !topo_mask[r] {
+            row_weights[r] = 0.0;
+        }
+    }
 
     let has_fresh_town_frontier = is_town_hub
         && cands.iter().any(|c| {

@@ -1,0 +1,144 @@
+# Harness Improvement Plan — Routing-Based Isolation
+
+Source: `C:\Users\lp\Documents\GitHub\라우팅 기반 하네스 격리 설계.md` (2026-12-20 KST).
+Status: **in progress** — this file is the working plan; `HARNESS_ISOLATION_CONTRACT.md` is the
+normative contract once written.
+
+## Objective
+
+1. Every stage improvement must be attributable to one layer (L0/L1/L2/L3) and one situation
+   topology; no cross-layer patch.
+2. A change for one stage must not change another stage's decisions (side effect = 0). The
+   isolation mechanism is a **domain-neutral situation router** (no stage numbers, map names, or
+   coordinates in runtime code), not stage-id branches.
+3. Synthetic distillation models (JEV head/student, UI head, Indoor policy):
+   - keep a shared model only while every stage/vulnerability slice is non-inferior;
+   - if a shared refit rotates the base and causes slice regressions (overfitting), split the
+     distillation by stage slice and connect the per-slice adapters through the same
+     situation router (frozen base + orthogonal residual adapter + calibrated abstain).
+
+## Baseline (evidence, 2026-12-20 10:47 KST)
+
+- Frozen set: binary `669b06…96d1ab`, manifest `ff81778e…101c0a`; 18 artifacts verified.
+- Group A (stage_01-03, 50x, shared JEV 8765, watchdog 0): stage_03 fresh PASS
+  (badges=3, steps=1755, wd=0) → **official 1/9 (11.1%)**.
+- stage_01 mandatory stop (`map_pair_loop`): after intro_state 5 (step 196) it alternated
+  1F↔2F 197 times in 1629 steps. Postmortem hypothesis (planning_sds): fast_server's IWRAM
+  scan fallback minted phantom runtime objects at 2F (8,2)/(4,2); SDS repeatedly chose
+  Interact goals on them and never reached the wall clock (5,1).
+- Postmortem: `custom-rust/reports/postmortems/20261220_1047_stage01_brendanhouse_1f2f_warp_pingpong/`.
+- Official clear evidence is currently all-or-nothing: any runtime change resets counts. This
+  plan replaces that with Track D (dev/canary) / Track R (release seal).
+
+## Isolation model (three orthogonal axes)
+
+| Axis | Where it lives | What is isolated | Never allowed |
+|---|---|---|---|
+| Data / gates | `tools/distill/`, `custom-rust/fixtures/stage_canaries/`, `custom-rust/crates/pp-bench` | datasets, offline slice gates, static canary fixtures | leaking a holdout slice into training |
+| Distillation model | `tools/distill/*`, model artifacts | per-stage slice adapters on a frozen anchor base; calibrated ABSTAIN | global all-source refit that rotates the base when a slice regresses |
+| Runtime decision | `sds_nav.rs`, `cognitive.rs`, `world_nav.rs`, `pilot.rs` | domain-neutral situation topology (T0..T5) → active partial matrix + handler | stage/map/coordinate literals in runtime |
+
+### Situation topologies (T0..T5, domain-neutral)
+
+- **T0 GuardFirst** — battle / real RAM dialog / map-transition settle. Deterministic guards only;
+  SDS and JEV isolated.
+- **T1 VisualGate** — visual UI with no RAM dialog text. Noise-band gate before any A/B input;
+  sidestep + hard-negative capture.
+- **T2 CourseFirst** — outdoor/overworld and general connected areas. SDS partial rows
+  `[Frontier, TraverseEdge, InteractNPC, JevAdvisory]`; stale-room and post-clock decoration
+  columns removed before the matrix is built.
+- **T3 CrossTestimony** — indoor multi-floor warps, gym switches/barriers, patrolling NPCs.
+  Reduced `[TraverseEdge, InteractMechanism]` matrix; terrain-only indoor policy + SDS A*.
+- **T4 FacilityService** — walkable-tile service counter AND real demand (HP/PP deficit or
+  shop budget need). `[Facility, TraverseEdge]`; demand false → immediately back to T2/T3.
+- **T5 StallRecovery** — goal=None / repeated blockers / >2-choice / long-hop quest jump.
+  Pre-masked JEV candidates only; macro target export only after deterministic hard masking.
+
+## Waves
+
+### W0 — Constitution and offline defense (no runtime behaviour change)
+
+- [x] `HARNESS_ISOLATION_CONTRACT.md` (layer invariants, topology table, zero-hardcoding rule,
+      cross-layer patch ban, heuristic-debt ledger, acceptance gates).
+- [x] `VALIDATION_PROTOCOL.md`: add Track D (stage-isolated dev & canary; does not reset official
+      counts) and Track R (release seal; freeze → Group A→B→C 50x). Resolve the tracker conflict.
+- [x] `MODEL_DEVELOPMENT_WORKFLOW.md`: add Phase 3.5 slice non-inferiority gate and Phase 5.5
+      static canary gate.
+- [x] `tools/distill/check_slice_non_inferiority.py`: offline gate over slice metrics
+      (per-slice floor −2.00pp, false-UI rate no worse than +0.50pp, seeds 20260501+i).
+- [ ] stage-canary fixtures + pp-bench `POKE-G7 stage-canary` (static parity gate).
+- Acceptance: docs consistent; gate script self-test passes; canary baseline records current
+  behaviour without touching runtime.
+
+### W1 — Routing runtime + deterministic pre-masking (Track D)
+
+- [x] `situation_router.rs` (new module): `NavTopology` enum + pure `route_nav_situation(...)`
+      reading only RAM/state flags, local map topology, confidence margins and scope ledger.
+      Unit tests for each topology boundary and for "no stage/map literal" invariants.
+- [x] `sds_nav.rs` `select_goal_sds`: compute topology **before** matrix construction; zero out
+      inactive rows for the topology (partial matrix); record `last_topology`.
+- [ ] Per-row Unit-RMS normalization + clamp before `double_center_with_none` (bounds the
+      row-scale propagation through column means).
+      **Attempted 11:20 KST and reverted**: 11/158 pinned SDS tests regressed, so the margin
+      baseline is not ready for this scale change (needs golden-vector review first).
+- [ ] Candidate-column pre-filter: stale rooms (visit_count≥3, no open frontier / arena retreat)
+      and post-clock empty-party decoration columns are excluded before the matrix.
+- [x] `cognitive.rs` hard masking of options: HEAL_AT_CENTER only when HP/PP deficit
+      (`heal_needed` = pilot `need_heal_flag`),
+      SWEEP_ROOM only before clock-set / fresh frontier, stale rooms removed from GOTO_MAP.
+- [x] `fast_server.py`: drop unmatched runtime objects whose source is the IWRAM coordinate
+      scan (`iwram_scan_*`); keep template/gobject-verified runtime objects.
+- [ ] Low-luma guard exemption when the RAM map matches a valid Porymap graph; patrol NPC
+      bounding-box collisions only as TTL temp obstacles (not permanent virtual obstacles).
+- Acceptance: `cargo test -p pp-app`, `cargo test -p pp-model`, `cargo test --release -p pp-app`,
+      `cargo build --release`; targeted replay from the stage_01 postmortem state PASS;
+      stage-canary non-target flip count = 0; zero-hardcoding grep = 0.
+
+### W2 — Anchor-preserving distillation and per-slice routing (one component at a time)
+
+- [ ] **Indoor policy**: remove `map=` tokens (4.5/2.0 weights) from the shared backbone and
+      ood_protos; terrain-only backbone + structural-motif orthogonal adapter; ABSTAIN restored.
+- [ ] **UI head**: relative-bias + gumbel noise-band gate; low-luma/fog and bright-floor hard
+      negatives; slice non-inferiority gate.
+- [ ] **JEV head/student**: freeze the 1,132-row ZCA basis; orthogonal residual adapters in the
+      nullspace of the anchor subspace + anchor KL; no global ZCA refit.
+- [ ] Per-stage synthetic distillation: each stage slice has its own adapter / data slice; the
+      situation router (not stage id) selects the adapter. A shared model is kept only if all
+      14 slices pass the non-inferiority gate.
+- Acceptance: Phase 3.5 gate Pass for every slice; canary flip 0; split-leak audit 0.
+
+### W3 — Track R release seal
+
+- [ ] freeze `frozen_model_set.json` (hashes of all artifacts, binary, runtime flags).
+- [ ] run Group A → Group B → Group C sequentially: 50x, 3 workers, `--shared-jev on`,
+      `--exclude-cleared 0`, `--watchdog-seconds 0`; 60s multi-layer reviews.
+- [ ] report official_clear_pct only from fresh passed reports (wd=0).
+
+## Rollback units
+
+- Runtime topology handler → revert only that handler (FeedbackHub Off/Frozen diagnosis).
+- Model candidate → discard only the candidate artifact; restore previous hashed model.
+- Docs/gate → revert doc only; no runtime effect.
+
+## Heuristic debt (max 5 active)
+
+Tracked in `STAGE_DIAGNOSTIC_CHECKLIST.md` section 7: dialog sidestep turns (HD-01), unbox B
+one-attempt (HD-02), shop/service geometry guard (HD-03), entry-warp 12-step cooldown (HD-04).
+New guards must be registered with blast radius and expiry condition.
+
+## Status log
+
+- 2026-12-20 11:07 KST — plan + `HARNESS_ISOLATION_CONTRACT.md` created; Track D/R and
+  Phase 3.5/5.5 added to the protocol docs; slice gate script self-test passes.
+- 2026-12-20 11:15 KST — W1: `situation_router.rs` (7 tests) + T4 FacilityService partial-row
+  mask + cognitive HEAL_AT_CENTER hard mask + fast_server IWRAM phantom-object guard.
+  `cargo test -p pp-app`: 158/158 pass (150 baseline + 8 new).
+- 2026-12-20 11:20 KST — Unit-RMS normalization attempted; 11 pinned SDS tests failed →
+  reverted. Keep the margin baseline until golden vectors are reviewed.
+- 2026-12-20 11:35 KST — Track D replay from the stage_01 postmortem state (max-iters 300,
+  PP_NAV_DEBUG): the phantom-object goals are gone after the fast_server guard (goals now
+  `None` 201, TraverseEdge→1F 94, wall clock (5,1) 2). The player stays at (6,2): recent actions
+  are `sds_unbox_hidden_ui_slot_5` (DOWN×6) with `m_proto=bag_use_potion`,
+  `b_proto=battle_bag_heal` → the **T1 VisualGate hidden-UI unbox false positive** is the next
+  bottleneck (L0→L1, not SDS). Replay still FAIL (badges=0, steps=495).
+  Details: postmortem `FOLLOWUP_AFTER_ISOLATION_W1.md`.

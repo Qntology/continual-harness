@@ -217,6 +217,7 @@ impl CognitiveManager {
         _arena_wo: u32,
         potions: u32,
         money: u32,
+        heal_needed: bool,
     ) -> Vec<String> {
         if event_reason == "yes_no" {
             return vec!["YES".to_string(), "NO".to_string()];
@@ -226,7 +227,9 @@ impl CognitiveManager {
             if money >= 600 && potions < 3 {
                 opts.push("SHOP_PREP".to_string());
             }
-            opts.push("HEAL_AT_CENTER".to_string());
+            if heal_needed {
+                opts.push("HEAL_AT_CENTER".to_string());
+            }
             opts.push("ADVANCE_FRONTIER".to_string());
             return opts;
         }
@@ -243,7 +246,9 @@ impl CognitiveManager {
             {
                 opts.push(format!("GOTO_MAP:{m}"));
             }
-            opts.push("HEAL_AT_CENTER".to_string());
+            if heal_needed {
+                opts.push("HEAL_AT_CENTER".to_string());
+            }
             return opts;
         }
         if event_reason == "stall" {
@@ -252,7 +257,12 @@ impl CognitiveManager {
                 opts.push("SWEEP_ROOM".to_string());
             }
             opts.push("ADVANCE_FRONTIER".to_string());
-            opts.push("HEAL_AT_CENTER".to_string());
+            // Hard mask: a full-HP/full-PP party must not offer HEAL_AT_CENTER
+            // (stage_01 postmortem 20261220_0944: stall recovery exported
+            // HEAL_AT_CENTER with no demand and looped back to the center).
+            if heal_needed {
+                opts.push("HEAL_AT_CENTER".to_string());
+            }
             for m in ranked_candidates
                 .iter()
                 .filter(|m| m.as_str() != cur_map && !m.is_empty())
@@ -592,10 +602,10 @@ mod tests {
         disc.insert("MAP_B".to_string());
         let ranked = vec!["MAP_B".to_string()];
         let opts =
-            CognitiveManager::build_options("cap_change", "MAP_A", &ranked, false, 0, 1, 1000);
+            CognitiveManager::build_options("cap_change", "MAP_A", &ranked, false, 0, 1, 1000, true);
         assert!(opts.iter().any(|o| o == "GOTO_MAP:MAP_B"));
         let opts_stall =
-            CognitiveManager::build_options("stall", "MAP_A", &ranked, false, 0, 1, 1000);
+            CognitiveManager::build_options("stall", "MAP_A", &ranked, false, 0, 1, 1000, true);
         assert!(opts_stall.iter().any(|o| o == "ADVANCE_FRONTIER"));
         assert!(opts_stall.iter().any(|o| o == "HEAL_AT_CENTER"));
         assert!(opts_stall.iter().any(|o| o == "GOTO_MAP:MAP_B"));
@@ -696,14 +706,25 @@ mod tests {
         );
         let ranked = vec!["PETALBURGCITYGYM".into(), "ROUTE102".into()];
         let opts =
-            CognitiveManager::build_options("blocked", "PETALBURGCITY", &ranked, false, 0, 1, 1000);
+            CognitiveManager::build_options("blocked", "PETALBURGCITY", &ranked, false, 0, 1, 1000, true);
         assert!(opts.iter().any(|o| o == "ADVANCE_FRONTIER"));
         assert!(opts.iter().any(|o| o == "GOTO_MAP:PETALBURGCITYGYM"));
         assert!(opts.iter().any(|o| o == "HEAL_AT_CENTER"));
         assert!(!opts.iter().any(|o| o == "SWEEP_ROOM"));
         let opts_sweep =
-            CognitiveManager::build_options("stall", "PETALBURGCITY", &ranked, true, 0, 1, 1000);
+            CognitiveManager::build_options("stall", "PETALBURGCITY", &ranked, true, 0, 1, 1000, true);
         assert!(opts_sweep.iter().any(|o| o == "SWEEP_ROOM"));
+    }
+
+    #[test]
+    fn full_hp_stall_options_hard_mask_heal_at_center() {
+        let ranked = vec!["MAP_B".to_string()];
+        let opts = CognitiveManager::build_options("stall", "MAP_A", &ranked, false, 0, 3, 1000, false);
+        assert!(!opts.iter().any(|o| o == "HEAL_AT_CENTER"));
+        assert!(opts.iter().any(|o| o == "ADVANCE_FRONTIER"));
+        let opts_need =
+            CognitiveManager::build_options("stall", "MAP_A", &ranked, false, 0, 3, 1000, true);
+        assert!(opts_need.iter().any(|o| o == "HEAL_AT_CENTER"));
     }
 
     #[test]

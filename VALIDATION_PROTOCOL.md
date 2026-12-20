@@ -16,6 +16,29 @@ Model/policy changes and per-stage diagnostics are tracked separately in:
 - `custom-rust/reports/model_improvement_ledger.jsonl`
 - `STAGE_DIAGNOSTIC_CHECKLIST.md`
 
+## 1.1 Two-track validation (Track D / Track R)
+
+`HARNESS_ISOLATION_CONTRACT.md` is the first authority. Validation runs in one of two
+explicit tracks:
+
+- **Track D — Stage-Isolated Dev & Canary (default for development).** For a single-stage
+  bottleneck fix or a single model candidate. Track D does **not** overwrite
+  `frozen_model_set.json` or `stage_clear_counts.json`; official clears are preserved.
+  Required before a patch is accepted: `cargo test -p pp-app`, `cargo test -p pp-model`,
+  `cargo test --release -p pp-app`, the targeted postmortem replay (FAIL → PASS or the
+  predicted decision change), and static stage-canary parity with zero unintended flips on
+  non-target stages. Track D results are recorded as `dev_verified_stages` and never enter
+  `official_clear_pct`.
+- **Track R — Release Seal 50x Validation.** Entered only when the Track D patch set is
+  complete and every offline slice/canary gate has passed. Freeze a new
+  `frozen_model_set.json`, reset official counts to zero, then run Group A → Group B → Group C
+  with 50x turbo, 3 workers, `--shared-jev on`, `--exclude-cleared 0`, `--watchdog-seconds 0`
+  and the 60-second multi-layer review. Only fresh reports with `passed=true` and
+  `vision_watchdog_triggers=0` count.
+
+The all-or-nothing reset wording in sections 2 and 7 below applies to Track R. Track D never
+invalidates existing official clear evidence; it also never adds to it.
+
 ## 2. Clear reset (important)
 
 ### Reset decision
@@ -154,10 +177,10 @@ known houses/maps is not meaningful progress and does not justify another `conti
 ### Build and tests
 
 - Release binary: `custom-rust/target/release/raon-pokepilot.exe`
-- Binary timestamp: 2026-12-19 18:06:03 KST
-- `cargo test -p pp-app`: 141/141 passed
+- Binary timestamp: 2026-12-20 09:25:24 KST
+- `cargo test -p pp-app`: 150/150 passed
 - `cargo test -p pp-model`: 20/20 passed
-- `cargo test --release -p pp-app`: 141/141 passed
+- `cargo test --release -p pp-app`: 150/150 passed
 - Frozen model set: `custom-rust/reports/parallel/frozen_model_set.json`
 
 ### Active JEV model and reduced authority
@@ -340,8 +363,12 @@ Regression test:
 
 ### Current verified clears
 
-None at the current baseline. `stage_01` through `stage_09` are all `unverified` until fresh
-post-reset reports are produced.
+After the 2026-12-20 10:40-10:47 KST Group A run on manifest `ff81778e…101c0a`:
+`stage_03` is `verified_clear` (badges=3, steps=1755, vision_watchdog_triggers=0) → official
+**1/9 (11.1%)**. `stage_01` was stopped under the mandatory map-pair trigger (Brendan House
+1F↔2F loop) and its postmortem is
+`custom-rust/reports/postmortems/20261220_1047_stage01_brendanhouse_1f2f_warp_pingpong/`.
+`stage_02`, `stage_04`..`stage_09` remain `unverified`.
 
 ## 7. Next work order
 
