@@ -476,3 +476,13 @@ New guards must be registered with blast radius and expiry condition.
 - Never reached Norman (4,2): min y=17 over all visits.
 - At the lobby `SDS_EMPTY objs=8 obj_tried=27 obj_hit=0` — trainers are
   unreachable by A* from the lobby (rooms only connected via warps).
+
+### After the 4,16 trainer battle
+
+- 903-907 reached (4,17) → obj 4,16 → battle 911-1015 (defeated).
+- 1017: `SDS_PICK ... warp:25:PETALBURGCITYGYM@2,21` (bottom warps) instead of
+  the top door (7,14). The string `7,14` never appears in the log (0 lines) —
+  the top-door warp is not among the 5 candidates.
+- COG_PLAN 1227/1429/1489 ev=blocked/stall → `opt=SWEEP_ROOM` 0.96 → walked
+  out to PETALBURGCITY at 1525.
+- Later visits: no battles; SDS re-picks the defeated trainers (see above).
