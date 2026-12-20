@@ -424,3 +424,14 @@ New guards must be registered with blast radius and expiry condition.
   `custom-rust/reports/dev_replays/20261221_0130_groupB_stage0{4,5,6}/`.
 - `dev_replay_stage.py` watcher duration 600s → 3600s (replay #8's DEWFORD
   watcher had already timed out after 10 min).
+
+## 01:51 KST — Group B progress: stage_04 stuck in Map_1A_3C (Trainer Hill)
+
+- stage_04: ROUTE111 (31,114) → warp (31,112) → MAP_TRAINER_HILL_ENTRANCE →
+  location `Map_1A_3C` at step 3320. No porymap grid → `MAP_FALLBACK
+  reason=no_porymap_grid loc=1A3C action=visual`; dims 15x9, 1-2 warps to
+  `__EXIT__` (6,7)/(8,7); SDS_EMPTY n=0, goal None; then it oscillates
+  pushing Left/Right from (7,7) to the __EXIT__ warp tiles (pos never
+  changes; step 3847+). Stuck ~500 steps.
+- stage_05: step 8777 (Petalburg Gym, epoch 32) — running.
+- stage_06: step 12591 (Fortree City, epoch 29) — running.
