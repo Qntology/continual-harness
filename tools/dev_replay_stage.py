@@ -113,7 +113,7 @@ def main() -> int:
                     "--shot-max",
                     str(a.shot_max),
                     "--duration",
-                    "600",
+                    "3600",
                 ],
                 cwd=str(R.ROOT),
                 stdout=watcher_log,
