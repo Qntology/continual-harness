@@ -350,3 +350,12 @@ New guards must be registered with blast radius and expiry condition.
   GOTO_MAP:PETALBURGCITYGYM.
 - Next: don't treat a dungeon-with-trainers as an arena-retreat target (or let
   the retreat expire after leaving the area).
+
+## 22:40 KST — clear arena_retreat_maps on milestone epoch advance (replay #5)
+
+- Replay #4's epoch went 32→33 right before the Briney house visit (between
+  13472 and 13524). `observe_map` clears epoch_exhausted_rooms etc. but not
+  `arena_retreat_maps`, so the stale retreat kept `arena_f=1`.
+- Change: clear `arena_retreat_maps` in the epoch-advance block; test asserts
+  STALERETREAT is cleared by `observe_map(&town, 11)`. pp-app 153/153.
+- Replay #5: `.../20261220_2235_stage02_epoch_retreat/` (watch-match DEWFORD).

@@ -1515,6 +1515,14 @@ impl DynamicWorldGraph {
             self.cleared_minor_rooms.clear();
             self.empty_exit_counts.clear();
             self.epoch_exhausted_rooms.clear();
+            // An arena-retreat intent belongs to the epoch it was created in.
+            // A milestone/capability advance re-opens planning: keeping the
+            // stale retreat keeps SDS row 2 (arena/recovery) active on every
+            // map and beats story interactions (stage_02 replay #4: after the
+            // Rusturf Tunnel battles the retreat to the tunnel survived the
+            // epoch 32->33 advance; at the Briney house the exit warp 0.899
+            // beat Briney Interact 0.800).
+            self.arena_retreat_maps.clear();
             self.edge_last_dest_comp.clear();
         }
         self.epoch_visited.insert(map.map_key.clone());
@@ -6656,8 +6664,13 @@ mod axis1_live_ram_tests {
         );
 
         // Advancing milestone epoch reopens LOCKEDGYM automatically
+        g.arena_retreat_maps.insert("STALERETREAT".into());
         g.observe_map(&town, 11);
         assert!(!g.epoch_exhausted_rooms.contains("LOCKEDGYM"));
+        assert!(
+            !g.arena_retreat_maps.contains("STALERETREAT"),
+            "a milestone epoch advance must clear a stale arena-retreat intent"
+        );
         assert!(g.empty_exit_counts.is_empty());
     }
 

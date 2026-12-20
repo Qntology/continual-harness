@@ -167,3 +167,19 @@ Change (dialog continuation grace, `pilot.rs`):
   repeatedly.
 - Next: `arena_retreat_maps` should not treat a dungeon-with-trainers as a
   retreat target (or the retreat must expire once the run has left the area).
+
+## 22:40 KST — clear arena_retreat_maps on epoch advance (replay #5)
+
+Replay #4's epoch went 32→33 between step 13472 and 13524 (just before the
+Briney house visit). `observe_map` clears `epoch_exhausted_rooms`,
+`empty_exit_counts`, `pending_object_maps`, `interacted_keys`, ... but NOT
+`arena_retreat_maps`, so the stale retreat survived the milestone and kept
+`arena_f=1` (`rw[2]=1.0` at 13535).
+
+Change `world_nav.rs` epoch-advance block: `self.arena_retreat_maps.clear();`
+— a retreat intent belongs to the epoch it was created in. Test adds
+`STALERETREAT` before `observe_map(&town, 11)` and asserts it is cleared.
+pp-app 153/153.
+
+Replay #5 from stage_02_start:
+`custom-rust/reports/dev_replays/20261220_2235_stage02_epoch_retreat/`.
