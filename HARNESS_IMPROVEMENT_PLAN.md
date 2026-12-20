@@ -589,3 +589,10 @@ New guards must be registered with blast radius and expiry condition.
   (without the routine sweep damp) inside the `allow_macro_target` recovery
   branch. pp-app 153/153. Replay:
   `.../20261221_0410_stage06_macrorecover/`.
+
+### Replay progress (04:41)
+
+- After the fix ROUTE120 shows `macro=Some("FORTREECITYHOUSE3") d_macro=2`
+  (previously macro=None d_macro=99) — the recovery macro target now reaches
+  SDS. COG_PLAN at 4317/4519 chose GOTO_MAP:ROUTE119 (conf 0.326/0.317).
+- step ~16300, lv48, epoch 29 — at Lilycove City Contest Hall; still running.
