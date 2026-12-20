@@ -162,6 +162,9 @@ def main() -> int:
             cmd += ["--cognitive-url", f"http://127.0.0.1:{a.jev_port}"]
         env = dict(os.environ)
         env["PP_NAV_DEBUG"] = "1"
+        if a.sds_debug_match:
+            # SDS selection runs in the worker (pp-app), not in the WSL server.
+            env["PP_SDS_DEBUG_MATCH"] = a.sds_debug_match
         worker_log = open(log, "w", encoding="utf-8", errors="replace")
         print(f"[DEV_REPLAY] {a.stage} port={a.port} state={a.state} out={out}", flush=True)
         worker = subprocess.Popen(
