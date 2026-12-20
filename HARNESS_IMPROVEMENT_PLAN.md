@@ -703,3 +703,21 @@ New guards must be registered with blast radius and expiry condition.
 - Replay: `.../20261221_0710_stage06_fsdebug/` with
   `--full-state-match "FORTREE CITY GYM"` (will be stopped after the first
   gym dump).
+
+## 07:25 KST — ROOT CAUSE of the Fortree Gym bump: elevation mismatch
+
+- Full state dump `.../20261221_0710_stage06_fsdebug/stage_06_trace.jsonl.full/full_000_step315.json`.
+- `map.porymap.raw_tiles` is the full 20x26 map with
+  `[metatile, ?, collision, elevation]`:
+  - (4,19) = [518,0,0,**3**], (4,17) = [518,0,0,**3**], (4,16) = [517,0,0,**3**]
+  - **(4,18) = [519,0,0,0]** → elevation 0 while the room floor is 3.
+  - gym elevations are only {0, 3}.
+- pokeemerald `IsElevationMismatchAt`: mapElevation != playerElevation (unless
+  ELEVATION_TRANSITION / MULTI_LEVEL) → COLLISION_ELEVATION_MISMATCH.
+  Player elevation = the current tile's elevation (`ObjectEventUpdateElevation`).
+- So from (4,19) (elev 3) the player cannot step onto (4,18) (elev 0) — the
+  bump. `LiveMapData::is_walkable_tile` (ascii '.' only) ignores elevation →
+  A* routes through elevation-mismatched tiles → bump → virtual obstacle.
+- Fix direction: parse elevation from the state map tiles / porymap.raw_tiles
+  and exclude elevation-mismatched tiles from walkability relative to the
+  current tile's elevation.
