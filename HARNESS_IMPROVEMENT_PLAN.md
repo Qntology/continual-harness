@@ -680,3 +680,16 @@ New guards must be registered with blast radius and expiry condition.
   recurs → still 5 badges (lv47, epoch 29), replay still running.
 - 06:40: step ~26.6k, 48 gym entries (each ~45 steps), still 5 badges.
   Level dipped to 45 around step 18742 (whiteout?) then back to 48.
+
+## 06:58 KST — stage_06 freshvisit replay FAIL (badges 5, 39952 steps, 4984 s)
+
+- `stage_06_replay.json`: passed=false, badges=5, steps=39952,
+  wall_clock_s=4984.06, wd=0, battles_seen=228, cognitive_calls=199.
+- 48 gym entries total. First visit 3663-3705: same bump — actions UP ×2 at
+  3679/3681 while pos stays (4,19) → target switches to (4,17) → (3,19) →
+  (2,19) → exit.
+- The fresh-visit reset prevents the objs=0 collapse but the bump recurs.
+  Tile (4,18) is metatile 519 → secondary index 7 → attributes 0.
+- So the bump cause is still unexplained; next step: inspect the state's
+  tile/collision/elevation data at (4,18) (needs a state dump while in the
+  gym — the 0.3 s /state polling never caught a gym window).
