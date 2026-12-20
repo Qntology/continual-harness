@@ -73,6 +73,14 @@ pub fn fortree_gates() -> Vec<Gate> {
         .collect()
 }
 
+/// Gate config for a map (pokeemerald rotating gate puzzles).
+pub fn gates_for_map(map_key: &str) -> Option<Vec<Gate>> {
+    match map_key {
+        "FORTREECITYGYM" => Some(fortree_gates()),
+        _ => None,
+    }
+}
+
 /// Orientations from `state.game.temp_vars` (VAR_TEMP_0..3, little-endian).
 pub fn orientations_from_temp_vars(temp_vars: &[i64]) -> Vec<u8> {
     let mut out = Vec::new();

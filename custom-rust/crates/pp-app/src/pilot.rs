@@ -2946,8 +2946,105 @@ impl<'a> RustPilot<'a> {
         .seal()
     }
 
-    /// Single genuine Model + Batch-NMS control step (NO stage/coordinate/NPC hardcoding).
-    pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
+    /// Rotating-gate maps (Fortree Gym): the porymap collision grid does not
+    /// include the gates, so a plain A* path bumps into them. Use the gate
+    /// model (ported from pokeemerald) with the current VAR_TEMP orientations
+    /// to plan one step toward the goal's target tile.
+    fn rotating_gate_next_dir(
+        &self,
+        st: &serde_json::Value,
+        map: &LiveMapData,
+        goal: &ExploreGoal,
+    ) -> Option<Button> {
+        let gates = crate::rotating_gate::gates_for_map(&map.map_key)?;
+        let gate_dbg = std::env::var_os("PP_NAV_DEBUG").is_some();
+        let tv: Vec<i64> = st
+            .pointer("/game/temp_vars")?
+            .as_array()?
+            .iter()
+            .filter_map(|v| v.as_i64())
+            .collect();
+        if tv.len() < 4 {
+            return None;
+        }
+        let ori = crate::rotating_gate::orientations_from_temp_vars(&tv);
+        if ori.len() < gates.len() {
+            return None;
+        }
+        let target = match goal {
+            ExploreGoal::Interact { target, .. } => *target,
+            ExploreGoal::WalkTile { target } => *target,
+            ExploreGoal::TraverseEdge { tile, .. } => *tile,
+        };
+        if map.player == target {
+            return None;
+        }
+        let walkable = |x: i32, y: i32| -> bool {
+            if x < 0 || y < 0 || x >= map.width || y >= map.height {
+                return false;
+            }
+            let Some(ch) = map.cell(x, y) else {
+                return false;
+            };
+            if !LiveMapData::is_walkable_tile(ch) {
+                return false;
+            }
+            if map.real_objects().iter().any(|o| o.x == x && o.y == y) {
+                return false;
+            }
+            if self
+                .graph
+                .virtual_obstacles
+                .contains(&(map.map_key.clone(), x, y))
+            {
+                return false;
+            }
+            true
+        };
+        let ledge = |x: i32, y: i32| -> Option<usize> {
+            match map.cell(x, y) {
+                Some('↓') => Some(1),
+                Some('↑') => Some(0),
+                Some('←') => Some(2),
+                Some('→') => Some(3),
+                _ => None,
+            }
+        };
+        let is_goal = |x: i32, y: i32| (x, y) == target;
+        if gate_dbg {
+            eprintln!(
+                "[GATE_DBG] map={} player={:?} target={:?} ori={:?} vobs={}",
+                map.map_key,
+                map.player,
+                target,
+                ori,
+                self.graph.virtual_obstacles.len()
+            );
+        }
+        let plan = crate::rotating_gate::plan_path(
+            &gates,
+            &ori,
+            map.player,
+            &walkable,
+            &ledge,
+            &is_goal,
+            20000,
+        );
+        if gate_dbg {
+            eprintln!("[GATE_DBG] plan={:?}", plan.as_ref().map(|p| p.len()));
+        }
+        let plan = plan?;
+        let d = *plan.first()?;
+        Some(match d {
+            0 => Button::Up,
+            1 => Button::Down,
+            2 => Button::Left,
+            _ => Button::Right,
+        })
+    }
+
+/// Single genuine Model + Batch-NMS control step (NO stage/coordinate/NPC hardcoding).
+pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
         self.graph.current_step = self.steps;
         if milestone_epoch > self.last_milestone_epoch {
             self.last_milestone_epoch = milestone_epoch;
@@ -5909,6 +6006,15 @@ impl<'a> RustPilot<'a> {
                 < 3
             && self.try_adjacent_obj_interact(&map, true)?
         {
+            return Ok(());
+        }
+
+        // Rotating-gate maps: plan with the gate model (see rotating_gate.rs)
+        // instead of the plain A* that bumps into the gates.
+        if let Some(dir) = self.rotating_gate_next_dir(&st, &map, &goal) {
+            self.last_dir = dir;
+            self.prev_move_dir = Some(dir);
+            self.send_and_wait(&[dir], Some(16), Some(1), "model_gate_rotate")?;
             return Ok(());
         }
 
