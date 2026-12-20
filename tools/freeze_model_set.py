@@ -23,6 +23,7 @@ ARTIFACTS = [
     "server/app.py",
     "utils/mapping/porymap_json_builder.py",
     "utils/mapping/porymap_state.py",
+    "utils/mapping/ascii_map_loader.py",
     "pokemon_env/memory_reader.py",
     "tools/fast_server.py",
     "tools/run_parallel_stages.py",
