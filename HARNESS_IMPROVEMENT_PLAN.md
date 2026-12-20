@@ -462,3 +462,17 @@ New guards must be registered with blast radius and expiry condition.
   gets the Feather badge; leaves after 40–200 steps each time.
 - stage_04 still running (Map_1A_3C, step ~5200) — the only Group B replay
   still alive. Group B so far: stage_04 stuck, stage_05 FAIL, stage_06 FAIL.
+
+## 02:55 KST — stage_05 Petalburg Gym analysis
+
+- Gym ascii is 9x113: lobby y=105..111 (warp 1,105 / 7,105); rooms with
+  trainers at (4,94),(4,81),(4,68),(4,55),(4,42),(4,29),(4,16), Norman at
+  (4,2). Floor is all `^`; rooms connected by intra-map warps.
+- First visit 148-1525: **17 VIS_BATTLE** (trainers fought), min y=17.
+  Later visits (8777+): **0 battles**.
+- After the epoch 29→32 advance the interacted_keys were cleared → SDS
+  re-picks already-defeated trainers: obj:4,81 ×41, obj:4,94 ×40,
+  obj:4,55 ×24, obj:4,42 ×19, obj:4,68 ×8, obj:4,16 ×7 = 139 picks, 0 battles.
+- Never reached Norman (4,2): min y=17 over all visits.
+- At the lobby `SDS_EMPTY objs=8 obj_tried=27 obj_hit=0` — trainers are
+  unreachable by A* from the lobby (rooms only connected via warps).
