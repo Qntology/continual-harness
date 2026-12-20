@@ -2610,6 +2610,16 @@ class PokemonEmeraldReader:
             progress_context = self.get_game_progress_context()
             if progress_context:
                 state["game"]["progress_context"] = progress_context
+
+            # Temporary game vars (VAR_TEMP_0..3 = 0x4000..0x4003). Rotating
+            # gate puzzles (Fortree Gym) store gate orientations as bytes in
+            # VAR_TEMP_0 — expose them so navigation can model the gates.
+            try:
+                state["game"]["temp_vars"] = [
+                    self.read_game_var(0x4000 + i) for i in range(4)
+                ]
+            except Exception:
+                pass
             
             # Party Pokemon
             logger.info("About to read party Pokemon")
