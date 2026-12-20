@@ -554,3 +554,14 @@ New guards must be registered with blast radius and expiry condition.
   winning row has candidates within 0.004 of top1, pick the least-picked tied
   candidate (equal count → lower index, i.e. keep the LAPJV winner).
   pp-app 153/153. Replay: `.../20261221_0320_stage05_tierotate/`.
+
+### stage_05 PASS (Track D) with the tie rotation — badges=5, 1211 steps, 202 s
+
+- `stage_05_replay.json`: passed=true, badges=5, steps=1211,
+  wall_clock_s=202.2, vision_watchdog_triggers=0, battles_seen=5,
+  cognitive_calls=7 (all live).
+- Path: after the gym entry at 146 the tie rotation picks **warp:22 (7,53)
+  ×8** → band 2 → **obj:4,29** → **warp:33 (1,27) ×2** → Norman (4,2) →
+  badge 5. (warp:32 was not needed.)
+- So the least-picked tie rotation fixed the gym deadlock: previous run was
+  24393 steps FAIL badges=4, now 1211 steps PASS badges=5.
