@@ -1105,6 +1105,11 @@ pub struct RustPilot<'a> {
     prev_was_ui: bool,
     modal_streak: u32,
     dialog_streak: u32,
+    /// Iterations left to wait after a message box closed: Emerald scripts
+    /// often open the next msgbox immediately (Briney: WaitUpPeeko ->
+    /// ItsYouLetsSailToDewford YES/NO), and sampling in the gap sees a plain
+    /// overworld. Without this hold the pilot walks away and marks the NPC done.
+    dialog_grace_iters: u32,
     battle_nonmenu_streak: u32,
     battle_move_turns: u32,
     was_in_battle: bool,
@@ -1237,6 +1242,7 @@ impl<'a> RustPilot<'a> {
             prev_was_ui: false,
             modal_streak: 0,
             dialog_streak: 0,
+            dialog_grace_iters: 0,
             battle_nonmenu_streak: 0,
             battle_move_turns: 0,
             was_in_battle: false,
@@ -1579,6 +1585,9 @@ impl<'a> RustPilot<'a> {
         sidestep: Option<Button>,
         stationary_turns: u32,
     ) -> Result<()> {
+        // Hold still for a few iterations after advancing a message box so an
+        // immediately-following msgbox can appear (see dialog_grace_iters).
+        self.dialog_grace_iters = 12;
         let esc_turns = if party_size == 0 {
             25
         } else if in_heal_center && need_heal_flag {
@@ -5571,6 +5580,13 @@ impl<'a> RustPilot<'a> {
                 dialog_sidestep,
                 self.stationary_turns,
             )?;
+            return Ok(());
+        }
+        if !in_battle && self.dialog_grace_iters > 0 {
+            // The previous msgbox was just closed. Do not take a movement
+            // decision yet: wait briefly for a follow-up msgbox.
+            self.dialog_grace_iters -= 1;
+            std::thread::sleep(std::time::Duration::from_millis(20));
             return Ok(());
         }
 

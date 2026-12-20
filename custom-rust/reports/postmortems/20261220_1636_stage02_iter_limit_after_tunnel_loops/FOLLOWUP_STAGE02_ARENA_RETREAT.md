@@ -123,3 +123,32 @@ Change:
 - Next bottleneck: the Briney interaction does not produce the Dewford sail
   (Yes/No prompt handling or interaction confirmation). Replay still running
   (step 9214, Rusturf Tunnel again) — no PASS claimed.
+
+## Briney checkpoint + screenshots — the second talk DOES sail (21:45 KST)
+
+- `watch_and_save_state.py` captured `briney_house_0.state` (step 15260) and
+  `_1.state` (15575) at the Briney house during replay #3. The first watcher
+  passed a Windows path to the WSL server → files landed in the repo root with
+  backslashes in the name; fixed with `wsl_path()` (/mnt/c/...) and the two
+  states were moved into the replay dir.
+- Replay from `briney_house_0.state` (state is AFTER the first Briney talk:
+  FLAG_MR_BRINEY_SAILING_INTRO set): Peeko 0.940 → Briney → dialog pages
+  "You have a LETTER bound for DEWFORD..." → "You've come to the right man!"
+  → "Anchors aweigh! PEEKO, we're setting sail..." → **DEWFORDTOWN at step 34**
+  (high-frequency screenshots: `.../20261220_2148_briney_shots_fast/shots/`).
+  So the Yes/No prompt IS answered YES on a normal multi-page msgbox.
+- Replay #3's FIRST talk (SailingIntro) has TWO consecutive msgboxes:
+  WaitUpPeeko (1 page) then ItsYouLetsSailToDewford (MSGBOX_YESNO). At step
+  7433 the trace shows `model_interact` A then one `model_dialog_a` A, and the
+  next state is field_overworld again — the pilot sampled the gap between the
+  two msgboxes, saw a plain overworld and walked away (object already marked
+  interacted, no retry).
+
+Change (dialog continuation grace, `pilot.rs`):
+- new `dialog_grace_iters`; `advance_or_escape_dialog` sets it to 12 after any
+  dialog advance. When the dialog has just disappeared and the grace is
+  positive, the pilot holds still (20 ms sleep, no button) instead of taking a
+  movement decision, so an immediately-following msgbox can appear.
+- pp-app 153/153. Replay #4 from stage_02_start:
+  `custom-rust/reports/dev_replays/20261220_2155_stage02_dialog_grace/`
+  (watcher matches DEWFORD to capture the arrival state).

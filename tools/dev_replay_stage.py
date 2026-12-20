@@ -37,6 +37,9 @@ def main() -> int:
     ap.add_argument("--max-iters", type=int, default=12000)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--no-jev", action="store_true")
+    ap.add_argument("--watch-match", default=None)
+    ap.add_argument("--shot-interval", type=float, default=0.25)
+    ap.add_argument("--shot-max", type=int, default=200)
     a = ap.parse_args()
 
     out = a.out if a.out.is_absolute() else R.ROOT / a.out
@@ -51,6 +54,8 @@ def main() -> int:
     worker_log = None
     tracer = None
     tracer_log = None
+    watcher = None
+    watcher_log = None
     try:
         if not a.no_jev:
             jev_proc, jev_log = R.start_jev_server(
@@ -78,6 +83,43 @@ def main() -> int:
             stderr=subprocess.STDOUT,
             text=True,
         )
+        if a.watch_match:
+            # Screenshot/state watcher for a target map: captures the visual
+            # prompt (e.g. a Yes/No window the classifier may miss).
+            shots_dir = out / "shots"
+            shots_dir.mkdir(parents=True, exist_ok=True)
+            watcher_log = open(out / "watcher.log", "w", encoding="utf-8", errors="replace")
+            watcher = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-u",
+                    str(R.ROOT / "tools" / "watch_and_save_state.py"),
+                    "--port",
+                    str(a.port),
+                    "--match",
+                    a.watch_match,
+                    "--out",
+                    str(out / "watch_target"),
+                    "--shots",
+                    str(shots_dir),
+                    "--interval",
+                    "0.4",
+                    "--min-gap",
+                    "60",
+                    "--max-saves",
+                    "1",
+                    "--shot-interval",
+                    str(a.shot_interval),
+                    "--shot-max",
+                    str(a.shot_max),
+                    "--duration",
+                    "600",
+                ],
+                cwd=str(R.ROOT),
+                stdout=watcher_log,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
         report = out / f"{a.stage}_replay.json"
         log = out / f"{a.stage}_replay.log"
         cmd = [
@@ -136,6 +178,10 @@ def main() -> int:
             tracer.terminate()
         if tracer_log is not None:
             tracer_log.close()
+        if watcher is not None and watcher.poll() is None:
+            watcher.terminate()
+        if watcher_log is not None:
+            watcher_log.close()
         R.cleanup_wsl_servers(servers)
         if jev_proc is not None:
             R.stop_processes([jev_proc])

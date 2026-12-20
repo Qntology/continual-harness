@@ -323,3 +323,17 @@ New guards must be registered with blast radius and expiry condition.
   POSTs `/save_state` (memory_lock-wrapped) to capture a checkpoint at the
   target map. Watcher started on replay #3 port 8101 for "BRINEYS HOUSE"
   (`.../20261220_2045_stage02_heal_arena/briney_house_*.state`).
+
+## 21:45 KST — Briney checkpoint/screenshots: second talk sails to Dewford
+
+- Captured `briney_house_0.state` (step 15260) + screenshots. Replay from that
+  checkpoint: Peeko → Briney → multi-page msgbox → "Anchors aweigh! PEEKO,
+  we're setting sail" → **DEWFORDTOWN at step 34**. The Yes/No path works.
+- First talk (replay #3 step 7433) = SailingIntro: TWO consecutive msgboxes
+  (WaitUpPeeko → ItsYouLetsSailToDewford YESNO). After one `model_dialog_a`
+  the state is field_overworld again → pilot walked away (gap between msgboxes).
+- Change `pilot.rs`: `dialog_grace_iters` (12) set in
+  `advance_or_escape_dialog`; when the dialog just disappeared the pilot holds
+  still (20 ms sleep, no button) instead of moving, so a follow-up msgbox can
+  appear. pp-app 153/153.
+- Replay #4 from stage_02_start: `.../20261220_2155_stage02_dialog_grace/`.
