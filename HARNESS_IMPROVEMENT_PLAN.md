@@ -372,3 +372,14 @@ New guards must be registered with blast radius and expiry condition.
   or third failed try marks it. The checkpoint replay proved the second talk
   (flag already set → SailBothDeliveries) sails to Dewford.
   pp-app 153/153. Replay #6: `.../20261220_2308_stage02_dialog_retry/`.
+
+## 23:53 KST — replay #6 still in the Rusturf Tunnel arena-retreat loop
+
+- Replay #6 (dialog retry) at step 21.5k: epoch stayed 32, Lv28, no Dewford.
+  `rw[2]=1.0` again and COG_PLAN 21678 `opt=GOTO_MAP:RUSTURFTUNNEL` 0.422.
+  So after the epoch-clear the tunnel battle exit re-inserts
+  `arena_retreat_maps` (battled_inside=true + pending objects) and the loop
+  returns before Briney is reached. The dialog retry has not been exercised yet.
+- Next: stop a dungeon-with-trainers from becoming an arena_retreat target
+  (e.g. require heal_committed/whiteout, or expire the retreat after a
+  re-entry without badge progress).
