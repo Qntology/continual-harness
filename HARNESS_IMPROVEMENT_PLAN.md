@@ -183,3 +183,9 @@ New guards must be registered with blast radius and expiry condition.
   Stone badge, Marshtomp Lv16, money 8836 → official 2/9 (22.2%, with stage_03).
   Same review #11: stage_02 no_progress_3 (Littleroot houses loop) → Group A stopped for postmortem:
   custom-rust/reports/postmortems/20261220_1555_stage02_littleroot_houses_loop/.
+
+- 2026-12-20 16:36 KST — Track R Group A (5th run, manifest b6f25919, PP_NAV_DEBUG=1): stage_01 PASSED
+  (review #15, Stone), stage_03 PASSED -> official 2/9 (22.2%). stage_02 FAILED rc=1 at max-iters 5000
+  (steps 11502, wall 1653s, battles 72, cog 47) after Rusturf Tunnel 4826->9354 loop and
+  Rustboro/Route104/Petalburg cycling. Postmortem:
+  custom-rust/reports/postmortems/20261220_1636_stage02_iter_limit_after_tunnel_loops/.

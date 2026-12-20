@@ -4,7 +4,7 @@
   "stages_total": 3,
   "all_passed": false,
   "auto_stopped": 0,
-  "total_wall_clock_s": 1260.35,
+  "total_wall_clock_s": 1654.22,
   "clear_counts": {
     "stage_01": 1,
     "stage_02": 0,
@@ -26,21 +26,21 @@
       "stall_reason": null,
       "report": {
         "badges": 3,
-        "battles_seen": 8,
+        "battles_seen": 9,
         "cognitive_calls": 1,
         "cognitive_fallbacks": 0,
         "cognitive_hits_live": 1,
         "cognitive_hits_vulkan": 0,
-        "in_game_60fps_s": 228.22,
+        "in_game_60fps_s": 224.22,
         "is_champion": false,
         "offset_frames": 0,
         "passed": true,
         "saved_next_state": "custom-rust/reports/parallel/cleared_stage_03.state",
         "schema": "stage-run/1",
         "stage": "stage_03",
-        "steps": 1648,
+        "steps": 1644,
         "vision_watchdog_triggers": 0,
-        "wall_clock_s": 123.99
+        "wall_clock_s": 122.68
       }
     },
     {
@@ -52,31 +52,48 @@
       "stall_reason": null,
       "report": {
         "badges": 1,
-        "battles_seen": 28,
-        "cognitive_calls": 9,
+        "battles_seen": 32,
+        "cognitive_calls": 8,
         "cognitive_fallbacks": 0,
-        "cognitive_hits_live": 9,
+        "cognitive_hits_live": 8,
         "cognitive_hits_vulkan": 0,
-        "in_game_60fps_s": 1587.25,
+        "in_game_60fps_s": 1832.53,
         "is_champion": false,
         "offset_frames": 0,
         "passed": true,
         "saved_next_state": "custom-rust/reports/parallel/cleared_stage_01.state",
         "schema": "stage-run/1",
         "stage": "stage_01",
-        "steps": 8125,
+        "steps": 9603,
         "vision_watchdog_triggers": 0,
-        "wall_clock_s": 1086.52
+        "wall_clock_s": 1152.91
       }
     },
     {
       "stage": "stage_02",
       "port": 8002,
-      "rc": 4294967295,
+      "rc": 1,
       "passed": false,
       "auto_stopped": false,
       "stall_reason": null,
-      "report": null
+      "report": {
+        "badges": 1,
+        "battles_seen": 72,
+        "cognitive_calls": 47,
+        "cognitive_fallbacks": 0,
+        "cognitive_hits_live": 47,
+        "cognitive_hits_vulkan": 0,
+        "in_game_60fps_s": 2462.87,
+        "is_champion": false,
+        "offset_frames": 0,
+        "passed": false,
+        "saved_next_state": null,
+        "schema": "stage-run/1",
+        "stage": "stage_02",
+        "steps": 11502,
+        "vision_watchdog_triggers": 0,
+        "wall_clock_s": 1653.41
+      }
     }
   ]
 }

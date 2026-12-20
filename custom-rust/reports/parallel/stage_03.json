@@ -1,18 +1,18 @@
 {
   "badges": 3,
-  "battles_seen": 8,
+  "battles_seen": 9,
   "cognitive_calls": 1,
   "cognitive_fallbacks": 0,
   "cognitive_hits_live": 1,
   "cognitive_hits_vulkan": 0,
-  "in_game_60fps_s": 228.22,
+  "in_game_60fps_s": 224.22,
   "is_champion": false,
   "offset_frames": 0,
   "passed": true,
   "saved_next_state": "custom-rust/reports/parallel/cleared_stage_03.state",
   "schema": "stage-run/1",
   "stage": "stage_03",
-  "steps": 1648,
+  "steps": 1644,
   "vision_watchdog_triggers": 0,
-  "wall_clock_s": 123.99
+  "wall_clock_s": 122.68
 }
