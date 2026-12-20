@@ -49,3 +49,15 @@ Track D replay (dev port 8101, shared JEV 8765, PP_NAV_DEBUG=1, max-iters 14000)
 from `Emerald-GBAdvance/splits/stage_02_start.state` is running into
 `custom-rust/reports/dev_replays/20261220_1938_stage02_arena_exhaustion/`.
 Not official evidence until the report is PASS (badges=2, wd=0).
+
+### Intermediate observation (step ~5.4k, 19:57 KST)
+
+- The arena-retreat attractor is gone: no `GOTO_MAP:PETALBURGCITYGYM` in any
+  COG_PLAN option after the Petalburg Gym exit (it was chosen 14× before).
+- The next bottleneck is a Littleroot/Oldale **house sweep** loop: COG_PLAN
+  `opt=GOTO_MAP:PETALBURGCITYHOUSE2` 0.75–0.88 (3143..4146), while the SDS
+  local goal is e.g. `TraverseEdge -> LITTLEROOTTOWNBRENDANSHOUSE1F`; the run
+  cycles Oldale House1/House2, Route101/103 and Littleroot May/Brendan/Birch
+  houses (visit counts 3+). Macro row 5 (weight 0.98) is weaker than the local
+  Interact/sweep row for house candidates.
+- Replay still running at the time of writing; result not yet claimed.
