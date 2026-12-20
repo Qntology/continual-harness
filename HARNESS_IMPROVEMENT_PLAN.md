@@ -619,3 +619,18 @@ New guards must be registered with blast radius and expiry condition.
 - So the path to trainer 5,17 fails around (4,19)/(4,17); after that no object
   candidate is reachable from (2,19) (only the 2 exit warps).
 - Next: check the one-way ledge (↓) handling in A* for this gym.
+
+### Follow-up: virtual obstacles accumulate
+
+- Layout metatile at (4,18) = 519 → secondary index 7 → attribute bytes
+  `00000000` (normal floor, not a ledge). So the blocked UP move is not a
+  tile-behavior thing.
+- `SDS_EMPTY map=FORTREECITYGYM` at first entry (15,24): `eff_blk=4 virtual=3
+  blocked_moves=4` → 3 virtual obstacles were already there from earlier
+  visits; later `eff_blk=12 virtual=11 blocked_moves=11`.
+- `pilot.rs` ~4516: on a blocked move the target tile is marked
+  `mark_virtual_obstacle` (persistent until cleared) + `mark_blocked_move`.
+  So bumps cascade: a floor tile becomes a virtual obstacle → paths cut →
+  objs=0 → exit warp.
+- Next: find why the first bump happened (virtual obstacles are cleared only
+  at certain points: world_nav 3405/5722/6006).
