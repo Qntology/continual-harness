@@ -64,3 +64,31 @@ COG_PLAN picks already-visited maps (Petalburg Woods) and the loop repeats.
   path is not produced (blocked_moves/virtual obstacles).
 - Fix the owning layer (candidate generation / blocking-NPC interaction priority /
   detour path), then re-freeze and restart Group A.
+
+
+## 14:05 KST — deeper diagnostics (action-level evidence)
+
+- Tunnel actions: `model_face` 3, `model_interact` 3, `model_dialog_a` 2.
+  - (13,4) face RIGHT + interact A → Peeko dialog → dialog_a.
+  - (13,5) face RIGHT + interact A (t=1797740810.9) → **immediately battle** (step 948,
+    t=810.81); no dialog_a in between.
+- Battle window 948–1000: action sources = `model_battle_advance` 102, `model_nav_edge` 81,
+  `model_battle_run` 7, `model_interact` 1 — **no model_battle_move / model_battle_fight**.
+  HP 64→64, money 3180→3180 unchanged.
+- After the battle: grunt still in runtime_objects (`local_id` 6 at (14,5)) through step
+  7242; Peeko (7) still there; no Devon Goods in inventory (`key_items` []); no Briney.
+  → the grunt was NOT defeated (script's removeobject never ran).
+- `finish_obj_interact` marks the object as interacted when the post-A frame is not
+  field_overworld (`opened`) → grunt in `interacted_keys` → never retried.
+- Whole stage_02 action mix: battle_advance 2060, battle_run 159, battle_move 12,
+  battle_fight 9 → battle policy almost never selects FIGHT/move in this stage.
+- Replays from `Emerald-GBAdvance/splits/stage_02_start.state` (PP_NAV_DEBUG):
+  - 600 iters: 920 steps, reached Route104 (856) only.
+  - 900 iters: 1641 steps, wandered Petalburg Woods→Route104→Petalburg City→Oldale;
+    no Rusturf Tunnel state reached (nondeterministic).
+  So no instrumented tunnel-state replay yet.
+
+**Next hypothesis**: the grunt trainer battle screen is not handled — the pilot presses
+B (battle_advance) and RUN instead of FIGHT/move, so the battle stalls/ends without a win;
+the grunt stays and is marked interacted. Fix the battle-screen decision (or the
+post-battle retry) — instrument a battle-screen replay to see the classification.
