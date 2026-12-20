@@ -12,7 +12,7 @@
   "stage_diagnostic_checklist": "STAGE_DIAGNOSTIC_CHECKLIST.md",
   "reset_at": "2026-12-19T12:08:09+09:00",
   "reason": "Exclude Antigravity cumulative clears from current working-tree validation.",
-  "validation_status": "frozen_model_set_ready_for_group_A_restart_after_lab_ghost_astar_fix",
+  "validation_status": "frozen_model_set_ready_for_group_A_restart_after_obj_indoor_deadend_fixes",
   "frozen_model_set": "custom-rust/reports/parallel/frozen_model_set.json",
   "aborted_baseline_diagnostic": "Group A was stopped twice before completion for generic runtime fixes; neither run is final validation and no clear-count changes are retained.",
   "historical_clear_counts_ignored": true,
@@ -21,17 +21,17 @@
   "clear_counts_backup": "C:\\Users\\lp\\AppData\\Local\\Temp\\opencode\\stage_clear_counts_before_final_freeze_20261219_162430.json",
   "binary": {
     "path": "custom-rust/target/release/raon-pokepilot.exe",
-    "mtime": "2026-12-20T05:17:27.410408+09:00",
-    "sha256": "70cb8cbd45db2fe8fd265b33aae4c2da73eb16df11cb87f153104aa6509c85d4",
-    "bytes": 14859264
+    "mtime": "2026-12-20T09:25:24.327900+09:00",
+    "sha256": "669b06f64ff4da9f9ad96a13ec191963bef03aae22bd47defe4b38a65796d1ab",
+    "bytes": 14862336
   },
   "tests": {
-    "debug": "146/146 passed",
+    "debug": "150/150 passed",
     "pp_model": "20/20 passed",
-    "release": "146/146 passed",
-    "lab_ghost_replay": "lab_stuck_to_Route102_step_328",
-    "warp_approach_live": "OLDALE_PC_2F_to_1F_step_30",
-    "warp_cooldown_probe": "Littleroot_to_Oldale_no_pingpong"
+    "release": "150/150 passed",
+    "python_py_compile": "passed",
+    "python_npc_reconciliation": "6 passed in WSL pytest",
+    "mauville_targeted_replay": "PASS badges=3 steps=401 wall=66.5s wd=0"
   },
   "current_repair": {
     "stage": "stage_02",
@@ -279,10 +279,11 @@
     }
   ],
   "manual_review": {
-    "interval_seconds": 180,
+    "interval_seconds": 60,
     "reviewer": "assistant",
     "automatic_watchdog_enabled": false,
     "checks": [
+      "progress_pct",
       "map_position",
       "party",
       "hp_pp",
@@ -322,7 +323,7 @@
     ],
     "active_goal_cleared_on_capability_change": true
   },
-  "last_count_reset_reason": "stage_03 clear at 01:51:16 invalidated by subsequent runtime fixes",
+  "last_count_reset_reason": "runtime fix for object template reader, dead-end room GOTO_MAP pruning, and indoor-policy goal gate invalidated prior clears",
   "shared_jev": true,
   "twelfth_repair": {
     "stage": "stage_01",
@@ -332,5 +333,51 @@
     "regression_test": "world_nav::axis1_live_ram_tests::lab_runtime_ghost_does_not_seal_exit_but_stationary_npc_still_blocks",
     "status": "fixed_pending_50x_stage_validation"
   },
-  "frozen_manifest_sha256": "8aa939b249c896920a0dd33e87266b109cbe929790b4e2e43f3691e81c8f06b4"
+  "frozen_manifest_sha256": "ff81778e575833a769440094562feb3c1a3a987411283f41059e986a9d101c0a",
+  "thirteenth_repair": {
+    "stage": "stage_02",
+    "symptom": "Devon Corp 2F/3F warp ping-pong (77 round trips)",
+    "root_cause": "Arrival return warp tile stayed walkable for A* and was re-entered on the next step even though the edge itself was suppressed.",
+    "fix": "Register the arrival return warp tile as a temporary dynamic obstacle for ENTRY_WARP_COOLDOWN_STEPS (12) after a map transition.",
+    "regression_test": "world_nav::warp_tests_2::map_transition_blocks_arrival_return_warp_tile_during_entry_cooldown",
+    "status": "fixed_pending_50x_stage_validation"
+  },
+  "fourteenth_repair": {
+    "stages": [
+      "stage_03"
+    ],
+    "symptom": "Mauville Gym goal=None after battle; 1800+ same-map iterations",
+    "root_cause": "A FACE_DOWN trainer behind counter-like wall geometry was classified as a service attendant, making has_service_counter() true and suppressing indoor special-tile candidates; gym switch coord_events were also absent from the Porymap ASCII grid.",
+    "fix": "Exclude real TRAINER_TYPE_* trainers from service/shop attendant classification while preserving visual-object fallback; expose only gym coord_event triggers as * tiles via Porymap JSON and /mcp/get_map_data.",
+    "regression_test": "world_nav::warp_tests_2::trainer_behind_counter_geometry_is_not_a_service_attendant",
+    "status": "fixed_pending_50x_stage_validation"
+  },
+  "progress_reporting": {
+    "official_clear_pct": "verified_clear_stages / 9 * 100 (one decimal)",
+    "live_run_pct": "mean over 9 stages; stages 1-8 relative badge gain, stage 9 champion=100% else 0%",
+    "report_every_seconds": 60,
+    "targeted_replay_counts_as_official": false
+  },
+  "fifteenth_repair": {
+    "stages": [
+      "stage_01",
+      "stage_02"
+    ],
+    "symptom": "Recovery loop revisiting known Littleroot/Petalburg houses; COG_PLAN selecting SWEEP_ROOM/visited house maps without badge/quest progress.",
+    "root_cause": "Stale pending_object_maps in repeatedly visited dead-end rooms stayed tier-1 JEV recovery targets, and SWEEP_ROOM stayed enabled in those rooms.",
+    "fix": "Exclude pending-object maps with visit_count>=3 from cognitive GOTO_MAP candidates unless arena retreat/open frontier; gate SWEEP_ROOM with room_sweep_allowed (visits<=2 or arena or open frontier).",
+    "regression_test": "world_nav::warp_tests_2::rank_cognitive_candidates_excludes_stale_repeated_pending_rooms",
+    "status": "fixed_pending_50x_stage_validation"
+  },
+  "sixteenth_repair": {
+    "stages": [
+      "stage_01",
+      "stage_02",
+      "stage_03"
+    ],
+    "symptom": "Group A fresh run: stage_03 Mauville Gym switch-tile loop; stage_01/02 house/map wandering with no strict progress.",
+    "root_cause": "Runtime object template reader used stale fixed address and noisy IWRAM fallback, dropping key NPCs (Wattson, Mr Briney, etc.); visited dead-end rooms stayed in GOTO_MAP options; indoor policy overrode concrete SDS goals and oscillated.",
+    "fix": "Read all ObjectEventTemplate slots via gSaveBlock1Ptr + objectEventTemplates offset; fallback local_id=index+1; exclude visited dead-end rooms from cognitive GOTO_MAP candidates; gate indoor policy to goal_opt.is_none(); regression test rank_cognitive_candidates_excludes_visited_dead_end_rooms.",
+    "status": "fixed_pending_50x_stage_validation"
+  }
 }

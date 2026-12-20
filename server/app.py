@@ -3086,10 +3086,34 @@ async def mcp_get_map_data():
                     result["warps"] = map_json.get("warps") or map_json.get("warp_events", [])
                     result["objects"] = map_json.get("objects", [])
                     result["connections"] = map_json.get("connections", [])
+                    result["coord_events"] = map_json.get("coord_events", [])
+                    result["trigger_tiles"] = map_json.get("trigger_tiles", [])
                     if not result.get("dimensions"):
                         result["dimensions"] = map_json.get("dimensions", {})
             except Exception:
                 pass  # JSON parsing failed, grid is still available
+
+        # Gym switch/puzzle triggers live in map.json, not map.bin, so they are
+        # absent from the ASCII grid. Mark only the pre-filtered gym trigger
+        # tiles with the existing '*' special-tile symbol; the Rust SDS already
+        # turns those tiles into generic puzzle/trigger goals. Non-gym story
+        # triggers are intentionally excluded to avoid changing arena logic.
+        trigger_tiles = result.get("trigger_tiles") or []
+        if grid and trigger_tiles:
+            grid_chars = [list(row) for row in grid]
+            for event in trigger_tiles:
+                try:
+                    tx = int(event.get("x", -1))
+                    ty = int(event.get("y", -1))
+                except (TypeError, ValueError):
+                    continue
+                if not (0 <= ty < len(grid_chars) and 0 <= tx < len(grid_chars[ty])):
+                    continue
+                if grid_chars[ty][tx] in ("#", _player_marker, "N"):
+                    continue
+                grid_chars[ty][tx] = "*"
+            grid = ["".join(row) for row in grid_chars]
+            result["grid"] = grid
 
         # Party info
         raw_state = state_result.get("raw_state", {})

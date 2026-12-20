@@ -4867,35 +4867,56 @@ class PokemonEmeraldReader:
         object_events = []
         
         try:
-            # Fallback coordinate states are laid out contiguously in this block.
-            # Earlier hardcoded addresses drifted and missed nearby NPCs (e.g. Birch).
+            # Map ObjectEventTemplate array (SaveBlock1). Each slot is 24 bytes:
+            #   +0: localId(u8) +1: graphicsId(u8) +2-3: padding
+            #   +4: x(s16)  +6: y(s16)
+            #   +8: elevation(u8)  +9: movementType(u8) +10-11: ranges
+            #   +12: trainerType(u16) +14: trainerRange(u16)
+            #   +16: script(u32)  +20: flagId(u16)
+            # `addr` below points at the x/y field (+4). The whole map's objects
+            # live here (not only nearby ones), so do not distance-filter them:
+            # distant story NPCs/gym leaders must stay visible to the planner.
             known_npc_addresses = []
-            state_block_base = 0x020266C8
+            save_block_1_ptr = self._read_u32(self.addresses.SAVE_BLOCK1_PTR)
+            if save_block_1_ptr:
+                state_block_base = (
+                    save_block_1_ptr
+                    + SAVE_BLOCK_1_OFFSETS["objectEventTemplates"]
+                    + 4  # x/y field offset inside ObjectEventTemplate
+                )
+            else:
+                state_block_base = 0x020266A0
             state_block_stride = 0x18
-            state_block_slots = 8
+            state_block_slots = 64
             for slot in range(state_block_slots):
                 known_npc_addresses.append(state_block_base + (slot * state_block_stride))
             
             addr_debug = []
             slot_meta_debug = []
+            zero_slots = 0
             for i, addr in enumerate(known_npc_addresses):
                 try:
-                    # ObjectEventTemplate layout (stride 0x18 = 24):
-                    #   struct_start = addr - 4
-                    #   +0: localId(u8) +1: graphicsId(u8) +2-3: padding
-                    #   +4: x(s16)  +6: y(s16)
-                    #   +8: elevation(u8)  +9: movementType(u8) +10: ranges(u8)
-                    #   +12: trainerType(u16) +14: trainerRange(u16)
-                    #   +16: script(u32)  +20: flagId(u16)
                     x = self._read_s16(addr)
                     y = self._read_s16(addr + 2)
                     real_local_id = self._read_u8(addr - 4)
                     real_graphics_id = self._read_u8(addr - 3)
                     real_movement_type = self._read_u8(addr + 5)
+                    real_trainer_type = self._read_u16(addr + 8)
                     flag_id = self._read_u16(addr + 16)
                     flag_is_set = self._is_event_flag_set(flag_id) if flag_id > 0 else False
 
-                    valid = self._validate_npc_coords(x, y, player_x, player_y, max_distance=15)
+                    if real_local_id == 0 and real_graphics_id == 0 and x == 0 and y == 0:
+                        zero_slots += 1
+                        if zero_slots >= 4:
+                            break
+                        continue
+                    zero_slots = 0
+
+                    valid = (
+                        -10 <= x <= 255
+                        and -10 <= y <= 255
+                        and (real_local_id != 0 or real_graphics_id != 0)
+                    )
                     if i < 8:
                         try:
                             slot_meta_debug.append(
@@ -4940,7 +4961,7 @@ class PokemonEmeraldReader:
                         current_y=y,
                         initial_x=x,
                         initial_y=y,
-                        trainer_type=0,
+                        trainer_type=real_trainer_type,
                         memory_address=addr,
                         source=f"known_addr_0x{addr:08X}_dist_{distance}",
                     )

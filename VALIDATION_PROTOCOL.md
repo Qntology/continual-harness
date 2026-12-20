@@ -1,6 +1,6 @@
 # Current Stage Validation Protocol
 
-Last updated: 2026-12-19 12:08 KST
+Last updated: 2026-12-20 06:27 KST
 
 ## 1. Purpose
 
@@ -11,7 +11,7 @@ Model/policy changes and per-stage diagnostics are tracked separately in:
 
 - `MODEL_DEVELOPMENT_WORKFLOW.md` (mandatory order: data → candidate → refit → freeze → test)
 - `TRAINING_DISTILLATION_MATRIX.md` (all model/distillation components and GPU coverage)
-- `MANUAL_REVIEW_PROTOCOL.md` (multi-layer, cross-stage 3-minute review)
+- `MANUAL_REVIEW_PROTOCOL.md` (multi-layer, cross-stage 1-minute review)
 - `MODEL_IMPROVEMENT_LOG.md`
 - `custom-rust/reports/model_improvement_ledger.jsonl`
 - `STAGE_DIAGNOSTIC_CHECKLIST.md`
@@ -109,11 +109,18 @@ python -u tools/run_parallel_stages.py --mode stages --stages stage_07,stage_08,
   be used for explicitly labeled diagnostics, but they are not final validation and must not be
   presented as such. Finish the model set first, then run all three groups with that fixed set.
 
-### Three-minute manual review (no automatic watchdog)
+### One-minute manual review (no automatic watchdog)
 
-The assistant reviews running stages **every 3 minutes** and decides whether to continue, stop,
-or fix a stage. The runner's optional `--watchdog-seconds` auto-stopper is **disabled by default**
-and is not used for final validation.
+The assistant checks running stages and performs the official multi-layer review on a unified
+**60-second cadence**, deciding every minute whether to continue, stop, or fix a stage. The
+runner's optional `--watchdog-seconds` auto-stopper is **disabled by default** and is not used
+for final validation.
+
+Every status update and review must also report progress percentages using the definitions in
+`HEADLESS_PROGRESSION_ACCELERATION.md`: `공식 클리어 진행도 = verified_clear_stages / 9 * 100`
+(primary, only fresh frozen-set reports) and `현재 실행 진행도` (secondary, mean of per-stage
+badge/champion progress). Targeted development replays are labeled non-official and never
+increase the official percentage.
 
 Manual review is multi-layer and cross-stage, not log-tail-only. The full protocol and review
 record schema are in `MANUAL_REVIEW_PROTOCOL.md`. Each pass checks:
@@ -136,8 +143,11 @@ Development-only manual play is logged separately by `tools/manual_play_session.
 UI predictions, map/warps/objects, party/items/money/badges, battle/dialog state, and improvement
 hints. These records never count as final clear evidence and must not be mixed into harness traces.
 
-A stage is stopped only after that review, not by an automatic timer. This avoids killing a
-legitimate battle, dialog, or slow exploration just because a heuristic threshold was reached.
+No automatic timer/watchdog stops a stage. The review itself is mandatory: when the strict
+no-progress 3-strike rule or any trigger in `MANUAL_REVIEW_PROTOCOL.md` section 2.1 fires, the
+reviewer must record `decision=stop` and immediately execute the stop/postmortem/fix/restart
+cycle. A real battle or RAM-backed dialog is protected, but "step count increased" or revisiting
+known houses/maps is not meaningful progress and does not justify another `continue` review.
 
 ## 4. Current implementation baseline
 

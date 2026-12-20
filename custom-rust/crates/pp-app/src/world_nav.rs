@@ -386,13 +386,20 @@ impl LiveMapData {
 
     /// True if `o` is a stationary attendant standing directly behind a horizontal `'#'` service counter.
     pub fn is_north_counter_attendant(&self, o: &ObjInfo) -> bool {
-        if o.movement_type.contains("WANDER")
+        let is_visual = matches!(o.movement_type.as_str(), "VISUAL_OBJ" | "VISUAL_LIVE_NPC");
+        // Trainers can stand behind counter-like wall geometry (gym trainers
+        // are a common case). They are never healing/shop attendants. Visual
+        // runtime objects keep the historical fallback because their
+        // trainer_type is not authoritative.
+        let is_real_trainer =
+            o.trainer_type.starts_with("TRAINER_TYPE_") && o.trainer_type != "TRAINER_TYPE_NONE";
+        if (is_real_trainer && !is_visual)
+            || o.movement_type.contains("WANDER")
             || o.graphics_id.contains("ITEM_BALL")
             || o.graphics_id.contains("BAG")
         {
             return false;
         }
-        let is_visual = matches!(o.movement_type.as_str(), "VISUAL_OBJ" | "VISUAL_LIVE_NPC");
         let role_ok = o.movement_type == "MOVEMENT_TYPE_FACE_DOWN"
             || (is_visual && !self.is_shop_counter_attendant(o));
         if !role_ok || o.y < 1 || o.y > self.max_walkable_y() / 2 {
@@ -417,7 +424,10 @@ impl LiveMapData {
 
     /// True if `o` is a stationary shop clerk standing behind a corner/vertical service counter (e.g. Poke Mart).
     pub fn is_shop_counter_attendant(&self, o: &ObjInfo) -> bool {
-        if o.movement_type.contains("WANDER") {
+        let is_visual = matches!(o.movement_type.as_str(), "VISUAL_OBJ" | "VISUAL_LIVE_NPC");
+        let is_real_trainer =
+            o.trainer_type.starts_with("TRAINER_TYPE_") && o.trainer_type != "TRAINER_TYPE_NONE";
+        if (is_real_trainer && !is_visual) || o.movement_type.contains("WANDER") {
             return false;
         }
         // Runtime object scans can occasionally place a false object on a
@@ -429,7 +439,6 @@ impl LiveMapData {
         {
             return false;
         }
-        let is_visual = matches!(o.movement_type.as_str(), "VISUAL_OBJ" | "VISUAL_LIVE_NPC");
         let role_ok = o.movement_type == "MOVEMENT_TYPE_FACE_RIGHT" || is_visual;
         if !role_ok {
             return false;
@@ -1153,6 +1162,16 @@ impl DynamicWorldGraph {
             || !self.blocked_border_tiles.is_empty()
     }
 
+    /// Do not keep offering SWEEP_ROOM for a room already revisited 3+ times
+    /// unless it is an arena or has a genuinely fresh frontier. This prevents
+    /// stale pending objects in houses from trapping JEV recovery in a loop.
+    pub fn room_sweep_allowed(&self, map_key: &str) -> bool {
+        let visits = self.visit_counts.get(map_key).copied().unwrap_or(0);
+        visits <= 2
+            || self.arena_maps.contains(map_key)
+            || self.open_frontier_maps.contains(map_key)
+    }
+
     pub fn new() -> Self {
         Self {
             edges: HashMap::new(),
@@ -1635,6 +1654,18 @@ impl DynamicWorldGraph {
                         .entry((map.map_key.clone(), prev_map))
                         .or_default()
                         .push((wx, wy));
+                    // The arrival tile is often one step below/above the return
+                    // warp. Edge suppression alone is insufficient because A*
+                    // can still route *through* that warp tile toward a macro
+                    // target and immediately trigger the return warp. Block the
+                    // return tile for the same cooldown so the agent first moves
+                    // into the room; the tile reopens if it is the only exit.
+                    self.mark_temp_dynamic_obstacle(
+                        &map.map_key,
+                        wx,
+                        wy,
+                        ENTRY_WARP_COOLDOWN_STEPS as u32,
+                    );
                 }
             }
             self.prev_map = self.current_map.clone();
@@ -2716,6 +2747,35 @@ impl DynamicWorldGraph {
                 continue;
             }
             let vc = self.visit_counts.get(k).copied().unwrap_or(0);
+            // Pending-object flags can stay stale in repeatedly visited
+            // dead-end rooms (e.g. houses with unreachable/decoration objects).
+            // Do not let JEV recovery keep selecting those rooms as GOTO_MAP
+            // macro targets; fresh frontier/arena maps remain eligible.
+            if self.pending_object_maps.contains(k)
+                && vc >= 3
+                && !self.open_frontier_maps.contains(k)
+                && !self.arena_retreat_maps.contains(k)
+            {
+                continue;
+            }
+            // A visited room with no remaining reason to revisit (no unvisited
+            // neighbor, no fresh pending objects, no unfinished arena, no open
+            // frontier) is a dead-end house/shop room. Keep it out of JEV
+            // GOTO_MAP options so recovery cannot keep sending SDS back there.
+            let has_unvisited = self.has_unvisited_neighbor(k);
+            let is_fresh_pending = self.pending_object_maps.contains(k) && vc <= 2;
+            let is_open_frontier = self.open_frontier_maps.contains(k);
+            let is_unfinished_arena = (self.arena_maps.contains(k)
+                || self.arena_retreat_maps.contains(k))
+                && !self.completed_map_keys.contains(k);
+            if vc > 0
+                && !has_unvisited
+                && !is_fresh_pending
+                && !is_open_frontier
+                && !is_unfinished_arena
+            {
+                continue;
+            }
             let deg = self.edges.get(k).map_or(0, |e| e.len());
             let mut tier = if self.arena_retreat_maps.contains(k)
                 && !self.completed_map_keys.contains(k)
@@ -3834,6 +3894,86 @@ mod warp_tests_2 {
     }
 
     #[test]
+    fn rank_cognitive_candidates_excludes_stale_repeated_pending_rooms() {
+        let edge = |dest: &str| DynamicEdge {
+            edge_id: format!("e->{dest}"),
+            dest_key: dest.to_string(),
+            kind: DynamicEdgeKind::Warp { x: 1, y: 1 },
+        };
+        let mut g = DynamicWorldGraph::new();
+        g.edges
+            .insert("TOWN".into(), vec![edge("HOUSE"), edge("ROUTE")]);
+        g.edges.insert("HOUSE".into(), vec![edge("TOWN")]);
+        g.edges
+            .insert("ROUTE".into(), vec![edge("TOWN"), edge("NEWAREA")]);
+        g.edges.insert("NEWAREA".into(), vec![edge("ROUTE")]);
+        g.visit_counts.insert("TOWN".into(), 2);
+        g.visit_counts.insert("HOUSE".into(), 3);
+        g.visit_counts.insert("ROUTE".into(), 1);
+        g.pending_object_maps.insert("HOUSE".into());
+
+        let ranked = g.rank_cognitive_candidates("TOWN", false, 20, 8);
+        assert!(
+            !ranked.contains(&"HOUSE".to_string()),
+            "stale pending room visited 3+ times must not remain a JEV macro target: {ranked:?}"
+        );
+        assert!(ranked.contains(&"NEWAREA".to_string()) || ranked.contains(&"ROUTE".to_string()));
+        assert!(!g.room_sweep_allowed("HOUSE"));
+        g.arena_maps.insert("HOUSE".into());
+        assert!(g.room_sweep_allowed("HOUSE"));
+        g.arena_maps.remove("HOUSE");
+        g.open_frontier_maps.insert("HOUSE".into());
+        assert!(g.room_sweep_allowed("HOUSE"));
+
+        // A freshly visited pending room (visit_count < 3) stays eligible.
+        let mut fresh = DynamicWorldGraph::new();
+        fresh.edges.insert("TOWN".into(), vec![edge("HOUSE")]);
+        fresh.edges.insert("HOUSE".into(), vec![edge("TOWN")]);
+        fresh.visit_counts.insert("TOWN".into(), 1);
+        fresh.visit_counts.insert("HOUSE".into(), 1);
+        fresh.pending_object_maps.insert("HOUSE".into());
+        assert!(fresh
+            .rank_cognitive_candidates("TOWN", false, 20, 8)
+            .contains(&"HOUSE".to_string()));
+    }
+
+    #[test]
+    fn rank_cognitive_candidates_excludes_visited_dead_end_rooms() {
+        let warp = |to: &str| DynamicEdge {
+            edge_id: format!("w->{to}"),
+            dest_key: to.to_string(),
+            kind: DynamicEdgeKind::Warp { x: 1, y: 1 },
+        };
+        let mut g = DynamicWorldGraph::new();
+        g.edges.insert(
+            "TOWN".into(),
+            vec![warp("HOUSE"), warp("ROUTE"), warp("ARENA"), warp("FRESH")],
+        );
+        g.edges.insert("HOUSE".into(), vec![warp("TOWN")]);
+        g.edges
+            .insert("ROUTE".into(), vec![warp("TOWN"), warp("NEWAREA")]);
+        g.edges.insert("ARENA".into(), vec![warp("TOWN")]);
+        g.edges.insert("FRESH".into(), vec![warp("TOWN")]);
+        g.visit_counts.insert("TOWN".into(), 3);
+        g.visit_counts.insert("HOUSE".into(), 2);
+        g.visit_counts.insert("ROUTE".into(), 2);
+        g.visit_counts.insert("ARENA".into(), 2);
+        g.visit_counts.insert("FRESH".into(), 1);
+        g.arena_maps.insert("ARENA".into());
+        g.pending_object_maps.insert("FRESH".into());
+
+        let ranked = g.rank_cognitive_candidates("TOWN", false, 20, 8);
+        assert!(
+            !ranked.contains(&"HOUSE".to_string()),
+            "visited dead-end house with no frontier/pending/arena must be excluded: {ranked:?}"
+        );
+        assert!(ranked.contains(&"NEWAREA".to_string()));
+        assert!(ranked.contains(&"ROUTE".to_string()));
+        assert!(ranked.contains(&"ARENA".to_string()));
+        assert!(ranked.contains(&"FRESH".to_string()));
+    }
+
+    #[test]
     fn multi_map_cycle_clears_blocked_edges_after_12_transitions() {
         let mut g = DynamicWorldGraph::new();
         let mk_named = |nm: &str| LiveMapData {
@@ -3857,6 +3997,87 @@ mod warp_tests_2 {
             g.observe_map(&mk_named(maps[i % 3]), 0);
         }
         assert!(g.blocked_edges.is_empty());
+    }
+
+    #[test]
+    fn map_transition_blocks_arrival_return_warp_tile_during_entry_cooldown() {
+        let mut g = DynamicWorldGraph::new();
+        let mut a = mk_map(&["#####", "#####", "#####", "#####", "#####"]);
+        a.map_key = "ROOMA".into();
+        a.location = "ROOM A".into();
+        a.player = (2, 2);
+        let mut b = mk_map(&["#####", "#####", "#####", "#####", "#####"]);
+        b.map_key = "ROOMB".into();
+        b.location = "ROOM B".into();
+        b.player = (2, 2);
+        b.warps = vec![WarpInfo {
+            x: 2,
+            y: 1,
+            dest_map: "ROOM_A".into(),
+        }];
+
+        g.observe_map(&a, 0);
+        g.current_step = 100;
+        g.observe_map(&b, 0);
+
+        assert_eq!(g.entry_warp_cooldown_until, 112);
+        assert_eq!(
+            g.temp_dynamic_obstacles.get(&("ROOMB".to_string(), 2, 1)),
+            Some(&(ENTRY_WARP_COOLDOWN_STEPS as u32))
+        );
+        assert!(g
+            .effective_blocked_tiles()
+            .contains(&("ROOMB".to_string(), 2, 1)));
+
+        for _ in 0..11 {
+            g.tick_temp_obstacles();
+        }
+        assert!(g
+            .temp_dynamic_obstacles
+            .contains_key(&("ROOMB".to_string(), 2, 1)));
+        g.tick_temp_obstacles();
+        assert!(!g
+            .temp_dynamic_obstacles
+            .contains_key(&("ROOMB".to_string(), 2, 1)));
+    }
+
+    #[test]
+    fn trainer_behind_counter_geometry_is_not_a_service_attendant() {
+        let mut m = LiveMapData {
+            location: "GYM".into(),
+            map_key: "GYM".into(),
+            player: (8, 10),
+            grid: vec![vec!['.'; 10]; 22],
+            width: 10,
+            height: 22,
+            warps: vec![],
+            objects: vec![],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        // Counter-like geometry below a FACE_DOWN object at (7,10).
+        m.grid[11][6] = '#';
+        m.grid[11][7] = '#';
+        m.grid[11][8] = '#';
+        let mut trainer = ObjInfo {
+            x: 7,
+            y: 10,
+            graphics_id: "OBJ_EVENT_GFX_MAN_5".into(),
+            movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(),
+            trainer_type: "TRAINER_TYPE_NORMAL".into(),
+            range_x: 0,
+            range_y: 0,
+        };
+        m.objects.push(trainer.clone());
+        assert!(
+            !m.has_service_counter(),
+            "a gym trainer must not be classified as a nurse/shop counter"
+        );
+
+        // The same geometry is a valid counter for a non-trainer attendant.
+        trainer.trainer_type = "TRAINER_TYPE_NONE".into();
+        m.objects[0] = trainer;
+        assert!(m.has_service_counter());
     }
 
     #[test]

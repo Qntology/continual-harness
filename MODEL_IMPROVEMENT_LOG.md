@@ -1,6 +1,6 @@
 # Model Improvement Log
 
-Last updated: 2026-12-19
+Last updated: 2026-12-20
 
 This is the human-readable index for model and policy changes. The mandatory workflow,
 machine-readable ledger, and per-stage diagnostic checklist are:
@@ -164,7 +164,7 @@ These are rule/state-estimation fixes, not neural model improvements:
 | False visual dialog | Without RAM text/white box, sidestep after repeated visual-dialog turns | unit test passed; 50x validation pending |
 | Warp false-UI blocker | A failed warp push with only visual white-box evidence no longer counts as a real UI interrupt; the edge can be marked blocked instead of looping | unit test passed; 50x validation pending |
 | Stale object blockers | Include `blocked_obj_tiles` in unbox recovery predicate | unit test passed; 50x validation pending |
-| Validation watchdog | Automatic watchdog disabled by default; manual 3-minute review during tests only | active protocol |
+| Validation watchdog | Automatic watchdog disabled by default; manual 1-minute review during tests only | active protocol |
 
 ## 6. Antigravity reference (historical)
 
@@ -281,3 +281,14 @@ Antigravity used a failure-driven distillation loop:
   `39F808C256AB35AB42C0DC507962ACB365C491CF2E7C5E45A3ED858986B16BDE`.
 - Manual multi-layer cross-stage reviews are recorded in
   `custom-rust/reports/parallel/manual_reviews.jsonl`.
+- Current 2026-12-20 frozen set: binary SHA256
+  `70cb8cbd45db2fe8fd265b33aae4c2da73eb16df11cb87f153104aa6509c85d4`,
+  manifest SHA256
+  `8aa939b249c896920a0dd33e87266b109cbe929790b4e2e43f3691e81c8f06b4`.
+- Stage 03 has a fresh valid clear on that set (`badges=3`, `steps=2159`,
+  `vision_watchdog_triggers=0`). Stage 01/02 were relaunched in Group A at
+  06:03:13 KST after their prior runner stopped; the interrupted evidence is
+  preserved in `custom-rust/reports/postmortems/20261220_0533_group_A_interrupted/`.
+- Status waits and official multi-layer reviews now use one unified 60-second
+  (1-minute) cadence. Validation proceeds sequentially by group A -> B -> C, with
+  the protocol-required three 50x workers inside each group.

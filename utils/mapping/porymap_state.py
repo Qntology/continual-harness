@@ -1091,7 +1091,12 @@ def _format_porymap_info(
         
         # BG events (PC, clock, TV, notebook, etc.)
         bg_events_for_json = json_map.get('bg_events', [])
-        
+
+        # Coord-event metadata is retained for diagnostics. Only the
+        # pre-filtered gym trigger tiles are used by the runtime pathfinder.
+        coord_events_for_json = json_map.get('coord_events', [])
+        trigger_tiles_for_json = json_map.get('trigger_tiles', [])
+
         # Build compact JSON map (matching example format)
         compact_json_map = {
             "name": json_map.get('name'),
@@ -1101,6 +1106,8 @@ def _format_porymap_info(
             "warps": simplified_warps,
             "objects": objects_for_json,
             "bg_events": bg_events_for_json,
+            "coord_events": coord_events_for_json,
+            "trigger_tiles": trigger_tiles_for_json,
             "connections": simplified_connections
         }
         context_parts.append(json.dumps(compact_json_map, indent=2))

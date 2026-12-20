@@ -19,7 +19,7 @@ weakening final validation.
 | Fly, RAM warp, coordinate/story/party injection | Development-only, tagged `fly_derived`/`synthetic` | Forbidden |
 | Stage-specific runtime branches or hardcoded routes | Development scripts may use explicit routes | Forbidden in runtime |
 | Watchdog-off 50x groups `01~03 / 04~06 / 07~09` | Not required for development | Required |
-| 3-minute multi-layer manual reviews | Optional during development | Required |
+| 1-minute multi-layer manual reviews | Optional during development | Required |
 
 Fly/RAM-written states must never be mixed into authentic checkpoint chains.
 
@@ -205,7 +205,7 @@ Tool hardening added after the first fast runs:
     binary SHA256
     `941146f6b85f4305ab4c1e7117750cc281b3152627069c157c89fe5fec129d8e`,
     manifest `a68c5d160591fbd9cf6444f2ade2085918bad61d3212c51a7fe72b48a93c53e8`.
-11. Restart clean 50x Group A and resume 3-minute multi-layer reviews
+11. Restart clean 50x Group A and resume 1-minute multi-layer reviews
     (running on ports 8001-8003 with watchdog disabled). Early live evidence:
     Stage 01 reaches Oldale with a starter and `clock_set=true` in
     `progress_context`; Stage 03 passes the former Mauville Gym barrier loop.
@@ -222,12 +222,12 @@ Tool hardening added after the first fast runs:
     Rebuild/refreeze done: binary SHA256
     `4627323e3dba359db17f33671686c904e9bed3d37ac5a59e5561fb114a2daa8f`,
     manifest `732a928fb5ae183881c7acd6cc51f2d13b5a1c8959cb05be624f485ebeabd83b`.
-14. Monitoring cadence: status snapshots every 60 seconds; official
-    multi-layer `manual_reviews.jsonl` entries remain on the protocol's
-    3-minute cadence. Current shared-JEV run: Stage 01 reached Oldale with
-    Treecko Lv6, Stage 02 reached Rusturf Tunnel with Combusken Lv22, and
-    Stage 03 reached Rusturf Tunnel with Combusken Lv31/Marshtomp Lv28; no
-    native JEV hangs observed.
+14. Monitoring cadence: blocking waits, status snapshots, and official
+    multi-layer `manual_reviews.jsonl` entries all use one unified 60-second
+    (1-minute) cadence. Current shared-JEV run: Stage
+    01 reached Oldale with Treecko Lv6, Stage 02 reached Rusturf Tunnel with
+    Combusken Lv22, and Stage 03 reached Rusturf Tunnel with
+    Combusken Lv31/Marshtomp Lv28; no native JEV hangs observed.
 15. Fix the transition-settle no-action loop: weak visual-only bottom-box
     dialog evidence could return before the normal dialog escape path, leaving
     Stage 01/02 alive but actionless for 17-20 minutes. The transition,
@@ -254,4 +254,212 @@ Tool hardening added after the first fast runs:
     and targeted replay, then refreeze/restart clean 50x validation. Repeated
     signatures are linked in `custom-rust/reports/postmortems/` and the model
     improvement ledger.
+19. Current frozen validation set (2026-12-20): binary SHA256
+    `70cb8cbd45db2fe8fd265b33aae4c2da73eb16df11cb87f153104aa6509c85d4`,
+    manifest SHA256
+    `8aa939b249c896920a0dd33e87266b109cbe929790b4e2e43f3691e81c8f06b4`.
+    Stage 03 has a fresh valid clear (`badges=3`, `steps=2159`,
+    `vision_watchdog_triggers=0`). The earlier Stage 01/02 run stopped at
+    05:33 with no active runner; its logs, traces, report, manifest, and
+    baseline were preserved under
+    `custom-rust/reports/postmortems/20261220_0533_group_A_interrupted/`.
+20. Group A was relaunched at 06:03:13 KST with the same frozen set, 50x
+    turbo, shared JEV, watchdog disabled, and no runtime/model changes. Status
+    waits and official multi-layer reviews now share the same 60-second
+    (1-minute) cadence. At the 06:09 snapshot Stage 01 was on Route 103 (step 1981),
+    Stage 02 on Route 104 with the Stone Badge (step 1202), and Stage 03 in
+    Mauville Gym with two badges (step 1949). Continue A -> B -> C group order.
 6. Report official stage clear percentages only after valid group runs.
+
+## Resume and execution runbook (existing tools only)
+
+This runbook records the previous working method. Do not create a new helper script or a new
+review format. Use the existing runner/snapshot tools and short inline `python -c` commands.
+Do not run subagents. Run groups in A -> B -> C order; the three workers inside a group are
+required by the validation protocol.
+
+### 1. Recover the previous context
+
+Read the current Markdown evidence first, then use Git and the OpenCode session database only
+as read-only history:
+
+```powershell
+git log --oneline -12
+git show --stat --oneline HEAD
+git reflog -20
+```
+
+List recent OpenCode sessions without opening the database for writes:
+
+```powershell
+python -c "import sqlite3,datetime; conn=sqlite3.connect('file:C:/Users/lp/.local/share/opencode/opencode.db?mode=ro', uri=True); cur=conn.execute('SELECT id,title,directory,time_created,time_updated FROM session_v2 ORDER BY time_updated DESC LIMIT 20');
+for r in cur:
+ print(r[0], datetime.datetime.fromtimestamp(r[3]/1000).isoformat(), datetime.datetime.fromtimestamp(r[4]/1000).isoformat(), r[2], '|', r[1])"
+```
+
+Recover the previous shell/tool method from `session_part` (replace the session ID):
+
+```powershell
+$env:PYTHONIOENCODING='utf-8'
+python -c "import sqlite3,json; conn=sqlite3.connect('file:C:/Users/lp/.local/share/opencode/opencode.db?mode=ro', uri=True); sid='ses_d7474b25affeLufZFm3pmo5O6N'; rows=conn.execute('SELECT data FROM session_part WHERE session_id=? ORDER BY time_created',(sid,));
+for (data,) in rows:
+ try: d=json.loads(data)
+ except Exception: continue
+ if d.get('type')=='tool' and d.get('name')=='shell':
+  cmd=(d.get('state',{}).get('input',{}) or {}).get('command','')
+  if 'manual_review' in cmd: print('---'); print(cmd)"
+```
+
+Never edit `opencode.db`. The previous session established that reviews were appended with
+inline `python -c` commands, not a persistent helper script.
+
+### 2. Verify the frozen set before launch
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath 'custom-rust\target\release\raon-pokepilot.exe','custom-rust\reports\parallel\frozen_model_set.json'
+python -c "import json,hashlib,pathlib; root=pathlib.Path('.'); m=json.loads((root/'custom-rust/reports/parallel/frozen_model_set.json').read_text(encoding='utf-8')); bad=[]
+for name,meta in m['artifacts'].items():
+ p=root/name; h=hashlib.sha256(p.read_bytes()).hexdigest() if p.exists() else 'MISSING'
+ if h!=meta['sha256']: bad.append((name,meta['sha256'],h))
+print('artifact_count',len(m['artifacts'])); print('mismatches',bad); raise SystemExit(bool(bad))"
+```
+
+Do not launch if an artifact mismatches, a model is training, or another runner owns the ports.
+
+### 3. Launch one group with the existing runner
+
+The protocol command is `python -u tools/run_parallel_stages.py ...`. For a long-lived detached
+Windows process that survives the shell tool's foreground timeout, use PowerShell
+`Start-Process` with the same arguments (example: Group A):
+
+```powershell
+$ts = Get-Date -Format 'yyyyMMdd_HHmmss'
+$out = "custom-rust\reports\parallel\group_A_resume_$ts.out.log"
+$err = "custom-rust\reports\parallel\group_A_resume_$ts.err.log"
+$argList = @('-u','tools/run_parallel_stages.py','--mode','stages','--stages','stage_01,stage_02,stage_03','--workers','3','--base-port','8001','--max-iters','5000','--exclude-cleared','0','--shared-jev','on','--jev-port','8765','--watchdog-seconds','0')
+$p = Start-Process -FilePath (Get-Command python).Source -ArgumentList $argList -WorkingDirectory (Get-Location).Path -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+$p | Select-Object Id, ProcessName, StartTime
+```
+
+Use the documented port/JEV pairs for B (`8011-8013`, `8766`) and C (`8021-8023`, `8767`).
+
+### 4. Unified one-minute status check and review
+
+Use only the existing snapshot tool. PowerShell `>` writes UTF-16LE, so read the snapshot with
+`encoding='utf-16'`:
+
+```powershell
+Start-Sleep -Seconds 60
+Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
+python tools/manual_review_snapshot.py --stages stage_01,stage_02,stage_03 > custom-rust/reports/parallel/review_snapshot_latest.json
+python -c "import json; d=json.load(open('custom-rust/reports/parallel/review_snapshot_latest.json',encoding='utf-16')); [print(k, (v.get('state') or {}).get('location'), (v.get('state') or {}).get('position'), 'step', (v.get('state') or {}).get('step_number'), 'actions', v.get('action_count'), 'badges', (v.get('state') or {}).get('badges'), 'battle', (v.get('state') or {}).get('in_battle')) for k,v in d.items()]"
+Get-Content custom-rust/reports/parallel/group_A_resume_*.out.log -Tail 10
+```
+
+Every check (once per minute), append one record to `manual_reviews.jsonl` with an inline
+command. Keep the schema in `MANUAL_REVIEW_PROTOCOL.md`; include process, RAM, map/position,
+party/HP/PP, items, money, badges, battle/dialog, recent actions, `STALL_DIAG`/`COG_PLAN`,
+cross-stage comparison, and the continue/stop decision:
+
+```powershell
+python -c "import json,datetime,pathlib; p=pathlib.Path('custom-rust/reports/parallel/manual_reviews.jsonl'); rec={'ts':datetime.datetime.now().astimezone().isoformat(),'group':'A','model_manifest_sha256':'8aa939b249c896920a0dd33e87266b109cbe929790b4e2e43f3691e81c8f06b4','binary_sha256':'70cb8cbd45db2fe8fd265b33aae4c2da73eb16df11cb87f153104aa6509c85d4','stages':{},'cross_stage':{'shared_signature':'none','affected_stages':[],'suspected_layer':'none','evidence':['review_snapshot_latest.json']},'notes':'Fill stages from the snapshot and record continue/stop evidence.'}
+with p.open('a',encoding='utf-8') as f: f.write(json.dumps(rec,ensure_ascii=False)+'\n')"
+```
+
+For a real review, populate `stages` from `review_snapshot_latest.json` and the current logs;
+the empty object above is only the append skeleton, not a completed review.
+
+### 5. Stop/fix rules (mandatory escalation)
+
+- **3-strike rule:** after 3 consecutive 1-minute reviews with no *strict meaningful progress*
+  for a stage, the next review record MUST be `decision=stop`; no further `continue` reviews are
+  allowed. Strict meaningful progress excludes step-count increases, revisiting known houses/maps,
+  and same-tile movement (see `MANUAL_REVIEW_PROTOCOL.md` section 2.1).
+- **Immediate triggers:** same map pair round-tripped >= 3 times, same tile/local loop for 2
+  consecutive reviews, repeated `goal=None`/`STALL_DIAG` without recovery, report `passed=false`,
+  trace/action age > 90 seconds, or shared failure signature in 2+ stages. A fixed position during
+  a real battle/RAM-backed dialog is not a stall.
+- On a trigger: write the review with evidence, save state (`/save_state`), copy logs/traces/
+  report/snapshot/frozen manifest into `custom-rust/reports/postmortems/<timestamp>_<stage>_<sig>/`,
+  then stop the affected stage process(es). Stop the whole group when the signature is shared or
+  a runtime fix is required.
+- Stop a specific Windows stage process with `Stop-Process -Id <stage-pid>`; verify the runner log
+  and the remaining stage PIDs. Do not kill the whole group for a proven one-stage non-runtime
+  issue.
+- If runtime code changes, all existing clear evidence is invalid: reset counts, run the test
+  matrix, rebuild release, refreeze, and restart the affected groups. Do not change code in the
+  middle of a validation group; stop the group first. Losing an old clear to fix a bottleneck is
+  expected and must not delay the stop.
+- A previously valid clear remains evidence only when its report, trace, binary hash, and manifest
+  hash are preserved and match the frozen set.
+- The runner's automatic watchdog remains disabled; the mandatory manual review stop above is
+  what prevents repeated no-progress reviews.
+
+## Progress percentage reporting (required)
+
+Every 1-minute status update, manual review record, and final report must show progress as an
+explicit percentage. Use two clearly separated numbers; never present targeted bug-fix replays
+as official progress.
+
+### Official stage-clear progress (primary)
+
+```text
+official_clear_pct = verified_clear_stages / 9 * 100
+```
+
+- `verified_clear_stages` counts only stages with a fresh post-reset `stage_XX.json` from the
+  current frozen manifest, normal start checkpoint, 50x group run, `passed=true`, and
+  `vision_watchdog_triggers=0`.
+- Report as `공식 클리어 진행도: N/9 (P%)`, rounded to one decimal. Never round 8/9 up to 100%;
+  use 88.9%.
+- After any runtime/binary/model change, reset the count and report `0/9 (0.0%)` until the new
+  frozen run produces fresh reports.
+- Targeted replays from development states are labeled `targeted (non-official)` and are never
+  added to `official_clear_pct`.
+
+### Current-run progress (secondary, non-official)
+
+For stages 01-08, with the stage's normal start badge count `start_badges` and target
+`target_badges`:
+
+```text
+stage_run_pct = clamp((current_badges - start_badges) / (target_badges - start_badges), 0, 1) * 100
+```
+
+For stage 09, `stage_run_pct` is 100% only when `is_champion=true`, otherwise 0%. Stages that
+have passed the frozen group report count as 100%; stages not started count as 0%. Report the
+live average as `현재 실행 진행도: L%` (mean of the nine `stage_run_pct` values), and always show
+the per-stage table:
+
+| Stage | Start → Target | Current | Stage % | Official |
+|---|---|---|---|---:|---|
+| stage_01 | 0 → 1 badge | 0 | 0.0% | unverified |
+
+Store the percentages in each `manual_reviews.jsonl` record:
+
+```json
+{
+  "progress_pct": {
+    "official_clear_pct": 0.0,
+    "live_run_pct": 0.0,
+    "stages": {"stage_01": 0.0, "stage_02": 0.0, "stage_03": 0.0}
+  }
+}
+```
+
+`live_run_pct` is useful for seeing movement during a run; only `official_clear_pct` is a clear
+claim. When a stage is stopped or stalled, its `stage_run_pct` does not advance just because the
+step counter increases. A stage whose `live_run_pct` stays flat for 3 consecutive 1-minute
+reviews is a mandatory `no_progress_3` bottleneck stop (section 5). Do not keep printing the same
+percentage while continuing the same stage: trigger the stop, preserve evidence, fix, refreeze,
+and restart.
+
+### Current bottleneck stop (2026-12-20 07:45 KST)
+
+Group A (`stage_01`, `stage_02`, `stage_03`) was stopped under the new 3-strike rule after
+`stage_01` and `stage_02` spent 3+ consecutive 1-minute reviews revisiting known
+Littleroot/Petalburg houses with no strict meaningful progress (`stage_01` 0 badges, `stage_02`
+Stone Badge only). Evidence and states are preserved in
+`custom-rust/reports/postmortems/20261220_0745_group_A_stage01_stage02_repeat_houses/`.
+Current official progress is `1/9 (11.1%)` (`stage_03` passed on the current frozen set);
+`stage_01`/`stage_02` are 0% and require postmortem/fix before restarting validation.

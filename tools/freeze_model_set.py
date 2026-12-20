@@ -19,6 +19,15 @@ ARTIFACTS = [
     "custom-rust/models/raon_gemma_metric_head.safetensors",
     "custom-rust/models/raon_text_tap_student.safetensors",
     "custom-rust/target/release/raon-pokepilot.exe",
+    # Runtime/source files that affect stage behavior must also be frozen.
+    "server/app.py",
+    "utils/mapping/porymap_json_builder.py",
+    "utils/mapping/porymap_state.py",
+    "pokemon_env/memory_reader.py",
+    "tools/fast_server.py",
+    "tools/run_parallel_stages.py",
+    "tools/trace_stage_state.py",
+    "tools/manual_review_snapshot.py",
 ]
 
 REPORTS = [
@@ -71,8 +80,16 @@ def main() -> int:
             "empty_party_transient_map_wait": True,
             "strong_visual_dialog_evidence": "dialog_wait_spinner_score_0.80_bottom_geometry",
             "post_clock_empty_party_wall_sweep": False,
+            "arrival_warp_tile_cooldown_steps": 12,
+            "trainer_is_not_service_attendant": True,
+            "gym_coord_trigger_tiles": True,
+            "full_object_event_template_reader": True,
+            "dead_end_room_goto_map_exclusion": True,
+            "indoor_policy_requires_no_sds_goal": True,
             "automatic_watchdog": False,
+            "manual_review_interval_seconds": 60,
             "manual_review_protocol": "MANUAL_REVIEW_PROTOCOL.md",
+            "progress_percentage_reporting": "official_clear_and_live_run",
         },
         "validation_groups": [
             {"stages": ["stage_01", "stage_02", "stage_03"], "base_port": 8001, "jev_port": 8765},

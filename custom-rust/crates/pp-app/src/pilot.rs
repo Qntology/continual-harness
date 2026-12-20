@@ -4765,7 +4765,9 @@ impl<'a> RustPilot<'a> {
                     8,
                 )
             });
-            let allow_sweep = room_pend != "none" && !(caps.party_size == 0 && caps.clock_set);
+            let allow_sweep = room_pend != "none"
+                && !(caps.party_size == 0 && caps.clock_set)
+                && self.graph.room_sweep_allowed(&self.graph.current_map);
             let opts = CognitiveManager::build_options(
                 ev,
                 &self.graph.current_map,
@@ -5068,6 +5070,7 @@ impl<'a> RustPilot<'a> {
             && !eff_has_dl
             && eff_scr == "field_overworld"
             && self.stuck < 3
+            && goal_opt.is_none()
             && !(plan.label == "bag_use_potion" && can_bag_heal_now)
         {
             let policy_btn: Option<(Button, f32, char, i32, i32)> = if let (Some(pol), Some(m)) =

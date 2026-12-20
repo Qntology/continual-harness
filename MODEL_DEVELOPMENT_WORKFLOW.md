@@ -1,6 +1,6 @@
 # Model Development and Validation Workflow
 
-Last updated: 2026-12-19
+Last updated: 2026-12-20
 
 This is the mandatory order of work. It exists to prevent premature stage tests, contaminated
 metrics, and model changes in the middle of validation.
@@ -140,15 +140,18 @@ Required flags:
 - traces enabled
 
 During each run, the assistant performs the multi-layer review defined in
-`MANUAL_REVIEW_PROTOCOL.md` about every 3 minutes. This is not a log-tail-only check.
+`MANUAL_REVIEW_PROTOCOL.md` every 60 seconds. This is not a log-tail-only check.
 
 - process/infra, visual perception, RAM state, map/terrain/objects, SDS, JEV, learned policies,
   and evaluation are checked independently
 - all stages in the group are compared in the same pass for shared failure signatures
 - each pass appends a record to `custom-rust/reports/parallel/manual_reviews.jsonl`
 - trace/log/RAM/map evidence is required before stopping a stage
+- the mandatory 3-strike no-progress rule in `MANUAL_REVIEW_PROTOCOL.md` section 2.1 applies:
+  three consecutive 1-minute reviews without strict meaningful progress require `decision=stop`,
+  postmortem/fix, refreeze, and restart rather than more `continue` reviews
 
-No automatic watchdog is used.
+No automatic timer watchdog is used; the assistant's mandatory review stop rule is used instead.
 
 ## Manual progression evidence
 

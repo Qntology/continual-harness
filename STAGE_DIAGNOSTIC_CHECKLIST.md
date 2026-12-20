@@ -1,8 +1,8 @@
 # Stage Diagnostic Checklist
 
-Last updated: 2026-12-19
+Last updated: 2026-12-20
 
-Use this checklist during the **3-minute manual review while tests are running**.
+Use this checklist during the **1-minute manual review while tests are running**.
 The full multi-layer, cross-stage review and record schema are in
 `MANUAL_REVIEW_PROTOCOL.md`. The automatic watchdog is disabled. Do not run the review
 automation while editing code.
@@ -20,14 +20,14 @@ Before judging a stage, record:
 
 Never use a report produced before the current binary/model as a current clear.
 
-## 2. Common 3-minute checklist
+## 2. Common 1-minute checklist
 
 | Check | Evidence | Interpretation / action |
 |---|---|---|
 | Process alive | runner, game, tracer PIDs | Dead process with no report is an infrastructure failure, not a model failure. |
 | Log/trace growing | file size and last timestamp | No growth means server/process/IO problem first. |
 | Map and position | `NAV_DEBUG`, trace `location`/`position` | Same tile or small local loop with no state change is a stall candidate. |
-| Meaningful progress | badges, party, level, HP/PP, items, money, dialog | Any real change resets the manual stall judgement. |
+| Meaningful progress | badges, new map/checkpoint, party/level, quest flag, key item, real battle/dialog | Strict progress only; step count, revisiting known houses/maps, and same-tile sidesteps do NOT count. |
 | Battle state | `in_battle`, `VIS_BATTLE`, HP/PP deltas | Active battle is not a stall even if position is fixed. |
 | Dialog state | RAM `dialog_text`, white-box flag, visual family | Visual dialog without RAM text/white box is a false-UI candidate. |
 | Action repetition | last 40 action `(source, button)` counts | One action dominating at one tile is a loop candidate. |
@@ -36,8 +36,10 @@ Never use a report produced before the current binary/model as a current clear.
 | Map source | `map_source`, `MAP_FALLBACK`, cached-map age | Porymap/cached/visual disagreement is a perception-state issue. |
 | Runtime objects | static objects vs `runtime_objects` | Coordinate mismatch can create ghost NPCs, false shops, or blocked paths. |
 | Terrain | map ASCII, warps, connections, blocked tiles | Check wall/door/warp/ledge geometry before changing policy. |
-| Stall diagnostics | `STALL_DIAG` count and fields | Use as evidence, not as an automatic stop command. |
+| Stall diagnostics | `STALL_DIAG` count and fields | Use as evidence; repeated `goal=None`/`STALL_DIAG` without recovery triggers the mandatory stop. |
+| No-progress streak | `no_progress_streak` per stage | At 3 consecutive 1-minute reviews without strict meaningful progress: MUST record `decision=stop`, preserve evidence, and start postmortem/fix/refreeze/restart. |
 | Report | `stage_XX.json` | Only `passed=true` and `vision_watchdog_triggers=0` after reset counts. |
+| Progress % | official / live progress definitions | Show `공식 클리어 진행도: N/9 (P%)` and `현재 실행 진행도: L%` in every 1-minute report; official only counts fresh frozen-set passes. |
 
 ## 3. Layer attribution
 
@@ -109,7 +111,7 @@ Never use a report produced before the current binary/model as a current clear.
 
 ### Stop the stage for diagnosis
 
-- Same tile or small local area for about 3 minutes with no meaningful state change.
+- Same tile or small local area for about 1 minute with no meaningful state change.
 - One action dominates while position and state remain fixed.
 - `goal=None` repeats and recovery does not change the state.
 - The same false UI/shop/heal interaction repeats.

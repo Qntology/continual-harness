@@ -466,9 +466,11 @@ def build_json_map(map_name: str, pokeemerald_root: Path,
         objects = override['objects']
     else:
         objects = []
-        for obj in map_data.get("object_events", []):
+        for idx, obj in enumerate(map_data.get("object_events", [])):
             objects.append({
-                "local_id": obj.get("local_id", ""),
+                # Map JSONs without explicit local_id use 1-based object order,
+                # matching the runtime ObjectEventTemplate localId.
+                "local_id": obj.get("local_id") or str(idx + 1),
                 "x": obj.get("x", 0),
                 "y": obj.get("y", 0),
                 "elevation": obj.get("elevation", 0),
@@ -515,7 +517,37 @@ def build_json_map(map_name: str, pokeemerald_root: Path,
         warps = override['warps']
         # Rebuild warp_positions for grid overlay
         warp_positions = {(w['x'], w['y']) for w in warps}
-    
+
+    # Coord-event triggers (gym switches, puzzle floor triggers, scripted
+    # roadblocks) are not represented in map.bin. Expose them so the runtime
+    # can mark reachable trigger tiles as '*' instead of treating the room as
+    # having no remaining goals.
+    if override and 'coord_events' in override:
+        coord_events = override['coord_events']
+    else:
+        coord_events = [
+            {
+                "type": ce.get("type", "trigger"),
+                "x": ce.get("x", 0),
+                "y": ce.get("y", 0),
+                "elevation": ce.get("elevation", 0),
+                "var": ce.get("var", ""),
+                "var_value": ce.get("var_value", ""),
+                "script": ce.get("script", ""),
+            }
+            for ce in map_data.get("coord_events", [])
+        ]
+
+    # Only gym switch/puzzle coord-events are exposed as runtime trigger tiles.
+    # Other indoor coord-events are story/escort triggers and must not change
+    # arena/puzzle classification as a side effect.
+    is_gym_map = map_data.get("battle_scene") == "MAP_BATTLE_SCENE_GYM"
+    trigger_tiles = [
+        {"x": ce.get("x", 0), "y": ce.get("y", 0), "elevation": ce.get("elevation", 0)}
+        for ce in coord_events
+        if is_gym_map and ce.get("type", "trigger") == "trigger"
+    ]
+
     # Build complete JSON structure
     json_map = {
         "name": effective_map_name if override else map_data.get("name", map_name),
@@ -524,6 +556,8 @@ def build_json_map(map_name: str, pokeemerald_root: Path,
         "warps": warps,
         "objects": objects,
         "bg_events": bg_events,
+        "coord_events": coord_events,
+        "trigger_tiles": trigger_tiles,
         "connections": connections,
     }
     

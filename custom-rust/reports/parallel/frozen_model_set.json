@@ -38,8 +38,40 @@
       "bytes": 7352784
     },
     "custom-rust/target/release/raon-pokepilot.exe": {
-      "sha256": "70cb8cbd45db2fe8fd265b33aae4c2da73eb16df11cb87f153104aa6509c85d4",
-      "bytes": 14859264
+      "sha256": "669b06f64ff4da9f9ad96a13ec191963bef03aae22bd47defe4b38a65796d1ab",
+      "bytes": 14862336
+    },
+    "server/app.py": {
+      "sha256": "7054f45d31593fbdf8403fc16a80a30332d38bfcf2c30a9ec16cfc542d32dfec",
+      "bytes": 228676
+    },
+    "utils/mapping/porymap_json_builder.py": {
+      "sha256": "c807c49feb5b0afbb2266ab8a4cb75afdaaa59215c798c83abcd27ab9b67c89a",
+      "bytes": 28895
+    },
+    "utils/mapping/porymap_state.py": {
+      "sha256": "39e4724c4640b1c672a474fde647ea5630f6a9d681cdf414f168bb6d56b2eed2",
+      "bytes": 67024
+    },
+    "pokemon_env/memory_reader.py": {
+      "sha256": "6dc383efa5818820e86baa052bb674112a3a3ffd1efe45028f0557125e9d186d",
+      "bytes": 246449
+    },
+    "tools/fast_server.py": {
+      "sha256": "fe61dffe8f7b5d3ffdc1a5f21f31ac3ab043ca2e012f8fdeb5233d4549c2d945",
+      "bytes": 19392
+    },
+    "tools/run_parallel_stages.py": {
+      "sha256": "b18bd68c1caf220bbc3614cb83a7a80824011d44a46db777bb2aacfa3474d4cd",
+      "bytes": 31708
+    },
+    "tools/trace_stage_state.py": {
+      "sha256": "9708d425646a805738e950e8a9447f856e44fde808ad509d2c8bac7bb3d37481",
+      "bytes": 4970
+    },
+    "tools/manual_review_snapshot.py": {
+      "sha256": "ba23fb4ab36117df4bb1f3371d35cbf522d3e02d981dc2554c0a7fe601626d7e",
+      "bytes": 4977
     }
   },
   "reports": {
@@ -422,8 +454,16 @@
     "empty_party_transient_map_wait": true,
     "strong_visual_dialog_evidence": "dialog_wait_spinner_score_0.80_bottom_geometry",
     "post_clock_empty_party_wall_sweep": false,
+    "arrival_warp_tile_cooldown_steps": 12,
+    "trainer_is_not_service_attendant": true,
+    "gym_coord_trigger_tiles": true,
+    "full_object_event_template_reader": true,
+    "dead_end_room_goto_map_exclusion": true,
+    "indoor_policy_requires_no_sds_goal": true,
     "automatic_watchdog": false,
-    "manual_review_protocol": "MANUAL_REVIEW_PROTOCOL.md"
+    "manual_review_interval_seconds": 60,
+    "manual_review_protocol": "MANUAL_REVIEW_PROTOCOL.md",
+    "progress_percentage_reporting": "official_clear_and_live_run"
   },
   "validation_groups": [
     {
