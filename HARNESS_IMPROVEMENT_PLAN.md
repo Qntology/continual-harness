@@ -744,3 +744,20 @@ New guards must be registered with blast radius and expiry condition.
   buffer (metatile_id | collision<<10 | elevation<<12) — standing at (4,19)
   puts (4,18) inside the window so we can compare the live collision bit with
   porymap raw_tiles.
+
+### Live window at (4,19): (4,18) is collision 0, elevation 0 = ELEVATION_TRANSITION
+
+- posdump full state at step 584 (player at (4,19)): window tiles[6][7] =
+  [519,0,0,0]; metatile_info: NORMAL, collision 0, elevation 0, passable.
+  Live window == porymap (no runtime collision change).
+- pokeemerald `global.fieldmap.h`: ELEVATION_TRANSITION = **0**, ELEVATION_SURF
+  = 1, ELEVATION_DEFAULT = 3, ELEVATION_MULTI_LEVEL = 15.
+- `IsElevationMismatchAt` returns FALSE when elevation == TRANSITION or
+  mapElevation == TRANSITION → (4,18) elevation 0 is a transition tile →
+  allowed. Elevation does NOT block after all.
+- Other checks: no coord_events (map.json), no script setmetatile/setcollision,
+  rotating gate type is 0, no object at (4,18), behavior NORMAL, in bounds.
+  None of the pokeemerald collision checks should block.
+- So the bump is still unexplained by map data. Next: player state (facing /
+  currentElevation not in state), input/queue effects, or read the player
+  object's currentElevation from memory.
