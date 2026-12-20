@@ -35,8 +35,26 @@ Note: the pre-fix replay was also pinned at (6,2); the 1F↔2F transition loop o
 not reproduced from this state. The phantom-object goal churn (pre-fix: Interact (8,2)/(4,2)
 139/92 of 300 samples) was reproduced and is fixed by the guard.
 
+## 2026-12-20 11:55 — snapshot validity and `save_state` lock fix
+
+- After loading the 10:47 `stage_01.state` (or the 09:44 state), input is ignored: DOWN×4,
+  START, A, B → no position/dialog change. A clean split state (`stage_03_start.state`) loads
+  and responds (DOWN 22,6→22,8).
+- Root-cause hypothesis: `/save_state` ran without `memory_lock` while the game loop stepped a
+  frame → a mid-frame snapshot. `tools/fast_server.py` now wraps
+  `EmeraldEmulator.save_state` with `_sa.memory_lock` (same as `load_state`).
+- Verification: stage_03_start → DOWN (22,6→22,8) → `/save_state` → `/load_state` → DOWN →
+  22,10 → 22,11: interactive after reload. A locked save produces a consistent snapshot.
+- Consequence: the 10:47 and 09:44 snapshots cannot be used as behavioral replay evidence.
+  The goal-churn observations from the replay stand; movement-dependent conclusions are
+  withdrawn. A valid replay needs a new snapshot from a fixed-server live run.
+- Track D canary (clean split state, W1 code): stage_03 PASS badges=3 steps=1739 wall=103.5s
+  wd=0 (topology samples: T3 86, T2 18; T4 lane not exercised in this run).
+
 ## Next
 
+- Take a valid snapshot with the locked `save_state` (or use a clean split state) and re-run
+  the Track D replay.
 - T1 VisualGate: gate the hidden-UI unbox branch on a visual noise-band / interaction-structure
   signal instead of the raw `m_proto=bag_use_potion` (design section 2.1 T1).
 - Then re-run this Track D replay; only after PASS continue W2 slice gate and Track R.

@@ -142,3 +142,11 @@ New guards must be registered with blast radius and expiry condition.
   `b_proto=battle_bag_heal` → the **T1 VisualGate hidden-UI unbox false positive** is the next
   bottleneck (L0→L1, not SDS). Replay still FAIL (badges=0, steps=495).
   Details: postmortem `FOLLOWUP_AFTER_ISOLATION_W1.md`.
+- 2026-12-20 11:55 KST — snapshot validity: loading the 10:47 (or 09:44) `stage_01.state`
+  leaves the game unresponsive to input (DOWN×4, START, A, B); a clean split state responds.
+  Hypothesis: `/save_state` ran without `memory_lock` during frame stepping → mid-frame
+  snapshot. Fix: `fast_server.py` wraps `EmeraldEmulator.save_state` with `memory_lock`;
+  verified a locked snapshot is interactive after reload. The old snapshots are not valid
+  behavioral replay evidence (goal-churn observations stand).
+- 2026-12-20 11:55 KST — Track D canary (clean split state, W1 code): stage_03 PASS
+  badges=3, steps=1739, wall=103.5s, wd=0 (topology samples T3 86, T2 18; T4 not exercised).

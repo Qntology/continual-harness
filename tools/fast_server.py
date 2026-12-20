@@ -462,6 +462,22 @@ def _locked_load_state(self, *args, **kwargs):
 _pe_emu.EmeraldEmulator.load_state = _locked_load_state
 
 
+_orig_save_state = _pe_emu.EmeraldEmulator.save_state
+
+
+def _locked_save_state(self, *args, **kwargs):
+    # save_state used to run without memory_lock while the game loop stepped a
+    # frame. A mid-frame snapshot can be non-interactive after load
+    # (stage_01 postmortem 20261220_1047: inputs ignored after loading the
+    # saved state, while a clean split state still responded). Serialize the
+    # snapshot with the frame step so evidence states are consistent.
+    with _sa.memory_lock:
+        return _orig_save_state(self, *args, **kwargs)
+
+
+_pe_emu.EmeraldEmulator.save_state = _locked_save_state
+
+
 def _sync_layout_cache(reader):
     if reader is None:
         return None

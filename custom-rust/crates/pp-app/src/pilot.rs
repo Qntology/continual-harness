@@ -5626,6 +5626,22 @@ impl<'a> RustPilot<'a> {
                     &cur_loc_key,
                     map.player,
                 );
+                if std::env::var_os("PP_NAV_DEBUG").is_some() {
+                    eprintln!(
+                        "[UNBOX_DEBUG step={} streak={} blockers={} room_exit_blocked={} real_ui={} white_box={} proto={} score={:.3} z={:.2} margin={:.3} topo={:?}]",
+                        self.steps,
+                        streak,
+                        self.graph.has_clearable_blockers() as u8,
+                        self.room_exit_blocked as u8,
+                        is_real_ui as u8,
+                        is_white_dialog_box as u8,
+                        vis.proto_name,
+                        vis.score,
+                        vis.surprisal_z,
+                        vis.margin,
+                        self.graph.sds.last_topology,
+                    );
+                }
                 self.graph.virtual_obstacles.clear();
                 self.graph.temp_dynamic_obstacles.clear();
                 self.graph.blocked_obj_tiles.clear();
