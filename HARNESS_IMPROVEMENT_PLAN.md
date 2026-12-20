@@ -721,3 +721,16 @@ New guards must be registered with blast radius and expiry condition.
 - Fix direction: parse elevation from the state map tiles / porymap.raw_tiles
   and exclude elevation-mismatched tiles from walkability relative to the
   current tile's elevation.
+
+### Elevation hypothesis contradiction (round 27)
+
+- The trace shows the agent walking across elevations without a bump:
+  (14,23) elev 3 → (14,22) elev 0 → (13,22) elev 3 (freshvisit 3665-3667).
+  Metatile 513/519 (elevation 0) are NORMAL behavior, passable.
+- pokeemerald sets the player template elevation to ELEVATION_TRANSITION
+  (field_player_avatar.c 1391) and IsElevationMismatchAt returns FALSE for
+  ELEVATION_TRANSITION → if the player's currentElevation stays transition,
+  elevation never blocks.
+- So elevation mismatch alone does not explain the (4,19)→(4,18) bump.
+  Next: verify the live collision map (from memory) at (4,18), or the
+  IsMetatileDirectionallyImpassable path.
