@@ -214,3 +214,17 @@ produces battle_move/fight and sometimes only advance), and handle HM-locked obj
 - Next: resolve numeric graphics ids in the fast_server merge (coordinate lookup in the
   static map objects or atlas hm_obstacles), so hm_gate_mask sees BREAKABLE_ROCK and
   the HM-gate skip applies.
+
+
+## 15:05 KST — numeric graphics_id resolution implemented (fast_server)
+
+- `tools/fast_server.py`: new `_atlas_hm_graphics(location_name, x, y)` reads
+  `custom-rust/knowledge/02_world_atlas_518.json` maps[*].hm_obstacles and resolves a
+  numeric runtime graphics id at a coordinate to the atlas graphics name.
+  `_reconciled_ps_format` unmatched-runtime branch now: if graphics_id is numeric,
+  resolve via atlas before building the merged object.
+- Probe in WSL: (24,4) -> OBJ_EVENT_GFX_BREAKABLE_ROCK, (24,5) -> same, (13,5) -> None.
+- Validation replay from stage_02_start.state (1200 iters, tracer): steps 2235,
+  battles 3 — the replay did NOT reach the tunnel this time (nondeterministic:
+  wandered Rustboro/Petalburg/Route104/Littleroot) → no tunnel-state validation yet.
+- Next: re-run validation replay (or refreeze + Group A restart).

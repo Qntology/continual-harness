@@ -51,7 +51,38 @@ def _runtime_objects_untrusted(runtime):
     return all(str(o.get("source") or "").startswith("iwram_scan") for o in runtime)
 
 
+_ATLAS_HM_CACHE = None
+
+
+def _atlas_hm_graphics(location_name, x, y):
+    """Resolve a numeric runtime graphics_id at (x, y) via the world atlas
+    hm_obstacles table (e.g. 86 at (24,4) -> OBJ_EVENT_GFX_BREAKABLE_ROCK)."""
+    global _ATLAS_HM_CACHE
+    try:
+        if _ATLAS_HM_CACHE is None:
+            import os
+            root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            path = os.path.join(root, "custom-rust", "knowledge", "02_world_atlas_518.json")
+            with open(path, "r", encoding="utf-8") as f:
+                _ATLAS_HM_CACHE = json.load(f).get("maps", {})
+        try:
+            pm = _ps.ROM_TO_PORYMAP_MAP.get(location_name)
+        except Exception:
+            pm = None
+        for key in (pm, location_name):
+            m = _ATLAS_HM_CACHE.get(key) if key else None
+            if not m:
+                continue
+            for h in m.get("hm_obstacles") or []:
+                if h.get("x") == x and h.get("y") == y and h.get("graphics_id"):
+                    return h.get("graphics_id")
+    except Exception:
+        return None
+    return None
+
+
 def _reconciled_ps_format(*args, **kwargs):
+    location_name = args[0] if args else kwargs.get("location_name")
     runtime = kwargs.get("runtime_object_events")
     if runtime is None and len(args) >= 5:
         runtime = args[4]
@@ -125,10 +156,15 @@ def _reconciled_ps_format(*args, **kwargs):
                     # Only template/gobject-verified runtime objects may add
                     # an unmatched object to the map.
                     continue
+                gid = robj.get("graphics_id", "")
+                if isinstance(gid, (int, float)):
+                    resolved = _atlas_hm_graphics(location_name, rx, ry)
+                    if resolved:
+                        gid = resolved
                 merged = {
                     "x": rx,
                     "y": ry,
-                    "graphics_id": robj.get("graphics_id", ""),
+                    "graphics_id": gid,
                     "movement_type": robj.get("movement_type", ""),
                     "trainer_type": "TRAINER_TYPE_NONE",
                     "range_x": 0,
