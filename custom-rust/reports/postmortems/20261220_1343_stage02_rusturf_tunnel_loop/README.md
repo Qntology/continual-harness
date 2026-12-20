@@ -195,3 +195,22 @@ produces battle_move/fight and sometimes only advance), and handle HM-locked obj
 - **Next**: resolve numeric graphics_id (e.g. match runtime object local_id to the
   static object's named graphics_id, or a numeric→name table) so hm_gate_mask sees
   the rock; and instrument battle_nonmenu_streak to see why the probe never fires.
+
+
+## 15:05 KST — numeric graphics_id 86 root cause located
+
+- `tools/fast_server.py::_reconciled_ps_format` merges runtime object events into the
+  porymap object list. For an unmatched runtime object it builds
+  `{"x","y","graphics_id": robj.get("graphics_id") ...}` — the **numeric** runtime
+  graphics id (86) — so the Rust ObjInfo gets `graphics_id = ""` (as_str fails) and
+  `hm_gate_mask("") == 0`.
+- In RusturfTunnel the map.json has two named breakable rocks: (24,5) local_id 2 and
+  (24,4) object index 7 → local_id "8" (build_json_map assigns 1-based idx when
+  local_id is null). The static (24,4) entry is not in the reconciled object list
+  (flag filter / match path), and the unmatched runtime object local_id 8 at (24,4)
+  is merged with numeric graphics 86 → the Interact goal `obj:RUSTURFTUNNEL:24,4`.
+- Atlas confirms: hm_obstacles RusturfTunnel = (24,5) & (24,4), HM06_ROCK_SMASH,
+  graphics OBJ_EVENT_GFX_BREAKABLE_ROCK.
+- Next: resolve numeric graphics ids in the fast_server merge (coordinate lookup in the
+  static map objects or atlas hm_obstacles), so hm_gate_mask sees BREAKABLE_ROCK and
+  the HM-gate skip applies.
