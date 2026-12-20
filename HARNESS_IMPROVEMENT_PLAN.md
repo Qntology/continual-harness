@@ -669,3 +669,12 @@ New guards must be registered with blast radius and expiry condition.
   stage_06 the epoch stayed 29 → after the first bump the gym stayed broken
   (virtual=3 at re-entry, 11 later) → objs=0 → exit loop.
 - pp-app 153/153. Replay: `.../20261221_0550_stage06_freshvisit/`.
+
+### Replay progress (06:13)
+
+- With the reset there are no more `SDS_EMPTY map=FORTREECITYGYM` lines
+  (candidates exist again); 16 gym entries before step 3784 → left → no gym
+  entry for ~9000 steps → 6 more entries (13126, 13433, 13775, …), each
+  ~45 steps → exit.
+- So the reset prevents the objs=0 collapse but the same bump at (4,19)
+  recurs → still 5 badges (lv47, epoch 29), replay still running.
