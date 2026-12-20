@@ -793,3 +793,20 @@ New guards must be registered with blast radius and expiry condition.
   not model rotating gates: it marks the gate tile as a virtual obstacle and
   gives up. Next: model/rotate gates (or at least don't treat a bump on a
   gate tile as a permanent wall).
+
+### Rotating gate mechanics (from pokeemerald rotating_gate.c)
+
+- `CheckForRotatingGatePuzzleCollision(direction, x, y)`: for each gate whose
+  4x4 area (gateX-2..gateX+1, gateY-2..gateY+1) contains (x,y):
+  `rotationInfo = RotatingGate_GetRotationInfo(direction, x-gateX+2, y-gateY+2)`
+  (4 tables 4x4: N/S/W/E → GATE_ROT_CW/ACW(arm, longArm) or NONE).
+  - if rotationInfo != NONE and the gate HasArm(arm): if CanRotate → rotate
+    (animation) → return FALSE (collision stays NONE → the player moves);
+    else return TRUE → COLLISION_ROTATING_GATE (blocked).
+- Gate orientations live in **VAR_TEMP_0** (byte array); the state does not
+  expose VAR_* or the gate sprites → the runtime cannot see orientations.
+- Fortree gate data (rotating_gate.c): 8 gates with shape/orientation.
+  Runtime has no rotating-gate support (grep: no 'rotat'/'gate' in pp-app).
+- Next options: (a) port the gate model (config + orientation from RAM),
+  (b) generic push-retry heuristic (on bump try approaching the gate from
+  other sides instead of marking a permanent virtual obstacle).
