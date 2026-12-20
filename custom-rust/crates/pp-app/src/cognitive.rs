@@ -522,7 +522,14 @@ impl CognitiveManager {
                     // target may help it escape. Routine cap-change decisions
                     // stay advisory and never reach this branch.
                     boost[5] += 0.25 * gm * adv;
-                    if gm > 0.16 {
+                    // The sweep-damp (0.15) is meant for routine advice. On a
+                    // stall/blocked recovery ask it must not hide the target:
+                    // stage_06 Route120 (room_pend frontier → sweep_damp 0.15,
+                    // conf 0.942, hp 96%) gave gm=0.15 < 0.16 → macro_target
+                    // None → d_macro=99 → SDS kept picking the Ancient Tomb
+                    // warp while COG_PLAN said GOTO_MAP:FORTREECITYGYM.
+                    let gm_recover = conf_scale * healthy_scale * arena_damp;
+                    if gm_recover > 0.16 {
                         macro_target = sg.target_map.clone();
                     }
                 } else {

@@ -574,3 +574,18 @@ New guards must be registered with blast radius and expiry condition.
   macro row is not winning on Route120.
 - Earlier in this replay: Fortree Gym entered at ~? and left at 1206, then
   Route120/121, Pokemon Daycare, etc.
+
+## 04:10 KST — stage_06: macro_target was None (sweep_damp 0.15 < 0.16 gate)
+
+- COG_PLAN 25409 `ev=stall opt=GOTO_MAP:FORTREECITYGYM conf=0.942
+  macro_allowed=true`, but the following SDS_CANDS at ROUTE120 shows
+  `macro=None d_macro=99` → SDS keeps picking the ANCIENTTOMB warp (win_r=4).
+  At ROUTE121 the same macro was `Some("FORTREECITYGYM") d_macro=3`.
+- In `cognitive.rs::sds_row_bias` GOTO_MAP branch: `gm = eff * arena_damp`,
+  `eff = conf_scale * healthy_scale * sweep_damp`; `sweep_damp = 0.15` when
+  `protect_sweep` (room_pend != none || room_exit_blocked) → gm = 0.15 is just
+  below the `gm > 0.16` gate → `macro_target = None`.
+- Fix: gate with `gm_recover = conf_scale * healthy_scale * arena_damp`
+  (without the routine sweep damp) inside the `allow_macro_target` recovery
+  branch. pp-app 153/153. Replay:
+  `.../20261221_0410_stage06_macrorecover/`.
