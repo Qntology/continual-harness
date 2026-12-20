@@ -269,3 +269,20 @@ New guards must be registered with blast radius and expiry condition.
   8765, max-iters 14000) → `custom-rust/reports/dev_replays/20261220_1938_stage02_arena_exhaustion/`.
   New helper: `tools/dev_replay_stage.py` (writes only to --out; never touches
   frozen_model_set / stage_clear_counts).
+
+## 20:03 KST — stage_02 replay: arena loop gone, macro directive erased by local ledger
+
+- Track D replay (arena fix) at step 6632 was still looping: COG_PLAN chose
+  `GOTO_MAP:PETALBURGCITYHOUSE2` 15× but the SDS never got there.
+- At step 5745 (Littleroot Town): `macro=Some("PETALBURGCITYHOUSE2") d_macro=5`,
+  `SDS_PICK win_r=4 ... BRENDANSHOUSE1F top1=0.010 top2=0.010 n=3`. Every
+  candidate had saturated at the 0.01 floor: `candidate_sds_adjustment` applies
+  the local no-progress ledger to all rows, so each macro edge on a multi-hop
+  route (revisiting maps → `progressed=false`) got mult 0.15 / friction 0.35
+  and the row-5 macro score (~0.63) clamped to 0.01.
+- Change (`sds_nav.rs`): `SdsChoiceSnapshot.macro_directed` (winner row 5);
+  `observe_outcome` skips the no-progress reject for macro-directed choices;
+  row 5 is exempt from the local ledger multiplier/friction at scoring time.
+  New test `macro_directed_choice_is_exempt_from_no_progress_ledger`;
+  pp-app 153/153.
+- Replay #2: `custom-rust/reports/dev_replays/20261220_2003_stage02_macro_ledger/`.

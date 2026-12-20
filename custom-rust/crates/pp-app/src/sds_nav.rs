@@ -25,6 +25,11 @@ pub const TAU_ACTIVE: f32 = 0.08;
 pub struct SdsChoiceSnapshot {
     pub scope_primary: String,
     pub cand_key: String,
+    /// The winner came from the macro-directive row (row 5). Following an
+    /// explicit multi-hop macro target through revisited maps must not be
+    /// punished by the local no-progress ledger (it would poison the whole
+    /// route to the target until every candidate saturates at the 0.01 floor).
+    pub macro_directed: bool,
 }
 
 #[derive(Debug)]
@@ -76,9 +81,19 @@ impl SdsNavState {
     }
 
     pub fn record_selected(&mut self, scope_primary: String, cand_key: String) {
+        self.record_selected_directed(scope_primary, cand_key, false);
+    }
+
+    pub fn record_selected_directed(
+        &mut self,
+        scope_primary: String,
+        cand_key: String,
+        macro_directed: bool,
+    ) {
         self.last_choice = Some(SdsChoiceSnapshot {
             scope_primary,
             cand_key,
+            macro_directed,
         });
     }
 
@@ -90,6 +105,9 @@ impl SdsNavState {
         self.ledger.record_seen(&sc, &snap.cand_key);
         if progressed {
             self.ledger.record_baseline(&sc, "progress", 1.0);
+        } else if snap.macro_directed {
+            // Following the active macro directive is intentional: do not
+            // record a local no-progress rejection for it.
         } else {
             self.ledger
                 .record_reject(&sc, &snap.cand_key, "no_progress");
@@ -2198,7 +2216,15 @@ pub fn select_goal_sds(
             }
             let v = raw[r][c_idx];
             if v >= 0.0 && v.is_finite() {
-                raw[r][c_idx] = (row_weights[r] * v * mult - friction).clamp(0.01, 1.0);
+                // The local no-progress ledger discounts locally repeated
+                // choices, but it must not erase the global macro directive:
+                // a multi-hop route revisits maps without local progress, and
+                // once every candidate saturates at the 0.01 floor the agent
+                // sweeps houses forever (stage_02 replay 19:57: Littleroot
+                // Town, macro=PETALBURGCITYHOUSE2, top1=top2=0.010, picked a
+                // house). Row 5 keeps its raw macro score.
+                let (mult_r, friction_r) = if r == 5 { (1.0, 0.0) } else { (mult, friction) };
+                raw[r][c_idx] = (row_weights[r] * v * mult_r - friction_r).clamp(0.01, 1.0);
             }
         }
     }
@@ -2353,7 +2379,7 @@ pub fn select_goal_sds(
             }
         }
     }
-    sds.record_selected(scope_primary, winner.key.clone());
+    sds.record_selected_directed(scope_primary, winner.key.clone(), win_r == 5);
     sds.last_routing = Some(routing);
     sds.last_tie_gap = top_gap;
     Some((winner.goal.clone(), winner.key.clone(), routing, top_gap))
@@ -2529,6 +2555,35 @@ mod tests {
         assert_ne!(
             d1, d0,
             "Ledger friction must switch away from zero-progress loop edge"
+        );
+    }
+
+    #[test]
+    fn macro_directed_choice_is_exempt_from_no_progress_ledger() {
+        let mut sds = SdsNavState::new();
+        let scope = "SCOPE#c0".to_string();
+        let key = "SCOPE->border:up:NEXT".to_string();
+        for _ in 0..4 {
+            sds.record_selected_directed(scope.clone(), key.clone(), true);
+            sds.observe_outcome(false, "SCOPE", "NEXT");
+        }
+        let (mult, friction) = sds.candidate_sds_adjustment(&scope, &key);
+        assert_eq!(
+            (mult, friction),
+            (1.0, 0.0),
+            "macro-directed travel through revisited maps must not be penalized"
+        );
+        assert!(sds.last_choice.is_none());
+
+        // The same scope/key chosen locally (not via row 5) is still discounted.
+        for _ in 0..4 {
+            sds.record_selected(scope.clone(), key.clone());
+            sds.observe_outcome(false, "SCOPE", "NEXT");
+        }
+        let (mult2, friction2) = sds.candidate_sds_adjustment(&scope, &key);
+        assert!(
+            mult2 < 1.0 || friction2 > 0.0,
+            "local no-progress rejection must still discount the candidate"
         );
     }
 

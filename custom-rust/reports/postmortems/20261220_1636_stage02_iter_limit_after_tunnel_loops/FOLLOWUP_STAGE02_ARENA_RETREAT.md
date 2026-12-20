@@ -61,3 +61,30 @@ Not official evidence until the report is PASS (badges=2, wd=0).
   houses (visit counts 3+). Macro row 5 (weight 0.98) is weaker than the local
   Interact/sweep row for house candidates.
 - Replay still running at the time of writing; result not yet claimed.
+- Replay stopped at step 6632 (still cycling Littleroot houses). Log:
+  `custom-rust/reports/dev_replays/20261220_1938_stage02_arena_exhaustion/stage_02_replay.log`.
+
+## Next change — macro directive must survive the local ledger (20:03 KST)
+
+At step 5745 (Littleroot Town) the log shows
+`SDS_PICK ... win_r=4 key=LITTLEROOTTOWN->warp:1:LITTLEROOTTOWNBRENDANSHOUSE1F@5,8
+top1=0.010 top2=0.010 n=3 macro=Some("PETALBURGCITYHOUSE2")` and
+`SDS_CANDS ... d_macro=5 ... ROUTE101`.
+
+Every candidate is saturated at the 0.01 floor. `candidate_sds_adjustment`
+applies the local no-progress ledger to **all** rows: following a multi-hop
+macro route revisits maps without local progress (`vc_now>1`), so each chosen
+macro edge gets `record_reject(no_progress)` → `mult→0.15`, `friction→0.35` →
+the row-5 macro candidate (`0.94/(1+0.08*(d_macro+1)+0.004*path_len) ≈ 0.63`)
+clamps to 0.01. The directive is erased exactly when it is needed.
+
+Change in `sds_nav.rs`:
+- `SdsChoiceSnapshot.macro_directed` (winner row == 5). `observe_outcome` skips
+  the no-progress reject for macro-directed choices.
+- Row 5 is exempt from the local ledger multiplier/friction at scoring time
+  (raw macro score kept; other rows unchanged).
+- New test `macro_directed_choice_is_exempt_from_no_progress_ledger`;
+  `cargo test -p pp-app` 153/153 pass.
+
+Replay (dev port 8101, shared JEV 8765, max-iters 14000):
+`custom-rust/reports/dev_replays/20261220_2003_stage02_macro_ledger/`.
