@@ -510,3 +510,18 @@ New guards must be registered with blast radius and expiry condition.
   `dev_replay_stage.py --sds-debug-match <substr>` pass it to the WSL server.
 - pp-app 153/153. Replay: `.../20261221_0310_stage05_sdsdebug/` with
   `--sds-debug-match PETALBURGCITYGYM` to see the gym candidate scores.
+
+### stage_05 SDS debug replay — warp 7,14 is a candidate but ties and never wins
+
+- The debug match has to be set in the **worker** env (pp-app runs SDS), not
+  the WSL server env — fixed (`751324a`). Replay `.../20261221_0305_stage05_sdsdebug/`.
+- After the 4,16 trainer battle all 5 room warps score the same:
+  warp:24 0.8337, **warp:25 0.8451**, warp:26 0.8337, warp:27 0.8451,
+  **warp:32 @7,14 0.8451** → `SDS_PICK ... top1=0.845 top2=0.845 n=5`.
+  The LAPJV/centered tie-break picks warp:25.
+- warp:32 appears in SDS_SCORE 7 times but is **never picked** (0 SDS_PICK).
+  The pick sequence after the battle: w25 → obj4,42 → w20 → w10 → obj4,81 →
+  w8 → w4 → w2 → w3 → w5 → w0 (city exit) → obj4,94 → w15 → obj4,68 →
+  w19 → w18 → w14 → w7 → … → leaves at 1525.
+- So the top door is reachable and scored, but an equal-score tie is resolved
+  arbitrarily (LAPJV) and never rotates to warp:32.
