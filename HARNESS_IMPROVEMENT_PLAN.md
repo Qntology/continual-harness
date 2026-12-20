@@ -867,3 +867,21 @@ New guards must be registered with blast radius and expiry condition.
 - So the SDS candidate scoring does not know gate reachability (the plain
   A* from the gate-side positions fails) → the exit wins by 0.013.
   Next: make the SDS candidate scoring gate-aware.
+
+## 09:00 KST — gate-aware SDS candidate scoring
+
+- rotating_gate.rs: `reachable_distances` (BFS over (x,y,orientations) → min
+  steps per tile) + thread-local `current_orientations` (pilot sets it each
+  step from state.game.temp_vars).
+- sds_nav.rs `enumerate_candidates`: when the map has gates and orientations
+  → `gate_dist` computed once; object candidate path_len/reachability now
+  comes from gate_dist (instead of astar) → objects behind gates become
+  candidates.
+- Replay `.../20261221_0910_stage06_gatesds/` (from (4,19)): SDS_CANDS n=9
+  (was 6); SDS picks 15,21 / 4,14 / 5,17 → trainers 10,10 / 9,8 → at step
+  1039 goal **Interact (15,3) Winona** (previously never reachable).
+- BUT: step 10 → after interacting trainer (4,23) from (4,22): scr=dialog
+  with empty dialog text for ~990 steps (no battle) → candidates collapse
+  (n=2 → exit warp) → leaves the gym again.
+- Next: investigate the dialog stall at (4,22) (screen=dialog, text='', no
+  battle) — screen classifier false positive or a prompt.

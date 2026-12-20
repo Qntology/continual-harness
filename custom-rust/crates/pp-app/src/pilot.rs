@@ -3066,6 +3066,16 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
             }
         }
         let mut st = self.client.get_state()?;
+        // Refresh the rotating-gate orientations from VAR_TEMP_0..3
+        // (state.game.temp_vars) for the gate-aware SDS candidate scoring.
+        if let Some(arr) = st.pointer("/game/temp_vars").and_then(|v| v.as_array()) {
+            let tv: Vec<i64> = arr.iter().filter_map(|v| v.as_i64()).collect();
+            if tv.len() >= 4 {
+                crate::rotating_gate::set_current_orientations(Some(
+                    crate::rotating_gate::orientations_from_temp_vars(&tv),
+                ));
+            }
+        }
         let (fw, fh, frgb) = if let Some(b64) = st["visual"]["screenshot_base64"]
             .as_str()
             .filter(|s| !s.is_empty())

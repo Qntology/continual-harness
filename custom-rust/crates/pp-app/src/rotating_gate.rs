@@ -91,6 +91,21 @@ pub fn orientations_from_temp_vars(temp_vars: &[i64]) -> Vec<u8> {
     out
 }
 
+thread_local! {
+    static CURRENT_ORIENTATIONS: std::cell::RefCell<Option<Vec<u8>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The pilot refreshes this from `state.game.temp_vars` every step; the SDS
+/// candidate enumeration reads it for gate-aware reachability.
+pub fn set_current_orientations(v: Option<Vec<u8>>) {
+    CURRENT_ORIENTATIONS.with(|c| *c.borrow_mut() = v);
+}
+
+pub fn current_orientations() -> Option<Vec<u8>> {
+    CURRENT_ORIENTATIONS.with(|c| c.borrow().clone())
+}
+
 pub fn has_arm(shape: u8, orientation: u8, arm_info: u8) -> bool {
     let arm = arm_info / 2;
     let is_long = arm_info % 2;
@@ -243,6 +258,71 @@ pub fn plan_path(
     }
     out.reverse();
     Some(out)
+}
+
+/// Gate-aware reachability from `start` (BFS over (x,y,orientations)): the
+/// minimum number of moves to every reachable tile, across all orientations.
+pub fn reachable_distances(
+    gates: &[Gate],
+    orientations: &[u8],
+    start: (i32, i32),
+    walkable: &dyn Fn(i32, i32) -> bool,
+    ledge: &dyn Fn(i32, i32) -> Option<usize>,
+    max_states: usize,
+) -> std::collections::HashMap<(i32, i32), usize> {
+    use std::collections::{HashMap, HashSet, VecDeque};
+    let deltas: [(i32, i32); 4] = [(0, -1), (0, 1), (-1, 0), (1, 0)];
+    type St = (i32, i32, Vec<u8>);
+    let mut dist: HashMap<(i32, i32), usize> = HashMap::new();
+    let start_st: St = (start.0, start.1, orientations.to_vec());
+    let mut seen: HashSet<St> = HashSet::new();
+    seen.insert(start_st.clone());
+    let mut q: VecDeque<(St, usize)> = VecDeque::new();
+    q.push_back((start_st, 0));
+    while let Some((st, d)) = q.pop_front() {
+        if seen.len() > max_states {
+            break;
+        }
+        let (x, y, ref ori) = st;
+        dist.entry((x, y)).or_insert(d);
+        for dir in 0..4usize {
+            let (dx, dy) = deltas[dir];
+            let (tx, ty) = (x + dx, y + dy);
+            if !walkable(tx, ty) {
+                continue;
+            }
+            let ns: St = if ledge(tx, ty) == Some(dir) {
+                let (lx, ly) = (tx + dx, ty + dy);
+                if !walkable(lx, ly) {
+                    continue;
+                }
+                (lx, ly, ori.clone())
+            } else if ledge(tx, ty).is_some() {
+                continue;
+            } else {
+                match gate_check(gates, ori, dir, tx, ty, &|ax, ay| !walkable(ax, ay)) {
+                    MoveOutcome::Blocked { .. } => continue,
+                    MoveOutcome::Free => (tx, ty, ori.clone()),
+                    MoveOutcome::Rotated { gate, clockwise } => {
+                        let mut no = ori.clone();
+                        let n = no.len();
+                        if n > gate {
+                            no[gate] = if clockwise {
+                                (no[gate] + 1) % 4
+                            } else {
+                                (no[gate] + 3) % 4
+                            };
+                        }
+                        (tx, ty, no)
+                    }
+                }
+            };
+            if seen.insert(ns.clone()) {
+                q.push_back((ns, d + 1));
+            }
+        }
+    }
+    dist
 }
 
 #[cfg(test)]

@@ -638,6 +638,38 @@ fn enumerate_candidates(
     let mut dbg_obj_tried = 0usize;
     let mut dbg_obj_hit = 0usize;
     let eff_blk = graph.effective_blocked_tiles();
+    // Rotating-gate maps: the plain astar cannot see through the gates, so
+    // objects behind them look unreachable and the exit warp wins. Use the
+    // gate model's state-space BFS for object reachability / path length.
+    let gate_dist: Option<HashMap<(i32, i32), usize>> =
+        crate::rotating_gate::gates_for_map(&map.map_key).and_then(|gates| {
+            let ori = crate::rotating_gate::current_orientations()?;
+            if ori.len() < gates.len() {
+                return None;
+            }
+            let walkable = |x: i32, y: i32| -> bool {
+                map.cell(x, y).is_some_and(LiveMapData::is_walkable_tile)
+                    && !eff_blk.contains(&(map.map_key.clone(), x, y))
+                    && !map.real_objects().iter().any(|o| (o.x, o.y) == (x, y))
+            };
+            let ledge = |x: i32, y: i32| -> Option<usize> {
+                match map.cell(x, y) {
+                    Some('↓') => Some(1),
+                    Some('↑') => Some(0),
+                    Some('←') => Some(2),
+                    Some('→') => Some(3),
+                    _ => None,
+                }
+            };
+            Some(crate::rotating_gate::reachable_distances(
+                &gates,
+                &ori,
+                map.player,
+                &walkable,
+                &ledge,
+                20000,
+            ))
+        });
     let entry = graph.entry_tile.get(&map.map_key).copied();
     let grind_mode = graph.any_arena_needs_grind(ctx.party_lv);
 
@@ -815,18 +847,23 @@ fn enumerate_candidates(
             {
                 continue;
             }
-            dbg_obj_tried += 1;
-            if let Some(p) = astar_exact_field(
-                map,
-                (ax, ay),
-                &eff_blk,
-                ctx.avoid_grass,
-                Some(&graph.visit_heat),
-                Some(&graph.blocked_moves),
-            ) {
-                dbg_obj_hit += 1;
-                let d = p.len();
-                if best_for_o.as_ref().is_none_or(|(_, bd, _)| d < *bd) {
+                dbg_obj_tried += 1;
+                let astar_len = astar_exact_field(
+                    map,
+                    (ax, ay),
+                    &eff_blk,
+                    ctx.avoid_grass,
+                    Some(&graph.visit_heat),
+                    Some(&graph.blocked_moves),
+                )
+                .map(|p| p.len());
+                let d_opt = match &gate_dist {
+                    Some(gd) => gd.get(&(ax, ay)).copied(),
+                    None => astar_len,
+                };
+                if let Some(d) = d_opt {
+                    dbg_obj_hit += 1;
+                    if best_for_o.as_ref().is_none_or(|(_, bd, _)| d < *bd) {
                     best_for_o = Some((
                         !is_blocking_obj,
                         d,
