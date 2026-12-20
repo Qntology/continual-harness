@@ -2230,8 +2230,12 @@ pub fn select_goal_sds(
     }
 
     if std::env::var_os("PP_NAV_DEBUG").is_some() {
+        // Debug score dump. Default stays the original ROUTE104 filter; a replay
+        // can widen it with PP_SDS_DEBUG_MATCH=<map or key substring> (or "*").
+        let dbg_match =
+            std::env::var("PP_SDS_DEBUG_MATCH").unwrap_or_else(|_| "ROUTE104".to_string());
         for (i, c) in cands.iter().enumerate() {
-            if c.key.contains("ROUTE104") {
+            if dbg_match == "*" || c.key.contains(&dbg_match) || map.map_key.contains(&dbg_match) {
                 eprintln!(
                     "[SDS_SCORE map={} key={} path={} raw={:?} rw={:?}]",
                     map.map_key,

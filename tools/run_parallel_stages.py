@@ -188,13 +188,13 @@ def start_jev_server(port: int, vram_mode: str, jev_preset: str, log_dir: Path) 
     raise TimeoutError(f"Timed out waiting for shared jev-serve on port {port}")
 
 
-def start_wsl_servers(ports: list[int], initial_load_state: str, log_dir: Path) -> list[tuple[int, subprocess.Popen[bytes], Any]]:
+def start_wsl_servers(ports: list[int], initial_load_state: str, log_dir: Path, extra_env: str = "") -> list[tuple[int, subprocess.Popen[bytes], Any]]:
     """Spawn one 50x turbo WSL server process per loopback port."""
     servers: list[tuple[int, subprocess.Popen[bytes], Any]] = []
     for port in ports:
         log_f = open(log_dir / f"server_{port}.log", "w", encoding="utf-8", errors="replace")
         bash_cmd = (
-            f"cd {WSL_ROOT} && PYTHONPATH=. HAS_DIRECT_OBJECTIVES=1 "
+            f"cd {WSL_ROOT} && PYTHONPATH=. HAS_DIRECT_OBJECTIVES=1 {extra_env} "
             f"exec /opt/pokevenv/bin/python -u tools/fast_server.py "
             f"--game emerald --port {port} --no-ocr --load-state {initial_load_state}"
         )

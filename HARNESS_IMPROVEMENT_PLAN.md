@@ -486,3 +486,27 @@ New guards must be registered with blast radius and expiry condition.
 - COG_PLAN 1227/1429/1489 ev=blocked/stall → `opt=SWEEP_ROOM` 0.96 → walked
   out to PETALBURGCITY at 1525.
 - Later visits: no battles; SDS re-picks the defeated trainers (see above).
+
+### Reachability check (round 14)
+
+- BFS on the gym ascii from (4,17) after the battle: 59 reachable tiles and
+  (7,14) IS reachable (the top door is not geometrically blocked).
+- Edge creation in `observe_map`: each observation recomputes the warp list
+  (astar from the current player position) and appends new edges
+  (`if !exists { entry.push(e) }`). So warp:32 likely exists — edge ids only
+  show up in the log when picked, and the SDS_SCORE debug print is filtered by
+  `c.key.contains("ROUTE104")` (sds_nav.rs), so there is no gym score trace.
+- Arrival: jump at 901 from (1,53) to (7,20) — entered via the right-bottom
+  warp pair (7,21)/(6,21), walked to (4,17).
+- So the remaining question is scoring: after the trainer battle SDS picked
+  warp:25 (2,21) among the room's warps. Next: widen the SDS_SCORE debug
+  filter (env-driven) to get gym scores.
+
+## 03:10 KST — env-driven SDS_SCORE debug + stage_05 debug replay
+
+- `sds_nav.rs`: the SDS_SCORE dump filter is now `PP_SDS_DEBUG_MATCH`
+  (default still ROUTE104; "*" = all; matches candidate key or map key).
+- `run_parallel_stages.start_wsl_servers(..., extra_env="")` and
+  `dev_replay_stage.py --sds-debug-match <substr>` pass it to the WSL server.
+- pp-app 153/153. Replay: `.../20261221_0310_stage05_sdsdebug/` with
+  `--sds-debug-match PETALBURGCITYGYM` to see the gym candidate scores.

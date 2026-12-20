@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -40,6 +41,8 @@ def main() -> int:
     ap.add_argument("--watch-match", default=None)
     ap.add_argument("--shot-interval", type=float, default=0.25)
     ap.add_argument("--shot-max", type=int, default=200)
+    ap.add_argument("--sds-debug-match", default=None,
+                    help="widen the SDS_SCORE debug dump (PP_SDS_DEBUG_MATCH)")
     a = ap.parse_args()
 
     out = a.out if a.out.is_absolute() else R.ROOT / a.out
@@ -61,7 +64,12 @@ def main() -> int:
             jev_proc, jev_log = R.start_jev_server(
                 a.jev_port, "jev-only", "zena", out
             )
-        servers = R.start_wsl_servers([a.port], a.state, out)
+        extra_env = (
+            "PP_SDS_DEBUG_MATCH=" + shlex.quote(a.sds_debug_match)
+            if a.sds_debug_match
+            else ""
+        )
+        servers = R.start_wsl_servers([a.port], a.state, out, extra_env=extra_env)
         # Read-only state/action tracer (same tool as the Track R runner) so a
         # failed interaction can be diagnosed from the recorded dialog text and
         # action sources instead of guessing from NAV_DEBUG alone.
