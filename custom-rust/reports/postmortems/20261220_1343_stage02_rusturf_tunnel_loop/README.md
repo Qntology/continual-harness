@@ -171,3 +171,27 @@ fix the battle-menu classifier / vis_in_battle exit.
 **Next**: make the battle menu classification robust (the same code path sometimes
 produces battle_move/fight and sometimes only advance), and handle HM-locked objects
 (breakable rock without Rock Smash) as blocked instead of a target.
+
+
+## 15:00 KST — fixes attempted + validation replay
+
+- sds_nav.rs: object loop now also skips HM-gated field obstacles when the HM is not
+  owned (`LiveMapData::hm_gate_mask(o) != 0 && !caps.is_hm_obstacle_ready(o)`) so a
+  breakable rock can never be an Interact goal.
+- pilot.rs: `advance_battle_nonmenu` probe: when `battle_nonmenu_streak >= 12` and
+  `% 7 == 0`, send [Up, Left, A] as `model_battle_fight_probe` (luma classifier may
+  miss the action menu).
+- cargo test -p pp-app: 159 passed, 0 failed. release rebuilt.
+- Validation replay from stage_02_start.state (1200 iters, PP_NAV_DEBUG + tracer):
+  steps 2243, battles_seen 12, tunnel 112 NAV_DEBUG samples; **grunt won** (runtime
+  objects: grunt removed 1501, Peeko 1512, item ball 1585); max x in tunnel 13.
+  - After the win the rock goal `obj:RUSTURFTUNNEL:24,4` still appeared 75 times →
+    the HM-gate skip did NOT apply to this object: it is a runtime object with
+    **numeric graphics_id 86** (ObjInfo.graphics_id is parsed via `as_str()` → "" for
+    numbers) → hm_gate_mask("") = 0.
+  - `model_battle_fight_probe` actions: 0 (the probe condition never hit; the streak
+    must have been reset by intermittent menu classifications).
+  - No clear improvement vs the previous replay (which also won the grunt).
+- **Next**: resolve numeric graphics_id (e.g. match runtime object local_id to the
+  static object's named graphics_id, or a numeric→name table) so hm_gate_mask sees
+  the rock; and instrument battle_nonmenu_streak to see why the probe never fires.

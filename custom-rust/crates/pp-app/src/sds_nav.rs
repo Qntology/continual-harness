@@ -738,6 +738,14 @@ fn enumerate_candidates(
         if ctx.caps.is_some_and(|caps| caps.is_hm_obstacle_ready(o)) {
             continue;
         }
+        // An HM-gated field obstacle whose HM is not owned cannot be cleared:
+        // never keep it as an Interact target (3b enumerates it once ready).
+        if ctx
+            .caps
+            .is_some_and(|caps| LiveMapData::hm_gate_mask(o) != 0 && !caps.is_hm_obstacle_ready(o))
+        {
+            continue;
+        }
         let is_live_npc = o.movement_type == "VISUAL_LIVE_NPC";
         // Skip hidden static templates on previously traversed tiles, but never drop a currently observed live NPC
         let walked_on = (o.x, o.y) == map.player

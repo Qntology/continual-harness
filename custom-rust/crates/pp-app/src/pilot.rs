@@ -1626,6 +1626,17 @@ impl<'a> RustPilot<'a> {
         if self.steps < self.evo_protect_until {
             return self.send_and_wait(&[Button::A; 4], Some(4), Some(4), "model_battle_evo_a");
         }
+        if self.battle_nonmenu_streak >= 12 && self.battle_nonmenu_streak % 7 == 0 {
+            // Long non-menu streak in battle: the luma-based action-menu classifier
+            // can miss a menu (borderline luma). Probe the FIGHT sequence; if the
+            // action menu is up this opens the moves menu.
+            return self.send_and_wait(
+                &[Button::Up, Button::Left, Button::A],
+                Some(4),
+                Some(8),
+                "model_battle_fight_probe",
+            );
+        }
         if self.battle_nonmenu_streak >= 6 && self.battle_nonmenu_streak % 3 == 0 {
             self.send_and_wait(&[Button::B], Some(4), Some(20), "model_battle_unstick_b")?;
             self.send_and_wait(&[Button::A], Some(4), Some(14), "model_battle_unstick_a")
