@@ -383,3 +383,13 @@ New guards must be registered with blast radius and expiry condition.
 - Next: stop a dungeon-with-trainers from becoming an arena_retreat target
   (e.g. require heal_committed/whiteout, or expire the retreat after a
   re-entry without badge progress).
+
+## 23:58 KST — arena retreat requires a recovery trip (heal or whiteout)
+
+- Replay #6: trace shows RUSTURF TUNNEL entered 6+ times, no Pokemon Center
+  visit after the tunnel; `rw[2]=1.0`, COG_PLAN 21678 GOTO_MAP:RUSTURFTUNNEL.
+- Change `pilot.rs`: the retreat insert condition now requires
+  `heal_committed || arena_whiteouts.contains_key(prev_map)` (dropped the
+  `pending_object_maps` branch). A retreat = trip to recover and retry, not
+  "objects pending". pp-app 153/153.
+- Replay #7: `.../20261220_2358_stage02_retreat_tighten/` (watch-match DEWFORD).

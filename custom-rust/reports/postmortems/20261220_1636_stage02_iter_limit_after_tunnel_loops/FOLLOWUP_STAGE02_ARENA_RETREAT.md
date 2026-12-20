@@ -207,3 +207,24 @@ SailingIntro talk is lost after its first page; a retry reaches the
 SailBothDeliveries msgbox which the checkpoint replay proved sails to Dewford.
 pp-app 153/153. Replay #6:
 `custom-rust/reports/dev_replays/20261220_2308_stage02_dialog_retry/`.
+
+### Replay #6 — the tunnel arena-retreat returned (epoch 32)
+
+- At step 21.5k: epoch stayed 32, Lv28, no Dewford; `rw[2]=1.0` and
+  COG_PLAN 21678 `opt=GOTO_MAP:RUSTURFTUNNEL` 0.422. Trace locations show
+  RUSTURF TUNNEL entered 6+ times; no Pokemon Center visit after the tunnel
+  (no heal trip).
+- Cause: after tunnel battles `battled_inside=true` and `pending_object_maps`
+  still contains the tunnel (un-interacted NPCs) → the retreat condition
+  `(heal_committed || pending_object_maps)` was true → `arena_retreat_maps`
+  re-inserted after the epoch clear.
+
+## 23:58 KST — retreat = recovery trip only (replay #7)
+
+`pilot.rs` arena-retreat insert: replace the `pending_object_maps` branch with
+`heal_committed || arena_whiteouts.contains_key(prev_map)` (together with the
+`battled_inside || whiteout` requirement already added). A retreat means a trip
+to recover and retry (heal or whiteout), not merely "some object is pending";
+a trainer-filled dungeon (arena_like) re-entered on pending objects loops.
+pp-app 153/153. Replay #7:
+`custom-rust/reports/dev_replays/20261220_2358_stage02_retreat_tighten/`.

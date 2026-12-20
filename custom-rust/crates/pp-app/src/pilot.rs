@@ -4372,8 +4372,14 @@ impl<'a> RustPilot<'a> {
                             && cur_badges <= self.gym_badges_at_entry
                             && (battled_inside
                                 || self.graph.arena_whiteouts.contains_key(&prev_map))
+                            // A retreat is a trip to recover and retry (heal or
+                            // whiteout), not merely "some object is still
+                            // pending". A trainer-filled dungeon (arena_like)
+                            // re-entered on pending objects loops forever:
+                            // stage_02 replay #6, Rusturf Tunnel 4859→21780,
+                            // COG_PLAN 21678 GOTO_MAP:RUSTURFTUNNEL, rw[2]=1.0.
                             && (self.heal_committed
-                                || self.graph.pending_object_maps.contains(&prev_map))
+                                || self.graph.arena_whiteouts.contains_key(&prev_map))
                         {
                             self.graph.arena_retreat_maps.insert(prev_map.clone());
                             self.graph.visit_counts.remove(&prev_map);
