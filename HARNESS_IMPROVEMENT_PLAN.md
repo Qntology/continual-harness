@@ -525,3 +525,15 @@ New guards must be registered with blast radius and expiry condition.
   w19 → w18 → w14 → w7 → … → leaves at 1525.
 - So the top door is reachable and scored, but an equal-score tie is resolved
   arbitrarily (LAPJV) and never rotates to warp:32.
+
+### Follow-up: the tie is actually broken by path length
+
+- 1114 (after battle): SDS_PICK is again `obj:PETALBURGCITYGYM:4,16` (0.960) —
+  the defeated trainer is re-picked (dialog retry/epoch clear).
+- 1806: `SDS_PICK ... warp:24@1,21 top1=0.845 top2=0.834 n=5`. Scores there:
+  warp:24 0.8451 (path 6), warp:25 0.261 (path 5, already used),
+  warp:26 0.8225 (path 8), warp:27 0.8337 (path 7),
+  **warp:32 0.8116 (path 9)** → the shorter path wins.
+- So the row-2 "unvisited component" value falls with path length; the top
+  door (7,14) always loses to nearer unvisited warps. The agent explores the
+  nearest unvisited rooms first and leaves the gym before warp:32 ever wins.
