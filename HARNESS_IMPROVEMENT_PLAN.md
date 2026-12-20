@@ -312,3 +312,14 @@ New guards must be registered with blast radius and expiry condition.
 - Next bottleneck: Briney interaction does not trigger the Dewford sail
   (Yes/No prompt handling / interaction confirmation). Replay still running
   (step 9214, back in Rusturf Tunnel). No PASS yet.
+
+## 21:16 KST — dev replay diagnostics: tracer + target-map state watcher
+
+- `tools/dev_replay_stage.py` now also launches `tools/trace_stage_state.py`
+  (state/action JSONL in the replay out dir) — replay #3 had no action trace, so
+  the Briney interaction could not be inspected (no `scr=dialog` after 7400,
+  no `ev=yes_no` COG_PLAN, only 3 steps between Interact goal and exit).
+- `tools/watch_and_save_state.py`: polls `/state` and on a location substring
+  POSTs `/save_state` (memory_lock-wrapped) to capture a checkpoint at the
+  target map. Watcher started on replay #3 port 8101 for "BRINEYS HOUSE"
+  (`.../20261220_2045_stage02_heal_arena/briney_house_*.state`).
