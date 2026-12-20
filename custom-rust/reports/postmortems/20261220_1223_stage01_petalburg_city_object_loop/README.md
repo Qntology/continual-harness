@@ -65,3 +65,32 @@ find what marks the edge blocked; check whether the border edge is even in `cand
 - Fix at the owning layer (candidate generation / scoring / blocked-edge cause), not a
   stage-specific branch.
 - Re-run the replay; then re-freeze and restart Track R Group A.
+
+
+## 12:50 KST — border-edge diagnostics (Track D replay diag3, 800 iters)
+
+Instrumentation added (PP_NAV_DEBUG): `[SDS_CANDS ... border=[...]]`, `[SDS_SCORE ...]`,
+`[SDS_PICK ...]`, `[EDGE_BLOCKED ...]`.
+
+- Border candidates exist: `PETALBURGCITY->border:left:ROUTE104` path 10-33, raw row4 ~0.70;
+  `blocked_edges` stays 0 (only WALLYSHOUSE warp got blocked once).
+- Early Petalburg visits: local warp targets win (top1 0.858 House1, 0.850 PC, 0.854 Mart,
+  0.778 Gym, 0.779 Wally); ROUTE104 picked 0 times (22 picks).
+- After buildings are cleared: step 1276 `SDS_PICK win_r=4 key=...border:left:ROUTE104
+  top1=0.698 top2=0.306` (picked 3 times). The player walks toward (0,12).
+- At (8,10)/(8,11)/(8,12)/(8,13) a **story coord trigger** fires: VAR_PETALBURG_CITY_STATE == 0
+  → `PetalburgCity_EventScript_ShowGymToPlayer` (gym boy) → `scr=dialog` → player is walked to
+  the gym entrance (pos (15,10)) → COG_PLAN picks another macro (OLDALETOWNHOUSE1) → leaves.
+- The trigger repeats because VAR_PETALBURG_CITY_STATE is still 0. It advances only inside
+  Petalburg Gym (talk to Norman → Wally scene → setvar VAR_PETALBURG_CITY_STATE, 2).
+- Inside PETALBURGCITYGYM the NAV_DEBUG goals are `None` 13 / exit 9 (22 samples): SDS never
+  selects an Interact goal for Norman → goal=None → unbox → exit.
+
+**Revised cause**: the ROUTE104 border edge is fine (it wins once buildings are cleared). The
+real gate is the Petalburg story state: the ShowGymToPlayer coord trigger intercepts the path
+to Route 104 until VAR_PETALBURG_CITY_STATE advances, and that requires talking to Norman
+inside the gym, where SDS currently has goal=None.
+
+**Next**: instrument why `select_goal_sds` returns None inside Petalburg Gym (candidate
+enumeration: objects/counters/frontier?), then fix the owning layer (interaction candidate
+generation / line-of-sight / arena handling).

@@ -1315,6 +1315,27 @@ pub fn select_goal_sds(
     ctx: &SdsDecisionCtx<'_>,
 ) -> Option<(ExploreGoal, String, Routing, f32)> {
     let cands = enumerate_candidates(graph, map, ctx);
+    if std::env::var_os("PP_NAV_DEBUG").is_some() {
+        let border: Vec<String> = cands
+            .iter()
+            .filter_map(|c| match &c.kind {
+                CandKind::Edge { edge, .. }
+                    if matches!(edge.kind, DynamicEdgeKind::Border { .. }) =>
+                {
+                    Some(format!("{}|path={}", edge.edge_id, c.path_len))
+                }
+                _ => None,
+            })
+            .collect();
+        eprintln!(
+            "[SDS_CANDS map={} n={} border={:?} blocked_edges={} macro={:?}]",
+            map.map_key,
+            cands.len(),
+            border,
+            graph.blocked_edges.len(),
+            ctx.macro_target
+        );
+    }
     let map_has_fresh_frontier = !map.has_service_counter()
         && !graph.completed_map_keys.contains(&map.map_key)
         && !graph.cleared_minor_rooms.contains(&map.map_key)
@@ -2135,6 +2156,21 @@ pub fn select_goal_sds(
         }
     }
 
+    if std::env::var_os("PP_NAV_DEBUG").is_some() {
+        for (i, c) in cands.iter().enumerate() {
+            if c.key.contains("ROUTE104") {
+                eprintln!(
+                    "[SDS_SCORE map={} key={} path={} raw={:?} rw={:?}]",
+                    map.map_key,
+                    c.key,
+                    c.path_len,
+                    (0..6).map(|r| raw[r][i]).collect::<Vec<_>>(),
+                    row_weights
+                );
+            }
+        }
+    }
+
     // Filter out completely inactive rows so `double_center_with_none` stats only include active intents
     let active_row_ids: Vec<usize> = (0..6)
         .filter(|&r| raw[r].iter().any(|&v| v.is_finite() && v >= 0.0))
@@ -2224,6 +2260,18 @@ pub fn select_goal_sds(
             .then_some(Testimony::Tie { top_gap }),
     };
     let routing = route(&sit);
+    if std::env::var_os("PP_NAV_DEBUG").is_some() {
+        eprintln!(
+            "[SDS_PICK map={} win_r={} key={} top1={:.3} top2={:.3} n={} macro={:?}]",
+            map.map_key,
+            win_r,
+            cands[win_c].key,
+            top1,
+            top2,
+            cands.len(),
+            ctx.macro_target
+        );
+    }
     let winner = &cands[win_c];
     if std::env::var_os("PP_NAV_DEBUG").is_some()
         && indoor_ns

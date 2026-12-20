@@ -1913,6 +1913,9 @@ impl DynamicWorldGraph {
     }
 
     pub fn mark_edge_blocked(&mut self, edge_id: String) {
+        if std::env::var_os("PP_NAV_DEBUG").is_some() {
+            eprintln!("[EDGE_BLOCKED {edge_id}]");
+        }
         self.blocked_edges.insert(edge_id);
     }
 
