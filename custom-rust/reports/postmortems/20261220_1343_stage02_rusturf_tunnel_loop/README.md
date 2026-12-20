@@ -145,3 +145,29 @@ based signals, or make the luma rule robust) and/or the vis_in_battle exit rule.
 **Next**: rerun a replay with action tracing (trace_stage_state) to capture the battle
 action sources in this replay, confirm whether the menu classification ever fires, and
 fix the battle-menu classifier / vis_in_battle exit.
+
+
+## 14:35 KST — traced 1200-iter replay: grunt battle CAN be won; menu classification is flaky
+
+- rerun with `tools/trace_stage_state.py` alongside PP_NAV_DEBUG (trace jsonl):
+  steps 2550, battles_seen 18, cog 8. Tunnel 1042 → 1681 → Route114 Fossil Maniac's
+  House 1815 → Route116 1994 → RUSTURF TUNNEL ALT 2231 (re-entered).
+- tunnel action sources: battle_advance 465, nav_obj 212, **battle_move 50**, nav_edge 38,
+  **battle_fight 33**, dialog_a 15, battle_run 12, face 6, interact 6, overworld_unstick 4,
+  battle_submenu_escape 3, warp_push 1.
+- **This replay WON the grunt battle**: runtime_objects grunt (6,14,5) removed at step
+  1229, Peeko (7,14,4) at 1239, item ball at 1311; max x in tunnel = 23.
+- VIS_BATTLE at step 1000: `bl=0.60 br=0.89 wf=0.40` → action-menu condition
+  (bl<0.62 && br>=0.62) TRUE → battle_fight/move chosen → battle won. (The live run's
+  grunt battle never produced battle_move/fight → flaky menu classification, borderline
+  luma.)
+- After the win goals: rock obj:24,4 (146), item ball 30,2 (41), exit Route116 (16),
+  item 3,1 (15), Peeko 11, grunt 6, Verdanturf warp 5 → the breakable rock at (24,4)
+  blocks the way to Verdanturf and needs Rock Smash (HM06; inventory has only HM01) →
+  the stage wanders, leaves at 1681, Route114 → Route116 → tunnel again at 2231.
+- So after the grunt win the next gate is the Rock Smash rock; the stage needs the
+  story route back to Rustboro (Devon Corp) instead of the blocked tunnel.
+
+**Next**: make the battle menu classification robust (the same code path sometimes
+produces battle_move/fight and sometimes only advance), and handle HM-locked objects
+(breakable rock without Rock Smash) as blocked instead of a target.
