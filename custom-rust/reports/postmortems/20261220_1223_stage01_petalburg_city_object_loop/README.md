@@ -94,3 +94,32 @@ inside the gym, where SDS currently has goal=None.
 **Next**: instrument why `select_goal_sds` returns None inside Petalburg Gym (candidate
 enumeration: objects/counters/frontier?), then fix the owning layer (interaction candidate
 generation / line-of-sight / arena handling).
+
+
+## 13:15 KST — ROOT CAUSE FOUND & FIXED: PetalburgCity_Gym_Lobby conditional selector
+
+`[SDS_EMPTY]` in the gym: `dims=9x8 objs=8 obj_walked=0 obj_interacted=0 obj_tried=0
+obj_hit=0 edges=2 eff_blk=2 warps=2` — `obj_tried=0`: no object adjacency was ever
+walkable because the grid was a 9x8 window while the 8 objects had absolute y=107..16.
+
+Cause: `utils/mapping/ascii_map_loader.py` `CONDITIONAL_SELECTORS["PetalburgCity_Gym"]`
+→ `_select_petalburg_gym(badge_count<4)` → `"PetalburgCity_Gym_Lobby"` override
+(9x8 ascii, offset_y=105, 1 Norman object at (4,3)). `build_json_map_for_llm` then
+returned that lobby grid; runtime objects (8, absolute) were reconciled in, so the
+grid/objects coordinate systems disagreed → candidate enumeration = 0 → goal=None.
+
+Fix: removed the conditional selector entry (real 9x113 gym map is used for all
+badge counts). Probe after fix: dims 9x113, 11 objects, 38 warps, ascii 113 lines.
+
+Validation (Track D replay from the 12:23 stop state, PP_NAV_DEBUG=1):
+- 300 iters: gym SDS_CANDS n=3/2/4 (was 0); SDS picks
+  `Interact { target: (4,108), face: Up, key: "obj:PETALBURGCITYGYM:4,107" }` (Norman),
+  dialog at step 362, exits.
+- 600 iters (`stage_01_replay_gymfix600.log/json`): steps 1318, badges 0, battles 3,
+  cog 2. Transitions ... 961 PETALBURGCITY → 986 HOUSE2 → 1008 → 1039 WALLYSHOUSE →
+  1066 → **1109 ROUTE104** (first time in Track R; route 104 was never reached before
+  the fix) → 1141 Mr Briney's house → VIS_BATTLE at 1142 → max-iters reached.
+- So the ShowGymToPlayer trigger no longer blocks the west exit: the gym interaction
+  advances the story state.
+
+Next: refreeze (new manifest) and restart Track R Group A.

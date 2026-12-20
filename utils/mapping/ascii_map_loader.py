@@ -432,9 +432,14 @@ def _select_petalburg_gym(badge_count: int = 0, **kwargs) -> Optional[str]:
 
 
 # Map selectors: original_name -> function(badge_count, ...) -> alternate_name or None
-CONDITIONAL_SELECTORS: Dict[str, Callable[..., Optional[str]]] = {
-    "PetalburgCity_Gym": _select_petalburg_gym,
-}
+#
+# The old badge_count-based "PetalburgCity_Gym_Lobby" selector was removed:
+# with badge_count < 4 it replaced the real 9x112 gym map with a synthetic
+# 9x8 lobby whose object coordinates stayed absolute, so SDS candidate
+# enumeration returned 0 inside the gym (goal=None, no Norman interaction;
+# stage_01 postmortem 20261220_1223). Use the real map data for all badge
+# counts.
+CONDITIONAL_SELECTORS: Dict[str, Callable[..., Optional[str]]] = {}
 
 
 # =============================================================================

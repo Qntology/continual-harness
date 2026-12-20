@@ -606,6 +606,10 @@ fn enumerate_candidates(
     ctx: &SdsDecisionCtx<'_>,
 ) -> Vec<SdsCand> {
     let mut cands = Vec::new();
+    let mut dbg_obj_walked = 0usize;
+    let mut dbg_obj_interacted = 0usize;
+    let mut dbg_obj_tried = 0usize;
+    let mut dbg_obj_hit = 0usize;
     let eff_blk = graph.effective_blocked_tiles();
     let entry = graph.entry_tile.get(&map.map_key).copied();
     let grind_mode = graph.any_arena_needs_grind(ctx.party_lv);
@@ -745,10 +749,12 @@ fn enumerate_candidates(
                     .unwrap_or(0.0)
                     > 0.0);
         if walked_on {
+            dbg_obj_walked += 1;
             continue;
         }
         let key = DynamicWorldGraph::obj_key(&map.map_key, o);
         if graph.interacted_keys.contains(&key) {
+            dbg_obj_interacted += 1;
             continue;
         }
         let is_stationary_item = o.movement_type == "MOVEMENT_TYPE_NONE"
@@ -774,6 +780,7 @@ fn enumerate_candidates(
             {
                 continue;
             }
+            dbg_obj_tried += 1;
             if let Some(p) = astar_exact_field(
                 map,
                 (ax, ay),
@@ -782,6 +789,7 @@ fn enumerate_candidates(
                 Some(&graph.visit_heat),
                 Some(&graph.blocked_moves),
             ) {
+                dbg_obj_hit += 1;
                 let d = p.len();
                 if best_for_o.as_ref().is_none_or(|(_, bd, _)| d < *bd) {
                     best_for_o = Some((
@@ -1304,6 +1312,26 @@ fn enumerate_candidates(
         }
     }
 
+    if cands.is_empty() && std::env::var_os("PP_NAV_DEBUG").is_some() {
+        eprintln!(
+            "[SDS_EMPTY map={} pos={:?} dims={}x{} objs={} obj_walked={} obj_interacted={} obj_tried={} obj_hit={} edges={} eff_blk={} virtual={} blocked_moves={} visited_heat={} warps={}]",
+            map.map_key,
+            map.player,
+            map.width,
+            map.height,
+            map.real_objects().len(),
+            dbg_obj_walked,
+            dbg_obj_interacted,
+            dbg_obj_tried,
+            dbg_obj_hit,
+            graph.edges.get(&map.map_key).map_or(0, |v| v.len()),
+            eff_blk.len(),
+            graph.virtual_obstacles.len(),
+            graph.blocked_moves.len(),
+            graph.visit_heat.len(),
+            map.warps.len()
+        );
+    }
     cands
 }
 
