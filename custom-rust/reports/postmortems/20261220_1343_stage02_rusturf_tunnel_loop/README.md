@@ -92,3 +92,29 @@ COG_PLAN picks already-visited maps (Petalburg Woods) and the loop repeats.
 B (battle_advance) and RUN instead of FIGHT/move, so the battle stalls/ends without a win;
 the grunt stays and is marked interacted. Fix the battle-screen decision (or the
 post-battle retry) — instrument a battle-screen replay to see the classification.
+
+
+## 14:25 KST — battle-menu classification path (code reading)
+
+- `in_battle` used by the action dispatch is `self.vis_in_battle` (vision state
+  machine `step_vis_in_battle`), not the RAM `battle_info`.
+- `is_battle_action_menu` = in_battle && !forced_switch && !is_clear_ow &&
+  `vis.bottom_left_luma < 0.62 && vis.bottom_right_luma >= 0.62`.
+  `is_battle_moves_menu` = in_battle && ... `vis.bottom_white_frac >= 0.35 &&
+  bottom_left_luma >= 0.62 && bottom_right_luma >= 0.62`.
+- If in_battle but neither menu flag → `advance_battle_nonmenu()` → B×8
+  (`model_battle_advance`), with an unstick B/A every 3rd when nonmenu streak ≥ 6.
+- Example from the stage_01 diag3 replay: `[VIS_BATTLE step=983 ev=enter
+  vscr=battle_root proto=battle_fight sc=1.00 m=0.72 bl=0.58 br=0.58 wf=0.00 ...]`
+  → at battle entry neither menu condition holds (br=0.58 < 0.62, wf=0) → advance.
+  Menu classification only happens later when the luma pattern changes.
+- Grunt battle window: battle_advance 102, nav_edge 81 (vis_in_battle toggling to
+  false → overworld nav path ran during the battle), battle_run 7, battle_move 0,
+  battle_fight 0. → the action-menu/moves-menu classification never fired.
+- `step_vis_in_battle` also exits to false when `pos_changed` or `loc_changed`
+  (battle_anchor_moved), which may explain the mixed nav_edge actions.
+- VIS_BATTLE lines are gated by PP_NAV_DEBUG; the live Group A run did not set it.
+
+**Next**: replay with PP_NAV_DEBUG until a grunt battle occurs and capture the
+VIS_BATTLE values; then fix the battle menu classifier (prefer proto/screen_family
+based signals, or make the luma rule robust) and/or the vis_in_battle exit rule.
