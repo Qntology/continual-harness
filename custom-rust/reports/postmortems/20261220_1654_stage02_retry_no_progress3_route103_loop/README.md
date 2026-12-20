@@ -34,3 +34,22 @@
 - Analyze NAV_DEBUG logs around step 3958-4411 (candidate count collapse to n=1 in
   Route 103; macro None; topo T5_stall_recovery) — why the candidate set is empty in
   Route 103 and why no new targets remain.
+
+
+## 16:55 KST — candidate collapse diagnosis (NAV_DEBUG logs)
+
+- Route103 SDS_CANDS sequence: n=1 (border down OLDALETOWN path 13), n=2, n=1 (path 22),
+  n=0, n=0, ..., n=1 (border down path 4). Border list only ever contains
+  `ROUTE103->border:down:OLDALETOWN`; SDS_PICK top1 declines 0.492 -> 0.575 -> 0.533 ->
+  0.503 -> 0.010 (n=1).
+- Atlas Route103 connections: down -> MAP_OLDALE_TOWN (offset 0), **right ->
+  MAP_ROUTE110 (offset -60)**; warp (45,6) Altering Cave.
+- `ROUTE110` never appears anywhere in the stage_02 log (0 matches) -> the right border
+  edge to Route 110 was never in the candidate set (likely `find_border_to_offset_filtered`
+  returned None: right-border tiles unreachable/not walkable, offset -60 clamps anchor to
+  (79,0)); only the Oldale border remains -> Route103 <-> Oldale loop, n=0/1 candidates.
+- EDGE_BLOCKED in the run: only PETALBURGCITYGYM warps (2) — Route110 border was not
+  blocked, it was absent.
+
+**Next**: check `observe_map` connection-edge creation for Route103 right border
+(offset -60) and why no border candidate exists (walkability/reachability at x=79).
