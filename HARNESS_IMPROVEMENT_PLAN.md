@@ -359,3 +359,16 @@ New guards must be registered with blast radius and expiry condition.
 - Change: clear `arena_retreat_maps` in the epoch-advance block; test asserts
   STALERETREAT is cleared by `observe_map(&town, 11)`. pp-app 153/153.
 - Replay #5: `.../20261220_2235_stage02_epoch_retreat/` (watch-match DEWFORD).
+
+## 23:05 KST — replay #5: epoch clear works; grace sees no second msgbox → dialog retry
+
+- Briney house visit 14465-14514: `rw=[0,0,0,1,0.88,0]` (arena row gone via the
+  epoch clear). Peeko → Briney 0.904 → around the table → 14494 interact A +
+  dialog_a (WaitUpPeeko, 1 page) → dialog gone.
+- dialog grace held 12 iterations / ~2.35 s (12 NAV_DEBUG at step 14495, all
+  scr=field_overworld): the second msgbox never appeared → sidestep → left.
+- Change: one dialog retry per object (`finish_obj_interact`): after the first
+  opened dialog (tries==1) do not mark interacted; the second dialog (tries>=2)
+  or third failed try marks it. The checkpoint replay proved the second talk
+  (flag already set → SailBothDeliveries) sails to Dewford.
+  pp-app 153/153. Replay #6: `.../20261220_2308_stage02_dialog_retry/`.

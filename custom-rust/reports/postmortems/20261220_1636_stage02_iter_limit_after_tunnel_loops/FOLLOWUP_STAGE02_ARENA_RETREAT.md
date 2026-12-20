@@ -183,3 +183,27 @@ pp-app 153/153.
 
 Replay #5 from stage_02_start:
 `custom-rust/reports/dev_replays/20261220_2235_stage02_epoch_retreat/`.
+
+### Replay #5 — epoch clear works, Briney reached, grace sees no second msgbox
+
+- At the Briney house visit (14465-14514) the matrix was
+  `rw=[0,0,0,1,0.88,0]` — the epoch clear removed the arena row. Peeko 0.870 →
+  Briney 0.904 → walked around the table (14477-14492) → 14494 `model_interact`
+  A + `model_dialog_a` A (one page, WaitUpPeeko).
+- `dialog_grace_iters=12` held the pilot for ~2.35 s (12 NAV_DEBUG lines at
+  step 14495, all `scr=field_overworld`) — the second msgbox never appeared.
+  Then `model_overworld_sidestep` + walk away. Dewford 0.
+- So the gap theory was wrong: after the first page the follow-up msgbox does
+  not show within the grace. The checkpoint experiment showed that a *second
+  talk* (FLAG_MR_BRINEY_SAILING_INTRO already set) goes through
+  SailBothDeliveries and sails to Dewford.
+
+## 23:08 KST — one dialog retry per object (replay #6)
+
+Change `pilot.rs::finish_obj_interact`: after the first opened dialog
+(`tries == 1`) do NOT mark the object interacted — allow one more talk. The
+second dialog (`tries >= 2`) or the third failed try marks it. Rationale: the
+SailingIntro talk is lost after its first page; a retry reaches the
+SailBothDeliveries msgbox which the checkpoint replay proved sails to Dewford.
+pp-app 153/153. Replay #6:
+`custom-rust/reports/dev_replays/20261220_2308_stage02_dialog_retry/`.

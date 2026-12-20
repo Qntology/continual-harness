@@ -2193,7 +2193,14 @@ impl<'a> RustPilot<'a> {
                 }
             }
         }
-        if opened || *tries >= 3 {
+        // One dialog retry: a short msgbox can be the first of two consecutive
+        // msgboxes (Briney SailingIntro: WaitUpPeeko -> ItsYouLetsSailToDewford
+        // MSGBOX_YESNO). The pilot may sample the gap and walk away, so do not
+        // permanently mark the object interacted after the first dialog — allow
+        // one more talk. The second dialog (or the third failed try) marks it.
+        let dialog_done = opened && *tries >= 2;
+        let failed_done = !opened && *tries >= 3;
+        if dialog_done || failed_done {
             self.graph.mark_interacted(obj_key, indoor_room);
             self.graph.sds.observe_outcome(opened, map_key, map_key);
         } else {
