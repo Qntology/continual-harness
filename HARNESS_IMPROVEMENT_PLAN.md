@@ -178,3 +178,8 @@ New guards must be registered with blast radius and expiry condition.
   (goal TraverseEdge ROUTE116@4,10, stuck=3, 182 wild-battle states; at (4,6) wild battle 6063-6126,
   after battle retreats right). stage_03 fresh PASS (1/9); stage_01 reached Rustboro Gym.
   Postmortem: custom-rust/reports/postmortems/20261220_1525_stage02_rusturf_tunnel_after_grunt_loop/.
+
+- 2026-12-20 15:54 KST — **stage_01 PASSED** in Track R Group A (4th run, manifest b6f25919):
+  Stone badge, Marshtomp Lv16, money 8836 → official 2/9 (22.2%, with stage_03).
+  Same review #11: stage_02 no_progress_3 (Littleroot houses loop) → Group A stopped for postmortem:
+  custom-rust/reports/postmortems/20261220_1555_stage02_littleroot_houses_loop/.

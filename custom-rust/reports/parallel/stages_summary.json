@@ -1,12 +1,12 @@
 {
   "schema": "parallel-stages-summary/1",
-  "stages_passed": 1,
+  "stages_passed": 2,
   "stages_total": 3,
   "all_passed": false,
   "auto_stopped": 0,
-  "total_wall_clock_s": 1047.85,
+  "total_wall_clock_s": 1260.35,
   "clear_counts": {
-    "stage_01": 0,
+    "stage_01": 1,
     "stage_02": 0,
     "stage_03": 1,
     "stage_04": 0,
@@ -31,26 +31,43 @@
         "cognitive_fallbacks": 0,
         "cognitive_hits_live": 1,
         "cognitive_hits_vulkan": 0,
-        "in_game_60fps_s": 228.65,
+        "in_game_60fps_s": 228.22,
         "is_champion": false,
         "offset_frames": 0,
         "passed": true,
         "saved_next_state": "custom-rust/reports/parallel/cleared_stage_03.state",
         "schema": "stage-run/1",
         "stage": "stage_03",
-        "steps": 1660,
+        "steps": 1648,
         "vision_watchdog_triggers": 0,
-        "wall_clock_s": 127.21
+        "wall_clock_s": 123.99
       }
     },
     {
       "stage": "stage_01",
       "port": 8001,
-      "rc": 4294967295,
-      "passed": false,
+      "rc": 0,
+      "passed": true,
       "auto_stopped": false,
       "stall_reason": null,
-      "report": null
+      "report": {
+        "badges": 1,
+        "battles_seen": 28,
+        "cognitive_calls": 9,
+        "cognitive_fallbacks": 0,
+        "cognitive_hits_live": 9,
+        "cognitive_hits_vulkan": 0,
+        "in_game_60fps_s": 1587.25,
+        "is_champion": false,
+        "offset_frames": 0,
+        "passed": true,
+        "saved_next_state": "custom-rust/reports/parallel/cleared_stage_01.state",
+        "schema": "stage-run/1",
+        "stage": "stage_01",
+        "steps": 8125,
+        "vision_watchdog_triggers": 0,
+        "wall_clock_s": 1086.52
+      }
     },
     {
       "stage": "stage_02",

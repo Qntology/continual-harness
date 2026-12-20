@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-20T16:00:00+09:00",
+  "stage": "stage_02",
+  "signature": "littleroot_houses_loop_after_stage01_pass",
+  "layer": "planning_sds",
+  "trigger": "no_progress_3: reviews #9 (15:50:35, step 4514), #10 (15:52:33, step 4949), #11 (15:54:14, step 5284) all no strict progress; decision stop_group. Same review: stage_01 PASSED (Stone badge) -> official 2/9 (22.2%)",
+  "evidence": [
+    "custom-rust/reports/postmortems/20261220_1555_stage02_littleroot_houses_loop/review_snapshot_latest.json",
+    "custom-rust/reports/postmortems/20261220_1555_stage02_littleroot_houses_loop/stage_02_trace.jsonl",
+    "custom-rust/reports/postmortems/20261220_1555_stage02_littleroot_houses_loop/stage_02.log",
+    "custom-rust/reports/postmortems/20261220_1555_stage02_littleroot_houses_loop/stage_02.state",
+    "custom-rust/reports/postmortems/20261220_1555_stage02_littleroot_houses_loop/stage_01.json",
+    "custom-rust/reports/postmortems/20261220_1555_stage02_littleroot_houses_loop/manual_reviews.jsonl",
+    "custom-rust/reports/postmortems/20261220_1555_stage02_littleroot_houses_loop/frozen_model_set.json"
+  ],
+  "hypothesis": "After step 4500 stage_02 cycles Littleroot Town: MAYS HOUSE 2F 161 states, LITTLEROOT TOWN 137, BRENDANS HOUSE 2F 112, MAYS HOUSE 1F 72, BIRCHS LAB 63, BRENDANS HOUSE 1F 63. No new map since 4500; Combusken Lv22 hp67 money 3228 unchanged. COG_PLAN stall 5149: GOTO_MAP:PETALBURGCITYHOUSE1 conf 0.253 (low confidence, already visited). Possibly cleared_minor_rooms / epoch_exhausted_rooms suppression not applied to these houses.",
+  "reproduction": ["pending"],
+  "reproduction_result": "pending",
+  "fix": [],
+  "tests": {"debug": "not run (no change)", "release": "not run (no change)", "pp_model": "not run (no change)", "replay": "pending"},
+  "binary_sha256": "ab2ae01aaeb4662fe8916665ccc074421e27d9c7de2843c2ce68c8056baa49df",
+  "manifest_sha256": "b6f25919fb28d422ff58f0fdfc32178794c6e0c80fcb17c1a9a46b55d7f6c7ec",
+  "counts_reset": false,
+  "validation_result": "stage_01 PASSED (Stone), stage_03 PASSED -> official 2/9 (22.2%); stage_02 stopped at no_progress_3",
+  "follow_up": [
+    "Replay from stop state with PP_NAV_DEBUG + tracer: inspect SDS picks / cleared_minor_rooms for Littleroot houses.",
+    "Fix owning layer; re-freeze; restart Group A."
+  ]
+}
