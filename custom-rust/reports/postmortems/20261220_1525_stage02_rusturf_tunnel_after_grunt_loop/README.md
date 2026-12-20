@@ -53,3 +53,19 @@ exit path.
   before/after the wild battle; check whether the battle-exit path resets the goal and
   whether `blocked_moves`/virtual obstacles after a wild battle block the descent.
 - Fix the owning layer; re-freeze; restart Group A.
+
+
+## 15:35 KST — replay from the locked stop state (PP_NAV_DEBUG + tracer, 400 iters)
+
+- report: steps 771, battles_seen 5, cog 1.
+- The replay **escaped the tunnel**: transitions (0 RUSTURFTUNNEL) → 138 ROUTE116 →
+  377 RUSTBOROCITY → 411 GYM → 495 → 502 HOUSE1 → 560 DEVONCORP1F → 631 2F → 695 3F
+  → 751/752 2F/3F → 766/767 3F.
+- So from the stop state the exit was reached quickly (138 steps). The tunnel loop is
+  intermittent: it appears tied to wild-battle interruptions around (4,6) plus goal
+  re-planning (goal flips between exit TraverseEdge ROUTE116@4,10 and Interact Wanda
+  25,4). Replay did not reproduce the loop.
+- Goals in replay: TraverseEdge RUSTBOROCITY border (20), VERDANTURFTOWN warp (18),
+  VERDANTURFTOWN border via ROUTE116 (18), Interact Devon Corp 3F (18), heal Devon
+  Corp 1F (17), None 17, Rustboro Gym (15) …
+- No code change this round.
