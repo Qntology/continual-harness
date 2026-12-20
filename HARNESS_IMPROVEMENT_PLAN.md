@@ -646,3 +646,16 @@ New guards must be registered with blast radius and expiry condition.
 - So the very first bump is the UP move from (4,19) to (4,18) — a normal
   floor metatile (519). Suspicious: false-positive stuck detection (e.g. a
   lagging state read) rather than a real wall.
+
+### stuck counter details (round 22)
+
+- `should_count_stuck(has_dl, last_action_was_move) = !has_dl || last_action_was_move`.
+- `step_once`: `if last_xy == obs_xy { stuck += 1 }`; then
+  `stuck >= 3 && last_action_was_move && prev_move_dir == last_dir && !has_dl
+  && …` → `mark_virtual_obstacle` (tile ahead) + `mark_blocked_move` +
+  `active_goal = None` (pilot.rs ~4480-4516).
+- No pending-move / wait-for-settle logic was found in pilot.rs (no
+  pending_move field) — a state read that lags after sending a move can
+  increment `stuck`.
+- `virtual_obstacles` / `blocked_moves` persist across map visits (SDS_EMPTY
+  virtual=3 at re-entry) and are cleared only on epoch advance / unbox paths.
