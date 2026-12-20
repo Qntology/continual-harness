@@ -228,3 +228,21 @@ to recover and retry (heal or whiteout), not merely "some object is pending";
 a trainer-filled dungeon (arena_like) re-entered on pending objects loops.
 pp-app 153/153. Replay #7:
 `custom-rust/reports/dev_replays/20261220_2358_stage02_retreat_tighten/`.
+
+### Replay #7 — tighten works partially; retreat re-inserted via heal_committed
+
+- rw[2] was 0 after the tunnel (tighten works) but `arena_retreat_maps` was
+  re-inserted at the tunnel exit (step 11453) because `heal_committed` was
+  true there (hp<0.95 during the battles; it is a dynamic "party needs heal"
+  flag, not a "healing trip" flag).
+- At the Briney house visit 12547-12568 `rw[2]=0.98` was back:
+  obj 0.831 vs exit-warp 0.881 → exit again, no Briney talk. Dewford 0.
+
+## 00:40 KST — cap: one retreat re-entry per epoch (replay #8)
+
+`pilot.rs` arena exit: if the run leaves an arena that is ALREADY in
+`arena_retreat_maps` without badge progress, drop the retreat and put the
+arena into `epoch_exhausted_rooms` (also clear pending objects). So an arena
+gets at most one retreat retry per epoch.
+pp-app 153/153. Replay #8:
+`custom-rust/reports/dev_replays/20261221_0040_stage02_retreat_cap/`.

@@ -4396,6 +4396,17 @@ impl<'a> RustPilot<'a> {
                                 !k.starts_with(&obj_prefix) && !k.starts_with(&wander_prefix)
                             });
                         } else if self.graph.arena_retreat_maps.contains(&prev_map)
+                            && cur_badges <= self.gym_badges_at_entry
+                        {
+                            // A retreat re-entry that still produced no badge
+                            // progress: stop retreating to the same arena this
+                            // epoch. stage_02 replay #7: Rusturf Tunnel retreat
+                            // was set at 11453, and at the Briney house 12547
+                            // rw[2]=0.98 was back (exit warp 0.881 > Briney 0.831).
+                            self.graph.arena_retreat_maps.remove(&prev_map);
+                            self.graph.epoch_exhausted_rooms.insert(prev_map.clone());
+                            self.graph.pending_object_maps.remove(&prev_map);
+                        } else if self.graph.arena_retreat_maps.contains(&prev_map)
                             && !self.heal_committed
                             && !self.graph.pending_object_maps.contains(&prev_map)
                         {

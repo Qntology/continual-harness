@@ -393,3 +393,15 @@ New guards must be registered with blast radius and expiry condition.
   `pending_object_maps` branch). A retreat = trip to recover and retry, not
   "objects pending". pp-app 153/153.
 - Replay #7: `.../20261220_2358_stage02_retreat_tighten/` (watch-match DEWFORD).
+
+## 00:40 KST — replay #7: retreat re-inserted via heal_committed → cap one retry per epoch
+
+- After the tunnel the arena row was 0, but `arena_retreat_maps` was
+  re-inserted at the tunnel exit (11453) because `heal_committed` is a dynamic
+  "party needs heal" flag (hp<0.95), not a "healing trip" flag.
+- Briney house 12547-12568: `rw[2]=0.98` again → obj 0.831 vs exit 0.881 →
+  exit again. Dewford 0.
+- Change: arena exit while already in `arena_retreat_maps` without badge
+  progress → drop the retreat, put the arena in `epoch_exhausted_rooms`, clear
+  pending objects (one retreat retry per epoch). pp-app 153/153.
+- Replay #8: `.../20261221_0040_stage02_retreat_cap/`.
