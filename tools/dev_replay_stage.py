@@ -47,6 +47,8 @@ def main() -> int:
                     help="tracer: save the full /state JSON while location contains this substring")
     ap.add_argument("--full-state-pos", default=None,
                     help="tracer: x,y — also save the full /state JSON when the player is at this position")
+    ap.add_argument("--save-state-pos", default=None,
+                    help="tracer: x,y — POST /save_state once when the player is at this position")
     ap.add_argument("--full-state-max", type=int, default=20)
     a = ap.parse_args()
 
@@ -103,6 +105,13 @@ def main() -> int:
                 a.full_state_pos,
                 "--full-state-max",
                 str(a.full_state_max),
+            ]
+        if a.save_state_pos:
+            tracer_cmd += [
+                "--save-state-pos",
+                a.save_state_pos,
+                "--save-state-out",
+                str(out / f"{a.stage}_pos_{a.save_state_pos.replace(',', '_')}.state"),
             ]
         tracer = subprocess.Popen(
             tracer_cmd,

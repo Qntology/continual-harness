@@ -19,6 +19,25 @@ def get_json(url: str, timeout: float = 3.0) -> dict[str, Any]:
         return json.load(resp)
 
 
+def post_json(url: str, payload: dict[str, Any], timeout: float = 10.0) -> dict[str, Any]:
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.load(resp)
+
+
+def wsl_path(p: Path) -> str:
+    """Windows path -> WSL path (the server runs inside WSL)."""
+    s = str(p.resolve())
+    if len(s) >= 3 and s[1] == ":":
+        return "/mnt/" + s[0].lower() + s[2:].replace("\\", "/")
+    return s.replace("\\", "/")
+
+
 def compact_state(st: dict[str, Any]) -> dict[str, Any]:
     player = st.get("player") or {}
     game = st.get("game") or {}
@@ -85,6 +104,10 @@ def main() -> int:
                     help="save the full /state JSON while location contains this substring")
     ap.add_argument("--full-state-pos", default=None,
                     help="x,y: also save the full /state JSON when the player is at this position")
+    ap.add_argument("--save-state-pos", default=None,
+                    help="x,y: POST /save_state once when the player is at this position")
+    ap.add_argument("--save-state-out", default=None,
+                    help="path for the saved state file (default: <out>.pos.state)")
     ap.add_argument("--full-state-max", type=int, default=20)
     args = ap.parse_args()
 
@@ -106,6 +129,15 @@ def main() -> int:
     if args.full_state_match or pos_match is not None:
         full_dir = out.with_name(out.name + ".full")
         full_dir.mkdir(parents=True, exist_ok=True)
+    save_pos = None
+    if args.save_state_pos:
+        try:
+            sx, sy = args.save_state_pos.split(",")
+            save_pos = (int(sx), int(sy))
+        except ValueError:
+            save_pos = None
+    save_state_out = Path(args.save_state_out) if args.save_state_out else out.with_name(out.name + ".pos.state")
+    state_saved = False
     # Prime the action de-duplicator so old history is not replayed as new.
     try:
         old = get_json(f"{base}/recent_actions").get("recent_buttons") or []
@@ -134,6 +166,18 @@ def main() -> int:
                         fp = full_dir / f"full_{full_saved:03d}_step{cur.get('step_number')}.json"
                         fp.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
                         full_saved += 1
+                    if save_pos is not None and not state_saved:
+                        p = cur.get("position") or {}
+                        if p.get("x") == save_pos[0] and p.get("y") == save_pos[1]:
+                            try:
+                                post_json(
+                                    f"{base}/save_state",
+                                    {"filepath": wsl_path(save_state_out)},
+                                )
+                                state_saved = True
+                                print(f"[TRACE] saved state {save_state_out} step={cur.get('step_number')}", flush=True)
+                            except Exception as exc:  # noqa: BLE001
+                                print(f"[TRACE] save_state error: {exc}", flush=True)
 
                 actions = get_json(f"{base}/recent_actions").get("recent_buttons") or []
                 for a in actions:

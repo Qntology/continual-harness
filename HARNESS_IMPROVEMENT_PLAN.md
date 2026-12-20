@@ -761,3 +761,12 @@ New guards must be registered with blast radius and expiry condition.
 - So the bump is still unexplained by map data. Next: player state (facing /
   currentElevation not in state), input/queue effects, or read the player
   object's currentElevation from memory.
+
+## 07:45 KST — tracer --save-state-pos: save a state at (4,19) for experiments
+
+- `trace_stage_state.py --save-state-pos x,y` → POST /save_state once when the
+  player is at that position (`--save-state-out`, wsl_path conversion).
+  dev_replay_stage.py pass-through (`<stage>_pos_4_19.state`).
+- Replay: `.../20261221_0745_stage06_savestate/`.
+- Next: load that state in a fresh server and experiment (press UP manually,
+  inspect memory: player facing/elevation, collision).
