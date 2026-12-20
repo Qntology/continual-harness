@@ -246,3 +246,16 @@ arena into `epoch_exhausted_rooms` (also clear pending objects). So an arena
 gets at most one retreat retry per epoch.
 pp-app 153/153. Replay #8:
 `custom-rust/reports/dev_replays/20261221_0040_stage02_retreat_cap/`.
+
+### Replay #8 — PASS (Track D): stage_02 cleared, badges=2
+
+- `stage_02_replay.json`: `passed=true`, `badges=2`, `steps=17607`,
+  `wall_clock_s=2557.03`, `vision_watchdog_triggers=0`, `battles_seen=130`,
+  `cognitive_calls=83` (all live).
+- Sequence: after the retreat cap the arena row stayed 0; the run reached the
+  Briney house again (15950), the dialog retry re-talked to Briney and this time
+  the script continued → **DEWFORDTOWN at step 15979** → Dewford Gym at 16332
+  (epoch 35) → second badge.
+- Track D dev evidence only (dev port 8101, shared JEV 8765, state
+  `stage_02_start.state`); official counts untouched (2/9). Track R needs a
+  freeze + Group A→B→C rerun.

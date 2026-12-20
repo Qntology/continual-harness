@@ -405,3 +405,14 @@ New guards must be registered with blast radius and expiry condition.
   progress → drop the retreat, put the arena in `epoch_exhausted_rooms`, clear
   pending objects (one retreat retry per epoch). pp-app 153/153.
 - Replay #8: `.../20261221_0040_stage02_retreat_cap/`.
+
+## 01:20 KST — Replay #8 PASS (Track D): stage_02 cleared, badges=2
+
+- `stage_02_replay.json`: `passed=true`, `badges=2`, `steps=17607`,
+  `wall_clock_s=2557.03`, `vision_watchdog_triggers=0`, `battles_seen=130`,
+  `cognitive_calls=83` (all live).
+- After the retreat cap the arena row stayed 0; the Briney house revisit (15950)
+  re-talked via the dialog retry and sailed → DEWFORDTOWN 15979 → Dewford Gym
+  16332 (epoch 35) → second badge.
+- Track D dev evidence only; official counts untouched (2/9). Next: Group B
+  (stage_04-06) dev validation from `Emerald-GBAdvance/splits/stage_04_start.state`.
