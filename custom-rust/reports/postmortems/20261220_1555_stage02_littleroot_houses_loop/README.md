@@ -42,3 +42,22 @@ GOTO_MAP to already visited houses). Need to check `cleared_minor_rooms` /
 - Replay from the stop state with PP_NAV_DEBUG + tracer: inspect SDS picks and whether
   cleared/exhausted room suppression applies to Mays/Brendan House 2F and Birch Lab.
 - Fix owning layer; re-freeze; restart Group A (stage_01 already cleared; counts reset).
+
+
+## 16:05 KST — stop-state replay (PP_NAV_DEBUG + tracer, 400 iters)
+
+- report: steps 789, battles_seen 3, cog 1; 345 NAV_DEBUG lines.
+- The replay **escaped Littleroot quickly**: 0 BRENDANSHOUSE1F → 27 2F → 48 LITTLEROOT →
+  61 ROUTE101 → 197 OLDALETOWN → 232 ROUTE102 → 305 PETALBURGCITY → 312 MART → 338 PC →
+  371 HOUSE1 → 414 HOUSE2 → 459 GYM → 536 WALLYSHOUSE → 570 ROUTE104 → 621 BRINEYHOUSE
+  → 663 PETALBURGWOODS.
+- Goals: None 66, ROUTE102→PETALBURGCITY border 29, ROUTE101→OLDALETOWN 20, Briney house
+  20, PetalburgWoods→ROUTE104 19, Interact PETALBURGWOODS 7,32 16 ...
+- Live-run evidence: COG_PLAN stall every 200 steps (4547..5549) picks
+  GOTO_MAP:PETALBURGCITYHOUSE1 conf ~0.25 but the stage stays in Littleroot houses.
+  In Littleroot Town the player never went above y=8 (min y=8; max y=18) — never reached
+  the north exit to Route101.
+- **Caveat**: the replay starts a fresh pilot process → in-memory graph/SDS state
+  (visit_heat, cleared_minor_rooms, epoch_exhausted_rooms, blocked edges) is reset, so
+  history-dependent loops (this one and the Rusturf tunnel one) do not reproduce.
+  Need in-process diagnostics or a graph-state dump at stop for this class of loop.
