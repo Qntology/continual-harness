@@ -194,3 +194,23 @@ New guards must be registered with blast radius and expiry condition.
   no_progress_3: ROUTE 103 step 4411, SDS candidate collapse (SDS_PICK top1=0.010 n=1, Route103->border down Oldale),
   no new map, stats unchanged. stage_01 and stage_03 remain cleared -> official 2/9 (22.2%). Postmortem:
   custom-rust/reports/postmortems/20261220_1654_stage02_retry_no_progress3_route103_loop/.
+
+
+## Final status (2026-12-20 17:00 KST, round 40/40)
+
+- Official Track R: **2/9 cleared (22.2%)** on manifest b6f25919 (binary ab2ae01a):
+  stage_01 PASSED (Stone badge), stage_03 PASSED; stage_02 not cleared.
+- W0: isolation contract + 2-Track protocol + slice non-inferiority gate
+  (tools/distill/check_slice_non_inferiority.py, --self-test) — done.
+- W1: implemented and test-covered (pp-app 159 tests): situation router (NavTopology
+  T0..T5 row masks), SDS partial-matrix isolation, pre-masking, hallucination runtime
+  object blocking (fast_server), locked save_state, low-luma capture guard exemption,
+  Petalburg Gym lobby-selector removal, HM-gate obstacle skip, numeric graphics_id
+  atlas resolution, battle nonmenu fight probe.
+- W2: slice gate script exists; per-stage adapter routing / distilled slice validation
+  NOT done.
+- W3: Group A partially validated (stage_01, stage_03 cleared); stage_02 blocked by
+  Route 103 candidate collapse (Route110 right border edge never present; only Oldale
+  border candidate, n=0/1, top1 0.010). Group B and Group C NOT started.
+- Remaining: fix Route103/Route110 border edge creation (observe_map connection edge,
+  offset -60) → rerun stage_02 → then Group B (stage_04-06) → Group C (stage_07-09).
