@@ -831,3 +831,22 @@ New guards must be registered with blast radius and expiry condition.
   initial values (bumps earlier in the replay), so the sim's assumption is
   uncertain. Next: read VAR_TEMP_0 (gate orientations) from RAM to pin down
   the actual state, then re-run the BFS.
+
+## 08:20 KST — gate orientations from VAR_TEMP_0 → model ported to Rust
+
+- `memory_reader.py`: state.game.temp_vars = read_game_var(0x4000..0x4003)
+  (VAR_TEMP_0..3). From the saved (4,19) state: **[513,257,768,513]** →
+  orientations [1,2,1,1,0,3,1,2] (config initial [1,2,1,1,0,0,0,2]; gates
+  5,6 changed during the replay).
+- Probe on the loaded state: LEFT → (3,19); LEFT → (2,19) and temp_vars[1]
+  257→258 (gate 2 orientation 1→2) → **the rotation happens on the move into
+  the tile (rotate + move)**; UP from (2,19) blocked (orientation now 2);
+  RIGHT → (3,19) rotated back 2→1.
+- So Model B is right. BFS from (4,19) with the actual orientations: 83 steps
+  to (14,2) (adjacent to Winona).
+- Ported to Rust: `crates/pp-app/src/rotating_gate.rs` — ARM_LAYOUT,
+  ROT_INFO, has_arm, can_rotate, gate_check (MoveOutcome), plan_path (BFS
+  over (x,y,orientations), ledge-aware), fortree_gates(), orientations_from_
+  temp_vars; 2 tests. pp-app **155/155**.
+- Next: wire into the pilot — detect gate map (gate config + temp_vars),
+  plan_path to the goal, execute the direction sequence.
