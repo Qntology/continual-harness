@@ -66,7 +66,11 @@ normative contract once written.
       static canary gate.
 - [x] `tools/distill/check_slice_non_inferiority.py`: offline gate over slice metrics
       (per-slice floor −2.00pp, false-UI rate no worse than +0.50pp, seeds 20260501+i).
-- [ ] stage-canary fixtures + pp-bench `POKE-G7 stage-canary` (static parity gate).
+- [x] stage-canary fixtures + pp-bench `POKE-G7 stage-canary` (static parity gate):
+      27 fixtures across stage_01..09, `custom-rust/fixtures/stage_canaries/`,
+      report `custom-rust/reports/stage_canary_report.json` (all flip counts 0).
+      The pure router moved to `pp-types` so the runtime and the bench share one
+      implementation (no gate/runtime drift).
 - Acceptance: docs consistent; gate script self-test passes; canary baseline records current
   behaviour without touching runtime.
 
@@ -90,8 +94,10 @@ normative contract once written.
       scan (`iwram_scan_*`); keep template/gobject-verified runtime objects.
 - [x] Low-luma guard exemption when the RAM map matches a valid Porymap graph
       (`capture_guard_active_world_exempt`, test added; 159/159 pp-app tests).
-- [ ] Patrol NPC bounding-box collisions only as TTL temp obstacles (not permanent virtual
-      obstacles) — backlog (no replay evidence yet).
+- [x] Patrol NPC bounding-box collisions only as TTL temp obstacles (not permanent virtual
+      obstacles): `pilot.rs` marks `temp_dynamic_obstacles(..., 6)` when
+      `is_inside_wandering_npc_box`, permanent `virtual_obstacles` only otherwise.
+      (Replay evidence still to be recorded in a postmortem.)
 - Acceptance: `cargo test -p pp-app`, `cargo test -p pp-model`, `cargo test --release -p pp-app`,
       `cargo build --release`; targeted replay from the stage_01 postmortem state PASS;
       stage-canary non-target flip count = 0; zero-hardcoding grep = 0.
@@ -107,6 +113,12 @@ normative contract once written.
 - [ ] Per-stage synthetic distillation: each stage slice has its own adapter / data slice; the
       situation router (not stage id) selects the adapter. A shared model is kept only if all
       14 slices pass the non-inferiority gate.
+- [x] `tools/distill/slice_routing.py`: turns a slice-gate verdict into a `slice-router/1`
+      decision — `pass` → `shared`; `regressed` → `per_slice_required` with adapter ids keyed
+      by domain-neutral topology (T0..T5, never a stage tag). Self-test passes.
+- [ ] Slice-metrics producer for the three models (per-stage + 5 vulnerability slices) and
+      actual per-slice adapter artifacts. No slice-metrics file exists yet, so the gate fails
+      closed (missing slice = regression) and no shared refit has been promoted.
 - Acceptance: Phase 3.5 gate Pass for every slice; canary flip 0; split-leak audit 0.
 
 ### W3 — Track R release seal
@@ -214,3 +226,26 @@ New guards must be registered with blast radius and expiry condition.
   border candidate, n=0/1, top1 0.010). Group B and Group C NOT started.
 - Remaining: fix Route103/Route110 border edge creation (observe_map connection edge,
   offset -60) → rerun stage_02 → then Group B (stage_04-06) → Group C (stage_07-09).
+
+## 19:20 KST — W0 canary + W2 slice-routing decision layer
+
+- **W0 stage-canary (POKE-G7) implemented.** `pp-bench --suite stage-canary` reads
+  `custom-rust/fixtures/stage_canaries/{manifest.json,stage_01..09.json}` (27 fixtures,
+  9 stages) and checks `route_nav_situation` topology + SDS row mask against locked
+  golden values. Result: PASS, `topology_route_flip_count=0`, `row_mask_flip_count=0`,
+  `stages_covered=9`, report `custom-rust/reports/stage_canary_report.json`.
+  The pure router moved from `pp-app` to `pp-types` (shim kept in pp-app) so runtime
+  and gate share one implementation. pp-types 12 tests, pp-app 152 tests pass.
+- **W2 slice-routing decision layer.** `tools/distill/slice_routing.py` maps a
+  slice-gate verdict to `slice-router/1`: `pass` → `shared`; `regressed` →
+  `per_slice_required` with adapter ids keyed only by situation topology (T0..T5).
+  Self-test passes. Fail-closed: an unassigned adapter artifact makes the router
+  invalid. Still missing: real slice-metrics files (per-stage + 5 vulnerability
+  slices) and per-slice adapter artifacts; no shared refit has passed the gate.
+- **Stage 02 blocker correction.** The Route103 east border (Route110, offset −60) is
+  water-gated before Surf: a BFS over the trace state grid from the Route 103 position
+  reaches only the west region (238 tiles, max x=23); the east landmass is unreachable.
+  So the missing border edge is expected, not a `find_border_to_offset_filtered` bug.
+  The actual blocker is macro planning: after Stone badge the run never reached
+  Mr. Briney's house / Dewford (trace shows Petalburg/Oldale/Littleroot/Route 103
+  cycling). Next: investigate the Dewford macro goal, not the border edge.

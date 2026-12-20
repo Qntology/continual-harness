@@ -1,0 +1,26 @@
+{
+  "schema": "stage-canary-manifest/1",
+  "required_stages": [
+    "stage_01",
+    "stage_02",
+    "stage_03",
+    "stage_04",
+    "stage_05",
+    "stage_06",
+    "stage_07",
+    "stage_08",
+    "stage_09"
+  ],
+  "files": [
+    "stage_01.json",
+    "stage_02.json",
+    "stage_03.json",
+    "stage_04.json",
+    "stage_05.json",
+    "stage_06.json",
+    "stage_07.json",
+    "stage_08.json",
+    "stage_09.json"
+  ],
+  "note": "Static router parity fixtures (POKE-G7). Stage tags are legal in fixtures; runtime code must stay stage-neutral. Golden vectors change only with a postmortem id and margin delta."
+}

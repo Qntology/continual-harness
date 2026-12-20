@@ -4,11 +4,13 @@ pub mod action;
 pub mod coord;
 pub mod report;
 pub mod screen;
+pub mod situation_router;
 
 pub use action::*;
 pub use coord::*;
 pub use report::*;
 pub use screen::*;
+pub use situation_router::*;
 
 /// Diagnostic split seed (development / tuning only).
 pub const UI_NN_DIAG_SEED: u64 = 20260501;

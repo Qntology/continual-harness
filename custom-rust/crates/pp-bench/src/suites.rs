@@ -1,4 +1,4 @@
-//! Gate suites (POKE-G1 .. G6) and supporting scenarios. Every suite returns a `gate-report/1`.
+//! Gate suites (POKE-G1 .. G7) and supporting scenarios. Every suite returns a `gate-report/1`.
 
 use crate::bootstrap::{non_inferior, paired_bootstrap_ci95, superior};
 use crate::pathfinding_mini::run_pathfinding_mini;
@@ -14,7 +14,7 @@ use pp_shard::*;
 use pp_types::*;
 use pp_vision::*;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]
@@ -1405,8 +1405,133 @@ pub fn suite_vram(c: &BenchCtx) -> GateReport {
     )
 }
 
+// ============================================================================ G7 stage canary
+//
+// Static parity gate (Phase 5.5). The fixtures are the only place where a
+// stage tag is allowed; the router they exercise stays domain-neutral. A flip
+// in `topology_route_flip_count` or `row_mask_flip_count` blocks the freeze.
+fn canary_signal(v: &Value, key: &str) -> bool {
+    v.get(key).and_then(|x| x.as_bool()).unwrap_or(false)
+}
+
+pub fn suite_stage_canary(c: &BenchCtx) -> GateReport {
+    let mut r = start(c, "POKE-G7", "stage_canary");
+    let dir = c.custom_root.join("fixtures").join("stage_canaries");
+    let manifest_path = dir.join("manifest.json");
+    let manifest: Value = match std::fs::read_to_string(&manifest_path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+    {
+        Some(v) => v,
+        None => {
+            r.notes.push(format!(
+                "cannot read stage-canary manifest {}",
+                manifest_path.display()
+            ));
+            return finish(r, false);
+        }
+    };
+    let required: Vec<String> = manifest["required_stages"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut stages_seen: BTreeSet<String> = BTreeSet::new();
+    let mut total = 0usize;
+    let mut route_flips = 0usize;
+    let mut mask_flips = 0usize;
+    let mut bad_files = 0usize;
+    for f in manifest["files"].as_array().cloned().unwrap_or_default() {
+        let Some(name) = f.as_str() else {
+            bad_files += 1;
+            continue;
+        };
+        let path = dir.join(name);
+        let doc: Value = match std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+        {
+            Some(v) => v,
+            None => {
+                bad_files += 1;
+                r.notes.push(format!("missing/invalid canary file {name}"));
+                continue;
+            }
+        };
+        let stage = doc["stage"].as_str().unwrap_or("").to_string();
+        if !stage.is_empty() {
+            stages_seen.insert(stage.clone());
+        }
+        for fx in doc["fixtures"].as_array().into_iter().flatten() {
+            total += 1;
+            let id = fx["id"].as_str().unwrap_or("<no-id>");
+            let sig = &fx["signals"];
+            let s = NavSituationSignals {
+                in_battle: canary_signal(sig, "in_battle"),
+                ram_dialog: canary_signal(sig, "ram_dialog"),
+                transition_settle: canary_signal(sig, "transition_settle"),
+                visual_ui_only: canary_signal(sig, "visual_ui_only"),
+                indoor: canary_signal(sig, "indoor"),
+                multi_floor_warp: canary_signal(sig, "multi_floor_warp"),
+                puzzle_or_switch: canary_signal(sig, "puzzle_or_switch"),
+                patrolling_npc: canary_signal(sig, "patrolling_npc"),
+                service_counter: canary_signal(sig, "service_counter"),
+                service_demand: canary_signal(sig, "service_demand"),
+                stall_recovery: canary_signal(sig, "stall_recovery"),
+            };
+            let actual = route_nav_situation(&s);
+            let expected = fx["expected_topology"].as_str().unwrap_or("");
+            if actual.as_str() != expected {
+                route_flips += 1;
+                r.notes.push(format!(
+                    "route flip {stage}/{id}: expected {expected}, got {}",
+                    actual.as_str()
+                ));
+            }
+            let mask: Vec<bool> = fx["expected_row_mask"]
+                .as_array()
+                .map(|a| a.iter().map(|x| x.as_bool().unwrap_or(false)).collect())
+                .unwrap_or_default();
+            if mask != actual.row_mask().to_vec() {
+                mask_flips += 1;
+                r.notes.push(format!(
+                    "row-mask flip {stage}/{id}: expected {mask:?}, got {:?}",
+                    actual.row_mask()
+                ));
+            }
+        }
+    }
+    let missing = required
+        .iter()
+        .filter(|s| !stages_seen.contains(*s))
+        .count();
+    m(&mut r, "fixtures_total", total as f64);
+    m(&mut r, "stages_covered", stages_seen.len() as f64);
+    m(&mut r, "required_stages_missing", missing as f64);
+    m(&mut r, "bad_canary_files", bad_files as f64);
+    m(&mut r, "topology_route_flip_count", route_flips as f64);
+    m(&mut r, "row_mask_flip_count", mask_flips as f64);
+    th(&mut r, "topology_route_flip_count", "== 0");
+    th(&mut r, "row_mask_flip_count", "== 0");
+    th(&mut r, "required_stages_missing", "== 0");
+    th(&mut r, "bad_canary_files", "== 0");
+    r.notes.push(
+        "static router parity only; ui_proto/sds_top1/jev_yes_no/indoor_abstain flips remain a pre-freeze requirement".into(),
+    );
+    let ok = route_flips == 0
+        && mask_flips == 0
+        && missing == 0
+        && bad_files == 0
+        && !required.is_empty()
+        && total >= required.len() * 3;
+    finish(r, ok)
+}
+
 // ============================================================================ dispatcher
-pub const SUITES: [&str; 11] = [
+pub const SUITES: [&str; 12] = [
     "audit",
     "core-det",
     "vision-parity",
@@ -1417,6 +1542,7 @@ pub const SUITES: [&str; 11] = [
     "original-bridge",
     "overlay-ux",
     "vram-wddm",
+    "stage-canary",
     "all",
 ];
 
@@ -1432,6 +1558,7 @@ pub fn run_suite(name: &str, c: &BenchCtx) -> Result<Vec<GateReport>> {
         "original-bridge" => vec![suite_original_bridge(c)],
         "overlay-ux" => vec![suite_overlay_ux(c)],
         "vram-wddm" => vec![suite_vram(c)],
+        "stage-canary" => vec![suite_stage_canary(c)],
         "all" => {
             let mut v = vec![];
             for s in SUITES.iter().filter(|s| **s != "all") {

@@ -1,0 +1,52 @@
+{
+  "schema": "stage-canary/1",
+  "stage": "stage_01",
+  "fixtures": [
+    {
+      "id": "s01_t1_visual_only_ui",
+      "expected_topology": "T1_visual_gate",
+      "expected_row_mask": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "signals": {
+        "visual_ui_only": true
+      },
+      "evidence": "hidden-UI unbox false positive (20261220_1047 postmortem, m_proto=bag_use_potion); no RAM dialog text"
+    },
+    {
+      "id": "s01_t2_course_first",
+      "expected_topology": "T2_course_first",
+      "expected_row_mask": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "signals": {},
+      "evidence": "overworld course / route traversal"
+    },
+    {
+      "id": "s01_t5_stall_recovery",
+      "expected_topology": "T5_stall_recovery",
+      "expected_row_mask": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "signals": {
+        "stall_recovery": true
+      },
+      "evidence": "recovery after clearable blockers, pre-masked JEV options"
+    }
+  ]
+}

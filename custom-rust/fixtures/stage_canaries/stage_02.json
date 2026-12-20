@@ -1,0 +1,56 @@
+{
+  "schema": "stage-canary/1",
+  "stage": "stage_02",
+  "fixtures": [
+    {
+      "id": "s02_t0_battle_guard",
+      "expected_topology": "T0_guard_first",
+      "expected_row_mask": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "signals": {
+        "in_battle": true
+      },
+      "evidence": "active battle guard; SDS/JEV isolated"
+    },
+    {
+      "id": "s02_t3_indoor_multifloor",
+      "expected_topology": "T3_cross_testimony",
+      "expected_row_mask": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "signals": {
+        "indoor": true,
+        "multi_floor_warp": true
+      },
+      "evidence": "indoor multi-floor warp / gym switch lane"
+    },
+    {
+      "id": "s02_t4_service_demand",
+      "expected_topology": "T4_facility_service",
+      "expected_row_mask": [
+        true,
+        true,
+        false,
+        false,
+        true,
+        false
+      ],
+      "signals": {
+        "service_counter": true,
+        "service_demand": true
+      },
+      "evidence": "walkable service counter with HP/PP or shop demand"
+    }
+  ]
+}

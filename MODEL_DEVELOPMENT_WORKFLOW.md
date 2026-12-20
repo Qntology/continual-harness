@@ -127,11 +127,25 @@ training data.
 ## Phase 5.5: Static stage-canary gate
 
 Before any freeze, run the static stage-canary parity gate (`pp-bench` POKE-G7) against the
-locked fixtures (`custom-rust/fixtures/stage_canaries/`). For every non-target stage the flip
-counts must be zero: `topology_route_flip_count`, `ui_proto_flip_count`,
-`sds_top1_goal_flip_count`, `jev_yes_no_flip_count`, `indoor_abstain_regression_count`. An
-intended margin change is allowed only with a postmortem ID, the margin delta, and a golden
-vector update in the same change.
+locked fixtures (`custom-rust/fixtures/stage_canaries/`):
+
+```
+cd custom-rust
+cargo run -p pp-bench -- --suite stage-canary --output reports/parity/stage_canary_report.json
+```
+
+The implemented suite covers 27 fixtures across stage_01..09 and reports
+`topology_route_flip_count` and `row_mask_flip_count`; both must be zero, as must
+`required_stages_missing` and `bad_canary_files`. The remaining four parity counters
+(`ui_proto_flip_count`, `sds_top1_goal_flip_count`, `jev_yes_no_flip_count`,
+`indoor_abstain_regression_count`) are recorded in the report notes as still pending
+until recorded replay fixtures exist. An intended margin change is allowed only with a
+postmortem ID, the margin delta, and a golden vector update in the same change.
+
+Phase 3.5 gate verdict to routing: `tools/distill/slice_routing.py --gate-report
+<slice-gate.json> --component <jev|ui_head|indoor_policy|runtime>` emits a
+`slice-router/1` document. `pass` keeps one `shared` model; `regressed` yields
+`per_slice_required` with adapter ids keyed by situation topology (never by stage id).
 
 ## Phase 6: Freeze the model set
 

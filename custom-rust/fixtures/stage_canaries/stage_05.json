@@ -1,0 +1,39 @@
+{
+  "schema": "stage-canary/1",
+  "stage": "stage_05",
+  "fixtures": [
+    {
+      "id": "s05_t1_visual_only_ui",
+      "expected_topology": "T1_visual_gate",
+      "expected_row_mask": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "signals": {
+        "visual_ui_only": true
+      },
+      "evidence": "lava/fog domain-shift visual gate"
+    },
+    {
+      "id": "s05_t3_indoor_multifloor",
+      "expected_topology": "T3_cross_testimony",
+      "expected_row_mask": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "signals": {
+        "indoor": true,
+        "multi_floor_warp": true
+      },
+      "evidence": "multi-floor warp lane"
+    }
+  ]
+}

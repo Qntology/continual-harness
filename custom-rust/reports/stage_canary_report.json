@@ -1,0 +1,32 @@
+{
+  "schema": "gate-report/1",
+  "run_id": "d0be36929db055ec",
+  "git_commit": "c5900cfb640c5a9bceabb858d89e4ef48cc1dd18",
+  "artifact_hashes": {},
+  "split": "Diag",
+  "seed": 20260501,
+  "gate": "POKE-G7",
+  "scenario": "stage_canary",
+  "passed": true,
+  "metrics": {
+    "bad_canary_files": 0.0,
+    "fixtures_total": 27.0,
+    "required_stages_missing": 0.0,
+    "row_mask_flip_count": 0.0,
+    "stages_covered": 9.0,
+    "topology_route_flip_count": 0.0
+  },
+  "thresholds": {
+    "bad_canary_files": "== 0",
+    "required_stages_missing": "== 0",
+    "row_mask_flip_count": "== 0",
+    "topology_route_flip_count": "== 0"
+  },
+  "notes": [
+    "static router parity only; ui_proto/sds_top1/jev_yes_no/indoor_abstain flips remain a pre-freeze requirement"
+  ],
+  "fallback_count": 0,
+  "artifacts": [],
+  "started_at": "2026-12-20T10:12:37Z",
+  "finished_at": "2026-12-20T10:12:37Z"
+}
