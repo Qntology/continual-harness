@@ -49,12 +49,35 @@ def main() -> int:
     servers = []
     worker = None
     worker_log = None
+    tracer = None
+    tracer_log = None
     try:
         if not a.no_jev:
             jev_proc, jev_log = R.start_jev_server(
                 a.jev_port, "jev-only", "zena", out
             )
         servers = R.start_wsl_servers([a.port], a.state, out)
+        # Read-only state/action tracer (same tool as the Track R runner) so a
+        # failed interaction can be diagnosed from the recorded dialog text and
+        # action sources instead of guessing from NAV_DEBUG alone.
+        tracer_log = open(out / f"{a.stage}_trace.log", "w", encoding="utf-8", errors="replace")
+        tracer = subprocess.Popen(
+            [
+                sys.executable,
+                "-u",
+                str(R.ROOT / "tools" / "trace_stage_state.py"),
+                "--port",
+                str(a.port),
+                "--out",
+                str(out / f"{a.stage}_trace.jsonl"),
+                "--interval",
+                "0.20",
+            ],
+            cwd=str(R.ROOT),
+            stdout=tracer_log,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
         report = out / f"{a.stage}_replay.json"
         log = out / f"{a.stage}_replay.log"
         cmd = [
@@ -109,6 +132,10 @@ def main() -> int:
             worker.terminate()
         if worker_log is not None:
             worker_log.close()
+        if tracer is not None and tracer.poll() is None:
+            tracer.terminate()
+        if tracer_log is not None:
+            tracer_log.close()
         R.cleanup_wsl_servers(servers)
         if jev_proc is not None:
             R.stop_processes([jev_proc])
