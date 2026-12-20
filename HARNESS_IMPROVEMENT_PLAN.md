@@ -596,3 +596,14 @@ New guards must be registered with blast radius and expiry condition.
   (previously macro=None d_macro=99) — the recovery macro target now reaches
   SDS. COG_PLAN at 4317/4519 chose GOTO_MAP:ROUTE119 (conf 0.326/0.317).
 - step ~16300, lv48, epoch 29 — at Lilycove City Contest Hall; still running.
+
+## 05:23 KST — stage_06 macrorecover replay FAIL (badges 5, 37198 steps, 4746 s)
+
+- `stage_06_replay.json`: passed=false, badges=5, steps=37198,
+  wall_clock_s=4746.21, wd=0, battles_seen=201, cognitive_calls=181.
+- **32 Fortree Gym entries** (previous 14) — still no Feather badge.
+- Gym ascii 20x25 with special tiles (unicode) and many trainers; picks:
+  `obj:FORTREECITYGYM:5,17 top1=0.881 top2=0.873` / `0.932 / 0.923` (near
+  ties) → exit warp 0.010. Last visit 36599→36643 (44 steps).
+- So the macro recovery gate did not fix the gym loop; next: analyse the
+  Fortree Gym puzzle candidates/scores (SDS debug match FORTREECITYGYM).
