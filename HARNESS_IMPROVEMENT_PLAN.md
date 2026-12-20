@@ -435,3 +435,11 @@ New guards must be registered with blast radius and expiry condition.
   changes; step 3847+). Stuck ~500 steps.
 - stage_05: step 8777 (Petalburg Gym, epoch 32) — running.
 - stage_06: step 12591 (Fortree City, epoch 29) — running.
+
+## 02:26 KST — Group B still running
+
+- stage_04: step 4838, still Map_1A_3C (badges 3 = start). Stuck.
+- stage_05: step 24097 (Petalburg City / Route104; badges 4 = start; entered
+  Petalburg Gym repeatedly at epoch 32).
+- stage_06: step 28175 (Route120; badges 5 = start; entered Fortree Gym at
+  18924/20897 and left again without the Feather badge).
