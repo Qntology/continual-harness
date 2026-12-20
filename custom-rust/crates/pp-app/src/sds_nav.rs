@@ -42,6 +42,8 @@ pub struct SdsNavState {
     /// Last situation topology selected by the domain-neutral router
     /// (T0..T5, see `situation_router.rs`). Diagnostic + partial-matrix mask.
     pub last_topology: Option<NavTopology>,
+    /// How often each candidate key was selected (tie rotation).
+    pub pick_counts: std::collections::HashMap<String, u32>,
 }
 
 impl Default for SdsNavState {
@@ -68,6 +70,7 @@ impl SdsNavState {
             last_tie_gap: 1.0,
             last_map_has_fresh_frontier: None,
             last_topology: None,
+            pick_counts: std::collections::HashMap::new(),
         }
     }
 
@@ -78,6 +81,7 @@ impl SdsNavState {
         self.last_tie_gap = 1.0;
         self.last_map_has_fresh_frontier = None;
         self.last_topology = None;
+        self.pick_counts.clear();
     }
 
     pub fn record_selected(&mut self, scope_primary: String, cand_key: String) {
@@ -90,11 +94,16 @@ impl SdsNavState {
         cand_key: String,
         macro_directed: bool,
     ) {
+        *self.pick_counts.entry(cand_key.clone()).or_insert(0) += 1;
         self.last_choice = Some(SdsChoiceSnapshot {
             scope_primary,
             cand_key,
             macro_directed,
         });
+    }
+
+    pub fn pick_count(&self, cand_key: &str) -> u32 {
+        self.pick_counts.get(cand_key).copied().unwrap_or(0)
     }
 
     pub fn observe_outcome(&mut self, progressed: bool, prev_map: &str, cur_map: &str) {
@@ -2309,6 +2318,34 @@ pub fn select_goal_sds(
     };
 
     let row_vals = &raw[win_r];
+    // Tie rotation: several candidates in the winning row can share the top
+    // score. LAPJV column order would then pick the same candidate forever
+    // (stage_05 Petalburg Gym: room warps tied at 0.845; warp:32 @7,14 to
+    // Norman's room never won in a whole replay). Rotate by taking the
+    // least-picked tied candidate instead.
+    let mut win_c = win_c;
+    {
+        const TIE_EPS: f32 = 0.004;
+        let top_score = row_vals[win_c];
+        let tied: Vec<usize> = row_vals
+            .iter()
+            .enumerate()
+            .filter(|&(j, &v)| {
+                j == win_c || (v.is_finite() && v >= 0.0 && top_score - v <= TIE_EPS)
+            })
+            .map(|(j, _)| j)
+            .collect();
+        if tied.len() > 1 {
+            if let Some(&j) = tied
+                .iter()
+                .min_by_key(|&&j| (sds.pick_count(&cands[j].key), j))
+            {
+                if sds.pick_count(&cands[j].key) < sds.pick_count(&cands[win_c].key) {
+                    win_c = j;
+                }
+            }
+        }
+    }
     let top1 = row_vals[win_c];
     let top2 = row_vals
         .iter()

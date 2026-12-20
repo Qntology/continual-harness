@@ -537,3 +537,20 @@ New guards must be registered with blast radius and expiry condition.
 - So the row-2 "unvisited component" value falls with path length; the top
   door (7,14) always loses to nearer unvisited warps. The agent explores the
   nearest unvisited rooms first and leaves the gym before warp:32 ever wins.
+
+### Room-band coverage and the tie rotation (round 16)
+
+- Visited room bands in the first visit: 1 (4,16), 3 (4,42), 4 (4,55),
+  5 (4,68), 6 (4,81), 7 (4,94), 8 (lobby). **Band 2 (trainer 4,29) and band 0
+  (Norman) were never visited.**
+- Band 2 is reached via warp:22 (7,53) or warp:23 (1,66). Both were candidates
+  (15 and 8 SDS_SCORE lines) and scored 0.8451 (path 6) — tied with the winner
+  — but were **never picked**. `obj:4,29` never appeared as a candidate (0).
+- 15 SDS_PICK lines in the first visit had `top1=0.845 top2=0.845` (ties).
+  The LAPJV column order always resolves to the same candidate → warp:32 and
+  warps 22/23 never win.
+- Change: `SdsNavState.pick_counts` (cleared on epoch reset) +
+  `record_selected_directed` increments it; in `select_goal_sds`, when the
+  winning row has candidates within 0.004 of top1, pick the least-picked tied
+  candidate (equal count → lower index, i.e. keep the LAPJV winner).
+  pp-app 153/153. Replay: `.../20261221_0320_stage05_tierotate/`.
