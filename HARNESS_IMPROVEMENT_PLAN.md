@@ -565,3 +565,12 @@ New guards must be registered with blast radius and expiry condition.
   badge 5. (warp:32 was not needed.)
 - So the least-picked tie rotation fixed the gym deadlock: previous run was
   24393 steps FAIL badges=4, now 1211 steps PASS badges=5.
+
+## 03:57 KST — stage_06 tie-rotate replay running (stuck on Route120)
+
+- step ~23971, still 5 badges, location ROUTE120.
+- SDS_PICK repeats `ROUTE120->warp:0:ANCIENTTOMB@7,54` (top1 0.397→0.428,
+  win_r=4) while COG_PLAN opt=GOTO_MAP:FORTREECITYGYM (macro target) — the
+  macro row is not winning on Route120.
+- Earlier in this replay: Fortree Gym entered at ~? and left at 1206, then
+  Route120/121, Pokemon Daycare, etc.
