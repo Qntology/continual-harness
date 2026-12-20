@@ -152,3 +152,18 @@ Change (dialog continuation grace, `pilot.rs`):
 - pp-app 153/153. Replay #4 from stage_02_start:
   `custom-rust/reports/dev_replays/20261220_2155_stage02_dialog_grace/`
   (watcher matches DEWFORD to capture the arrival state).
+
+### Replay #4 — dialog grace not reached: arena_retreat came back via Rusturf Tunnel
+
+- Replay #4 (with dialog grace) never got to use it: the arena row was active
+  again from step ~6132 (`rw[2]=1.0`). At the Briney house visit 13524-13542 the
+  matrix was `obj 0.800` vs exit-warp 0.899 (row 2) → exit again, no Briney talk.
+- Source: `RUSTURFTUNNEL` is `arena_like=1` (343 `SDS_EXIT` samples; it has
+  trainers so `is_arena_map` is true). After battles inside the tunnel
+  (VIS_BATTLE 4931+) `battled_inside=true` → `pilot.rs` inserts it into
+  `arena_retreat_maps` → `arena_f=1` everywhere (`!arena_retreat_maps.is_empty()`)
+  → SDS row 2 active on every map. COG_PLAN at 13523 offers
+  `GOTO_MAP:RUSTURFTUNNEL`, and from 15013 it picks `GOTO_MAP:PETALBURGCITYGYM`
+  repeatedly.
+- Next: `arena_retreat_maps` should not treat a dungeon-with-trainers as a
+  retreat target (or the retreat must expire once the run has left the area).

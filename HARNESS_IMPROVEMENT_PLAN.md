@@ -337,3 +337,16 @@ New guards must be registered with blast radius and expiry condition.
   still (20 ms sleep, no button) instead of moving, so a follow-up msgbox can
   appear. pp-app 153/153.
 - Replay #4 from stage_02_start: `.../20261220_2155_stage02_dialog_grace/`.
+
+## 22:30 KST — replay #4: arena_retreat returned via Rusturf Tunnel (arena_like)
+
+- Replay #4 never exercised the dialog grace: `rw[2]=1.0` again from step ~6132.
+  At the Briney house visit 13524-13542: `obj 0.800` vs exit-warp 0.899 (row 2)
+  → left again.
+- Cause: `RUSTURFTUNNEL` is `arena_like=1` (343 SDS_EXIT samples; trainers →
+  `is_arena_map`). After tunnel battles `battled_inside=true` →
+  `arena_retreat_maps.insert(RUSTURFTUNNEL)` → `arena_f=1` everywhere.
+  COG_PLAN 13523 offers GOTO_MAP:RUSTURFTUNNEL; 15013+ picks
+  GOTO_MAP:PETALBURGCITYGYM.
+- Next: don't treat a dungeon-with-trainers as an arena-retreat target (or let
+  the retreat expire after leaving the area).
