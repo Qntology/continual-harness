@@ -634,3 +634,15 @@ New guards must be registered with blast radius and expiry condition.
   objs=0 → exit warp.
 - Next: find why the first bump happened (virtual obstacles are cleared only
   at certain points: world_nav 3405/5722/6006).
+
+### First bump sequence (visit 455-634)
+
+- 455-473: Gym guide dialog at (15,22); then trainer 4,23 (Humberto) battle
+  484-597 (3 VIS_BATTLE in this visit).
+- 597-607: goal obj:4,14 → walked up to (4,19). 608: UP ×2 → still (4,19);
+  610: UP → (3,19) LEFT → (2,19) → stuck → 615 TraverseEdge exit → left 634.
+- `pilot.rs` ~4480: `stuck >= 3 && last_action_was_move && prev_move_dir ==
+  last_dir` → marks the tile ahead (4,18) as a virtual obstacle.
+- So the very first bump is the UP move from (4,19) to (4,18) — a normal
+  floor metatile (519). Suspicious: false-positive stuck detection (e.g. a
+  lagging state read) rather than a real wall.
