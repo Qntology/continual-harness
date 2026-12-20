@@ -166,3 +166,9 @@ New guards must be registered with blast radius and expiry condition.
   `custom-rust/reports/postmortems/20261220_1223_stage01_petalburg_city_object_loop/`.
   Track D replay from the locked stop state: 279 steps, FAIL, reproduced the local building
   loop (House1/PC/Mart/Gym/Wally) with no ROUTE104 goal in 150 iterations.
+
+- 2026-12-20 13:42 KST — Track R Group A (2nd run, manifest 5bd9a8c9, binary 246d23cb) stopped on
+  stage_02 no_progress_3: Rusturf Tunnel ALT loop (goal TraverseEdge VERDANTURFTOWN@29,16
+  behind the blocking Aqua grunt at (14,5); max x=13; row-6 bypass never used; COG_PLAN
+  picks Petalburg Woods). stage_03 fresh PASS (1/9); stage_01 reached Rustboro Gym.
+  Postmortem: custom-rust/reports/postmortems/20261220_1343_stage02_rusturf_tunnel_loop/.
