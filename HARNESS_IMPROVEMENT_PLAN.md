@@ -286,3 +286,17 @@ New guards must be registered with blast radius and expiry condition.
   New test `macro_directed_choice_is_exempt_from_no_progress_ledger`;
   pp-app 153/153.
 - Replay #2: `custom-rust/reports/dev_replays/20261220_2003_stage02_macro_ledger/`.
+
+## 20:45 KST — replay #2: arena_retreat survived via heal_committed
+
+- Replay #2 progressed further (tunnel 3390→4070, epoch 29→33, Lv26) but at
+  Briney house step 5459-5461 `rw=[0,0,0.98,1,0.88,0]` → arena_f still 1 → exit
+  warp 0.872 beat Briney 0.870 again. Cause: Petalburg Gym 1558-1621 had 0
+  battles, then the run healed at the Pokemon Center (`heal_committed`); the
+  early-return branch skipped arena exhaustion and `pilot.rs` inserted the gym
+  into `arena_retreat_maps` via the `heal_committed` branch.
+- Change: `record_indoor_exit_outcome` zero-battle arena check now runs before
+  the heal/progress branch (heal-only is not a failed attempt); `pilot.rs`
+  arena_retreat insert also requires `battled_inside || whiteout`.
+  pp-app 153/153.
+- Replay #3: `custom-rust/reports/dev_replays/20261220_2045_stage02_heal_arena/`.

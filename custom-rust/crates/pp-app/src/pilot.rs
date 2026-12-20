@@ -4354,6 +4354,8 @@ impl<'a> RustPilot<'a> {
                             && !self.graph.epoch_exhausted_rooms.contains(&prev_map)
                             && self.arena_entered_from_outside
                             && cur_badges <= self.gym_badges_at_entry
+                            && (battled_inside
+                                || self.graph.arena_whiteouts.contains_key(&prev_map))
                             && (self.heal_committed
                                 || self.graph.pending_object_maps.contains(&prev_map))
                         {

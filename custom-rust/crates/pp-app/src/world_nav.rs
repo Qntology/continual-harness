@@ -1939,6 +1939,27 @@ impl DynamicWorldGraph {
         if is_outdoor {
             return;
         }
+        // Story-locked arena: entered and left with zero battles and zero
+        // progress. A heal trip is not a failed attempt to retry the arena:
+        // there was nothing to retry. Treat the arena as exhausted for this
+        // epoch immediately instead of waiting for a second identical exit.
+        // (stage_02 postmortem 20261220_1636: Petalburg Gym 1688-1751 had 0
+        // battles; replay 20:03: Petalburg Gym 1558-1621 had 0 battles, then
+        // the run went to the Pokemon Center (heal_committed=true), the gym
+        // stayed an arena_retreat tier-0 target -> rw[2]=0.98 at Briney's
+        // house, exit warp 0.872 beat Briney Interact 0.870.)
+        if self.arena_maps.contains(prev_map)
+            && !progressed
+            && !battled_inside
+            && !self.arena_whiteouts.contains_key(prev_map)
+        {
+            self.empty_exit_counts.remove(prev_map);
+            self.epoch_exhausted_rooms.insert(prev_map.to_string());
+            self.pending_object_maps.remove(prev_map);
+            self.open_frontier_maps.remove(prev_map);
+            self.arena_retreat_maps.remove(prev_map);
+            return;
+        }
         if progressed
             || heal_committed
             || battled_inside
@@ -1946,20 +1967,6 @@ impl DynamicWorldGraph {
         {
             self.empty_exit_counts.remove(prev_map);
             self.epoch_exhausted_rooms.remove(prev_map);
-            return;
-        }
-        // Story-locked arena: entered and left with zero battles, zero heals
-        // and zero progress. There is no failed attempt to retry, so treat the
-        // arena as exhausted for this epoch immediately instead of waiting for
-        // a second identical exit. (stage_02 postmortem 20261220_1636: the
-        // Petalburg Gym visit 1688-1751 had 0 battles, yet the gym stayed a
-        // tier-0 arena_retreat target -> 14 COG_PLAN GOTO_MAP picks and a
-        // 4500-step Rusturf Tunnel detour.)
-        if self.arena_maps.contains(prev_map) {
-            self.epoch_exhausted_rooms.insert(prev_map.to_string());
-            self.pending_object_maps.remove(prev_map);
-            self.open_frontier_maps.remove(prev_map);
-            self.arena_retreat_maps.remove(prev_map);
             return;
         }
         let vc = self.visit_counts.get(prev_map).copied().unwrap_or(0);
@@ -6540,7 +6547,7 @@ mod axis1_live_ram_tests {
     }
 
     #[test]
-    fn indoor_zero_progress_exits_suppress_locked_room_until_epoch_while_battle_or_heal_preserves_gym(
+    fn indoor_zero_progress_exits_suppress_locked_room_until_epoch_while_battle_preserves_gym(
     ) {
         let mut g = DynamicWorldGraph::new();
         let town_rows = [
@@ -6602,7 +6609,7 @@ mod axis1_live_ram_tests {
         g.arena_retreat_maps.insert("LOCKEDGYM".into());
         g.arena_maps.insert("LOCKEDGYM".into());
 
-        // Active gym tested via battle / heal must NOT get exhausted across repeated exits
+        // A gym exit after an actual battle attempt must NOT get exhausted.
         let mut active = locked.clone();
         active.location = "ACTIVE GYM".into();
         active.map_key = "ACTIVEGYM".into();
@@ -6610,10 +6617,16 @@ mod axis1_live_ram_tests {
         g.pending_object_maps.insert("ACTIVEGYM".into());
         g.arena_maps.insert("ACTIVEGYM".into());
         g.record_indoor_exit_outcome("ACTIVEGYM", false, false, true);
-        g.record_indoor_exit_outcome("ACTIVEGYM", false, true, false);
         assert!(
             !g.epoch_exhausted_rooms.contains("ACTIVEGYM"),
-            "active gym with battle or heal retreat must remain open"
+            "a battle attempt must keep the gym open for a retreat"
+        );
+        // A heal trip without a single battle is not a failed attempt: it must
+        // not turn the gym into a persistent arena_retreat target.
+        g.record_indoor_exit_outcome("ACTIVEGYM", false, true, false);
+        assert!(
+            g.epoch_exhausted_rooms.contains("ACTIVEGYM"),
+            "heal-only arena exit with zero battles exhausts the arena"
         );
 
         // A story-locked arena is suppressed after the first zero-battle exit

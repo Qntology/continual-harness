@@ -88,3 +88,24 @@ Change in `sds_nav.rs`:
 
 Replay (dev port 8101, shared JEV 8765, max-iters 14000):
 `custom-rust/reports/dev_replays/20261220_2003_stage02_macro_ledger/`.
+
+### Replay #2 result — the arena loop survived via heal_committed (20:45 KST)
+
+Replay #2 got further (Rusturf Tunnel 3390→4070, epoch 29→33, Lv26 by step 20k)
+but at step 5459-5461 the Briney house matrix was still
+`rw=[0,0,0.98,1,0.88,0]` — `arena_f` still 1 — and the exit warp (row 2, 0.872)
+again beat Briney Interact (0.870). Why: the run entered Petalburg Gym
+1558-1621 with 0 battles, then walked to the Pokemon Center (heal_committed).
+The heal branch returned early before the arena exhaustion check, and
+`pilot.rs:4353` inserted the gym into `arena_retreat_maps` via the
+`heal_committed` branch.
+
+Change:
+- `world_nav.rs::record_indoor_exit_outcome`: the zero-battle arena check now
+  runs **before** the heal/progress clear branch and ignores `heal_committed`
+  (a heal trip without a battle is not a failed attempt).
+- `pilot.rs`: `arena_retreat_maps.insert` now also requires
+  `battled_inside || arena_whiteouts.contains_key(prev_map)`.
+- Test updated (`...while_battle_preserves_gym`, heal-only now exhausts);
+  `cargo test -p pp-app` 153/153.
+- Replay #3: `custom-rust/reports/dev_replays/20261220_2045_stage02_heal_arena/`.
