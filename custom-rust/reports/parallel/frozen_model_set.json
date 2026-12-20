@@ -38,8 +38,8 @@
       "bytes": 7352784
     },
     "custom-rust/target/release/raon-pokepilot.exe": {
-      "sha256": "ab2ae01aaeb4662fe8916665ccc074421e27d9c7de2843c2ce68c8056baa49df",
-      "bytes": 14865920
+      "sha256": "22ba6c88b85cd335446a81192fb58dca249ba22154c325ef562c7854842094be",
+      "bytes": 14876160
     },
     "server/app.py": {
       "sha256": "7054f45d31593fbdf8403fc16a80a30332d38bfcf2c30a9ec16cfc542d32dfec",

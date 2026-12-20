@@ -4,7 +4,7 @@
   "stages_total": 1,
   "all_passed": false,
   "auto_stopped": 0,
-  "total_wall_clock_s": 947.24,
+  "total_wall_clock_s": 2457.22,
   "clear_counts": {
     "stage_01": 1,
     "stage_02": 0,
@@ -20,11 +20,28 @@
     {
       "stage": "stage_02",
       "port": 8001,
-      "rc": 4294967295,
+      "rc": 1,
       "passed": false,
       "auto_stopped": false,
       "stall_reason": null,
-      "report": null
+      "report": {
+        "badges": 1,
+        "battles_seen": 140,
+        "cognitive_calls": 88,
+        "cognitive_fallbacks": 0,
+        "cognitive_hits_live": 88,
+        "cognitive_hits_vulkan": 0,
+        "in_game_60fps_s": 4045.45,
+        "is_champion": false,
+        "offset_frames": 0,
+        "passed": false,
+        "saved_next_state": null,
+        "schema": "stage-run/1",
+        "stage": "stage_02",
+        "steps": 19792,
+        "vision_watchdog_triggers": 0,
+        "wall_clock_s": 2456.35
+      }
     }
   ]
 }

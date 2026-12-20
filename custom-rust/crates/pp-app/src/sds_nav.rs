@@ -1363,13 +1363,24 @@ pub fn select_goal_sds(
                 _ => None,
             })
             .collect();
+        let edge_dests: Vec<String> = graph
+            .edges
+            .get(&map.map_key)
+            .map(|es| es.iter().map(|e| e.dest_key.clone()).collect())
+            .unwrap_or_default();
+        let d_macro_dbg = ctx
+            .macro_target
+            .filter(|t| !t.is_empty())
+            .map_or(99, |t| graph.bfs_hops_to_pred(&map.map_key, |k| k == t));
         eprintln!(
-            "[SDS_CANDS map={} n={} border={:?} blocked_edges={} macro={:?}]",
+            "[SDS_CANDS map={} n={} border={:?} blocked_edges={} macro={:?} d_macro={} edges={:?}]",
             map.map_key,
             cands.len(),
             border,
             graph.blocked_edges.len(),
-            ctx.macro_target
+            ctx.macro_target,
+            d_macro_dbg,
+            edge_dests
         );
     }
     let map_has_fresh_frontier = !map.has_service_counter()
