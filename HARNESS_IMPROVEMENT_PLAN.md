@@ -416,3 +416,11 @@ New guards must be registered with blast radius and expiry condition.
   16332 (epoch 35) → second badge.
 - Track D dev evidence only; official counts untouched (2/9). Next: Group B
   (stage_04-06) dev validation from `Emerald-GBAdvance/splits/stage_04_start.state`.
+
+## 01:30 KST — Group B dev replays launched (stage_04-06)
+
+- stage_04 port 8101 / JEV 8765, stage_05 port 8102 / JEV 8766, stage_06 port
+  8103 / JEV 8767; max-iters 14000; outputs
+  `custom-rust/reports/dev_replays/20261221_0130_groupB_stage0{4,5,6}/`.
+- `dev_replay_stage.py` watcher duration 600s → 3600s (replay #8's DEWFORD
+  watcher had already timed out after 10 min).
