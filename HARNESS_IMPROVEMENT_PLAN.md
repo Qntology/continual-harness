@@ -443,3 +443,12 @@ New guards must be registered with blast radius and expiry condition.
   Petalburg Gym repeatedly at epoch 32).
 - stage_06: step 28175 (Route120; badges 5 = start; entered Fortree Gym at
   18924/20897 and left again without the Feather badge).
+
+## 02:33 KST — Group B: stage_05 FAIL (badges 4, 24393 steps, 4096 s)
+
+- `stage_05_replay.json`: passed=false, badges=4, steps=24393,
+  wall_clock_s=4096.22, vision_watchdog_triggers=0, battles_seen=164.
+- Petalburg Gym entered 7 times (9142, 9723, 10184, ..., 24212) — each visit
+  100–300 steps, left without the Balance badge. COG_PLAN then repeatedly picks
+  GOTO_MAP:RUSTBOROCITYGYM (0.86) → gym hopping loop.
+- stage_04 still Map_1A_3C (step ~4968); stage_06 still running (~31888).
