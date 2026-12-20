@@ -810,3 +810,24 @@ New guards must be registered with blast radius and expiry condition.
 - Next options: (a) port the gate model (config + orientation from RAM),
   (b) generic push-retry heuristic (on bump try approaching the gate from
   other sides instead of marking a permanent virtual obstacle).
+
+## 08:10 KST — gate simulator + BFS (rotating gate puzzle)
+
+- Wrote a Python simulator of rotating_gate.c (arm layouts, rotation tables,
+  CanRotate, HasArm) with the Fortree config and the state's collision grid:
+  `.../20261221_0730_stage06_posdump/gate_sim.py`.
+- Sim reproduces the observation: from (4,19) UP → gate 2 (3,19) `block`
+  (CanRotate false: rotated arm hits (3,18) collision 1); LEFT free;
+  (3,19) UP static-blocked (3,18 collision 1); at (2,19) UP → sim says
+  **rotate gate 2 clockwise** (CanRotate true).
+- BFS from (4,19):
+  - Model A (rotation only, player stays): 2928 states visited → **no goal
+    reachable** (goals: (15,3),(14,2),(16,2),(15,1)).
+  - Model B (rotation + player moves to target tile): solution found,
+    83 steps to the goal area.
+  - scripts: gate_bfs_rot_no_move.py, gate_bfs_rot_move.py.
+- BUT the replay observation at (2,19) UP was "no move" → contradicts model B;
+  the gate orientations at the saved state may already differ from the config
+  initial values (bumps earlier in the replay), so the sim's assumption is
+  uncertain. Next: read VAR_TEMP_0 (gate orientations) from RAM to pin down
+  the actual state, then re-run the BFS.
