@@ -1523,6 +1523,20 @@ impl<'a> RustPilot<'a> {
         !cur_loc_key.is_empty() && cached_map_key == Some(cur_loc_key)
     }
 
+    /// W1 T0 guard boundary: a black-fade CaptureGuard may be exempted only when
+    /// the RAM location matches the cached Porymap graph (active world). Dark
+    /// gyms/caves (e.g. Dewford Gym mean_luma=0.0172) are valid active worlds;
+    /// a black title/fade frame without a matching graph stays guarded.
+    fn capture_guard_active_world_exempt(
+        mean_luma: f32,
+        center_luma: f32,
+        ram_loc_key: &str,
+        cached_map_key: Option<&str>,
+    ) -> bool {
+        capture_guard_blocks(mean_luma, center_luma)
+            && Self::ram_world_has_cached_map(ram_loc_key, cached_map_key)
+    }
+
     fn should_wait_for_ram_map(
         party_size: usize,
         has_dl: bool,
@@ -2948,8 +2962,18 @@ impl<'a> RustPilot<'a> {
         self.gpu_infer_ms_total += t0.elapsed().as_secs_f64() * 1000.0;
         self.vision_steps += 1;
 
-        // CaptureGuard: pause briefly during black fades, but allow dark cave/gym center spotlight (e.g. Dewford Gym mean_luma=0.017)
-        if capture_guard_blocks(vis.mean_luma, vis.center_luma) {
+        // CaptureGuard: pause briefly during black fades, but allow dark cave/gym center spotlight (e.g. Dewford Gym mean_luma=0.017).
+        // W1 T0 guard boundary: exempt only when the RAM location matches the cached Porymap graph (active world).
+        let ram_loc_key_pre = LiveMapData::canonical_key(st["player"]["location"].as_str().unwrap_or(""));
+        let cached_map_key_pre = self.cached_map.as_ref().map(|m| m.map_key.as_str());
+        if capture_guard_blocks(vis.mean_luma, vis.center_luma)
+            && !Self::capture_guard_active_world_exempt(
+                vis.mean_luma,
+                vis.center_luma,
+                &ram_loc_key_pre,
+                cached_map_key_pre,
+            )
+        {
             std::thread::sleep(std::time::Duration::from_millis(15));
             self.total_gba_frames += 3;
             return Ok(());
@@ -7259,6 +7283,34 @@ mod battle_tests {
         assert!(capture_guard_blocks(0.015, 0.02));
         // Real live Dewford Gym frame measured mean_luma=0.0172 while player center spotlight is bright
         assert!(!capture_guard_blocks(0.0172, 0.12));
+    }
+
+    #[test]
+    fn capture_guard_is_exempt_only_when_ram_location_matches_cached_map() {
+        assert!(RustPilot::capture_guard_active_world_exempt(
+            0.015,
+            0.02,
+            "MAP_A",
+            Some("MAP_A")
+        ));
+        assert!(!RustPilot::capture_guard_active_world_exempt(
+            0.015,
+            0.02,
+            "MAP_A",
+            Some("MAP_B")
+        ));
+        assert!(!RustPilot::capture_guard_active_world_exempt(
+            0.015,
+            0.02,
+            "",
+            Some("MAP_A")
+        ));
+        assert!(!RustPilot::capture_guard_active_world_exempt(
+            0.5,
+            0.5,
+            "MAP_A",
+            Some("MAP_A")
+        ));
     }
 
     #[test]
