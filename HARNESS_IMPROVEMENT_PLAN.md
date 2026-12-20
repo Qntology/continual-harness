@@ -607,3 +607,15 @@ New guards must be registered with blast radius and expiry condition.
   ties) → exit warp 0.010. Last visit 36599→36643 (44 steps).
 - So the macro recovery gate did not fix the gym loop; next: analyse the
   Fortree Gym puzzle candidates/scores (SDS debug match FORTREECITYGYM).
+
+## 05:35 KST — Fortree Gym analysis (stage_06)
+
+- Atlas: 20x26, 6 trainers (4,14)(10,10)(5,17)(9,8)(4,23)(1,10), Winona
+  (15,2), Gym guide (15,21), 15 one-way ledges (↓) at rows 6, 12, 17.
+- Visit 11790-11837: goal obj:5,17 (Ashley) approach (5,18) face Up → walked
+  from (15,24) to (4,19) (11806) → stuck 3 steps → at 11809 approach switched
+  to (4,17) face Right → (3,19) → (2,19) → stuck → 11813 `SDS_CANDS n=2 …
+  objs=0` → exit warp 0.194 → left at 11837.
+- So the path to trainer 5,17 fails around (4,19)/(4,17); after that no object
+  candidate is reachable from (2,19) (only the 2 exit warps).
+- Next: check the one-way ledge (↓) handling in A* for this gym.
