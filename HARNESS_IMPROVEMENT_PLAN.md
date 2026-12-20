@@ -249,3 +249,23 @@ New guards must be registered with blast radius and expiry condition.
   The actual blocker is macro planning: after Stone badge the run never reached
   Mr. Briney's house / Dewford (trace shows Petalburg/Oldale/Littleroot/Route 103
   cycling). Next: investigate the Dewford macro goal, not the border edge.
+
+## 19:40 KST — stage_02 root cause: zero-battle arena retreat loop
+
+- **Finding (16:36 postmortem trace).** Petalburg Gym was entered at step 1688 and
+  left at 1751 with **0 battles** and no badge, yet `pilot.rs:4353-4360` put it in
+  `arena_retreat_maps` (pending-object branch). That makes `arena_f=1` (SDS row 2
+  weight 0.98 everywhere) and tier-0 in `rank_cognitive_candidates`; JEV chose
+  `GOTO_MAP:PETALBURGCITYGYM` 14 times (4823..10015, conf 0.93–0.996).
+  At Mr. Briney's house (10442-10460) objects are (9,3) gfx 21 EXPERT_M = Briney and
+  (9,6) gfx 211 WINGULL = Peeko. After talking to Peeko the matrix had Interact
+  0.870 vs exit-warp row-2 0.872 → `SDS_PICK win_r=2` left the house, Briney never
+  interacted. Details: `20261220_1636_.../FOLLOWUP_STAGE02_ARENA_RETREAT.md`.
+- **Change.** `world_nav.rs::record_indoor_exit_outcome`: an arena exit with zero
+  battles, zero heal and zero progress exhausts the arena for the epoch immediately
+  (clears pending/frontier/retreat flags) instead of waiting for a second exit.
+  Battle/heal/progress exits unchanged. `cargo test -p pp-app` 152/152.
+- **Replay.** Track D replay from `stage_02_start.state` (dev port 8101, shared JEV
+  8765, max-iters 14000) → `custom-rust/reports/dev_replays/20261220_1938_stage02_arena_exhaustion/`.
+  New helper: `tools/dev_replay_stage.py` (writes only to --out; never touches
+  frozen_model_set / stage_clear_counts).

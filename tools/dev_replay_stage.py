@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Track D targeted replay: one dev WSL 50x server + shared JEV + one stage-run.
+
+This is deliberately NOT the Track R runner: it writes the report and log into
+the directory given by --out, and never touches frozen_model_set.json,
+stage_clear_counts.json or reports/parallel/stage_XX.json.  Use it to verify a
+single-stage fix (FAIL -> PASS or the predicted decision change) before a
+freeze.  Results are dev-only evidence.
+
+Example::
+
+    python tools/dev_replay_stage.py --stage stage_02 \
+        --state Emerald-GBAdvance/splits/stage_02_start.state \
+        --port 8101 --jev-port 8765 --max-iters 12000 \
+        --out custom-rust/reports/dev_replays/20261220_stage02_arena
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import run_parallel_stages as R  # noqa: E402
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--stage", default="stage_02")
+    ap.add_argument("--state", required=True)
+    ap.add_argument("--port", type=int, default=8101)
+    ap.add_argument("--jev-port", type=int, default=8765)
+    ap.add_argument("--max-iters", type=int, default=12000)
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--no-jev", action="store_true")
+    a = ap.parse_args()
+
+    out = a.out if a.out.is_absolute() else R.ROOT / a.out
+    out.mkdir(parents=True, exist_ok=True)
+    stage = dict(R.STAGE_BY_NAME[a.stage])
+    stage["load_state"] = a.state
+
+    jev_proc = None
+    jev_log = None
+    servers = []
+    worker = None
+    worker_log = None
+    try:
+        if not a.no_jev:
+            jev_proc, jev_log = R.start_jev_server(
+                a.jev_port, "jev-only", "zena", out
+            )
+        servers = R.start_wsl_servers([a.port], a.state, out)
+        report = out / f"{a.stage}_replay.json"
+        log = out / f"{a.stage}_replay.log"
+        cmd = [
+            str(R.EXE_PATH),
+            "stage-run",
+            "--url",
+            f"http://127.0.0.1:{a.port}",
+            "--repo",
+            str(R.ROOT),
+            "--stage-name",
+            a.stage,
+            "--load-state",
+            a.state,
+            "--offset-frames",
+            "0",
+            "--max-iters",
+            str(a.max_iters),
+            "--vram-mode",
+            "jev-only",
+            "--jev-preset",
+            "zena",
+            "--rag",
+            "off",
+            "--report-out",
+            str(report),
+        ]
+        if stage["target_badges"] is not None:
+            cmd += ["--target-badges", str(stage["target_badges"])]
+        if stage["target_champion"]:
+            cmd.append("--target-champion")
+        if not a.no_jev:
+            cmd += ["--cognitive-url", f"http://127.0.0.1:{a.jev_port}"]
+        env = dict(os.environ)
+        env["PP_NAV_DEBUG"] = "1"
+        worker_log = open(log, "w", encoding="utf-8", errors="replace")
+        print(f"[DEV_REPLAY] {a.stage} port={a.port} state={a.state} out={out}", flush=True)
+        worker = subprocess.Popen(
+            cmd,
+            cwd=str(R.ROOT),
+            stdout=worker_log,
+            stderr=subprocess.STDOUT,
+            text=True,
+            env=env,
+        )
+        rc = worker.wait()
+        print(f"[DEV_REPLAY] stage-run rc={rc}", flush=True)
+        if report.exists():
+            print(report.read_text(encoding="utf-8"), flush=True)
+        return rc
+    finally:
+        if worker is not None and worker.poll() is None:
+            worker.terminate()
+        if worker_log is not None:
+            worker_log.close()
+        R.cleanup_wsl_servers(servers)
+        if jev_proc is not None:
+            R.stop_processes([jev_proc])
+        if jev_log is not None:
+            jev_log.close()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1948,6 +1948,20 @@ impl DynamicWorldGraph {
             self.epoch_exhausted_rooms.remove(prev_map);
             return;
         }
+        // Story-locked arena: entered and left with zero battles, zero heals
+        // and zero progress. There is no failed attempt to retry, so treat the
+        // arena as exhausted for this epoch immediately instead of waiting for
+        // a second identical exit. (stage_02 postmortem 20261220_1636: the
+        // Petalburg Gym visit 1688-1751 had 0 battles, yet the gym stayed a
+        // tier-0 arena_retreat target -> 14 COG_PLAN GOTO_MAP picks and a
+        // 4500-step Rusturf Tunnel detour.)
+        if self.arena_maps.contains(prev_map) {
+            self.epoch_exhausted_rooms.insert(prev_map.to_string());
+            self.pending_object_maps.remove(prev_map);
+            self.open_frontier_maps.remove(prev_map);
+            self.arena_retreat_maps.remove(prev_map);
+            return;
+        }
         let vc = self.visit_counts.get(prev_map).copied().unwrap_or(0);
         if vc == 0 {
             return;
@@ -6586,6 +6600,7 @@ mod axis1_live_ram_tests {
         g.pending_object_maps.insert("LOCKEDGYM".into());
         g.open_frontier_maps.insert("LOCKEDGYM".into());
         g.arena_retreat_maps.insert("LOCKEDGYM".into());
+        g.arena_maps.insert("LOCKEDGYM".into());
 
         // Active gym tested via battle / heal must NOT get exhausted across repeated exits
         let mut active = locked.clone();
@@ -6593,6 +6608,7 @@ mod axis1_live_ram_tests {
         active.map_key = "ACTIVEGYM".into();
         g.observe_map(&active, 10);
         g.pending_object_maps.insert("ACTIVEGYM".into());
+        g.arena_maps.insert("ACTIVEGYM".into());
         g.record_indoor_exit_outcome("ACTIVEGYM", false, false, true);
         g.record_indoor_exit_outcome("ACTIVEGYM", false, true, false);
         assert!(
@@ -6600,13 +6616,20 @@ mod axis1_live_ram_tests {
             "active gym with battle or heal retreat must remain open"
         );
 
-        // Two zero-progress exits suppress LOCKEDGYM and remove it from Tier-0/1 cognitive opts
-        g.record_indoor_exit_outcome("LOCKEDGYM", false, false, false);
-        assert!(!g.epoch_exhausted_rooms.contains("LOCKEDGYM"));
+        // A story-locked arena is suppressed after the first zero-battle exit
+        // (no failed attempt to retry) and leaves Tier-0/1 cognitive opts.
         g.record_indoor_exit_outcome("LOCKEDGYM", false, false, false);
         assert!(
             g.epoch_exhausted_rooms.contains("LOCKEDGYM"),
-            "2 zero-progress exits must suppress LOCKEDGYM in epoch_exhausted_rooms"
+            "a zero-battle arena exit must suppress LOCKEDGYM immediately"
+        );
+        assert!(!g.pending_object_maps.contains("LOCKEDGYM"));
+        assert!(!g.open_frontier_maps.contains("LOCKEDGYM"));
+        assert!(!g.arena_retreat_maps.contains("LOCKEDGYM"));
+        g.record_indoor_exit_outcome("LOCKEDGYM", false, false, false);
+        assert!(
+            g.epoch_exhausted_rooms.contains("LOCKEDGYM"),
+            "repeated zero-progress exits keep LOCKEDGYM suppressed"
         );
         assert!(!g.pending_object_maps.contains("LOCKEDGYM"));
         assert!(!g.open_frontier_maps.contains("LOCKEDGYM"));
