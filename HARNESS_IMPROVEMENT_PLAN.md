@@ -678,3 +678,5 @@ New guards must be registered with blast radius and expiry condition.
   ~45 steps → exit.
 - So the reset prevents the objs=0 collapse but the same bump at (4,19)
   recurs → still 5 badges (lv47, epoch 29), replay still running.
+- 06:40: step ~26.6k, 48 gym entries (each ~45 steps), still 5 badges.
+  Level dipped to 45 around step 18742 (whiteout?) then back to 48.
