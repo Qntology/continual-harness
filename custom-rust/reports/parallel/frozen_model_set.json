@@ -38,8 +38,8 @@
       "bytes": 7352784
     },
     "custom-rust/target/release/raon-pokepilot.exe": {
-      "sha256": "246d23cb33cd1fb3cd21bf33943d348e090e610c5a24735f10b118a22abe6d2e",
-      "bytes": 14867456
+      "sha256": "ab2ae01aaeb4662fe8916665ccc074421e27d9c7de2843c2ce68c8056baa49df",
+      "bytes": 14865920
     },
     "server/app.py": {
       "sha256": "7054f45d31593fbdf8403fc16a80a30332d38bfcf2c30a9ec16cfc542d32dfec",
@@ -62,8 +62,8 @@
       "bytes": 246449
     },
     "tools/fast_server.py": {
-      "sha256": "5d80b3fa8568c3b23f791e49ec1d6153204ad4fb7742f4c3dd8ff5c7376e9bbf",
-      "bytes": 21478
+      "sha256": "f824b40773a1904e2f15913a5bc237b0485dc0c1df49fa319248dd5544c49608",
+      "bytes": 22882
     },
     "tools/run_parallel_stages.py": {
       "sha256": "b18bd68c1caf220bbc3614cb83a7a80824011d44a46db777bb2aacfa3474d4cd",

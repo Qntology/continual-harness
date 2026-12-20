@@ -1,0 +1,240 @@
+{
+  "milestones": {
+    "GAME_RUNNING": {
+      "completed": true,
+      "timestamp": 1797746918.942893,
+      "first_completed": 1797746918.942893,
+      "split_time": 0.0,
+      "split_formatted": "00:00:00",
+      "total_time": 0.0,
+      "total_formatted": "00:00:00"
+    },
+    "PLAYER_NAME_SET": {
+      "completed": true,
+      "timestamp": 1797746930.364217,
+      "first_completed": 1797746930.364217,
+      "split_time": 11.421324014663696,
+      "split_formatted": "00:00:11",
+      "total_time": 11.421324014663696,
+      "total_formatted": "00:00:11"
+    },
+    "INTRO_CUTSCENE_COMPLETE": {
+      "completed": true,
+      "timestamp": 1797746932.8490984,
+      "first_completed": 1797746932.8490984,
+      "split_time": 2.4848814010620117,
+      "split_formatted": "00:00:02",
+      "total_time": 13.906205415725708,
+      "total_formatted": "00:00:13"
+    },
+    "LITTLEROOT_TOWN": {
+      "completed": true,
+      "timestamp": 1797746937.1302528,
+      "first_completed": 1797746937.1302528,
+      "split_time": 4.28115439414978,
+      "split_formatted": "00:00:04",
+      "total_time": 18.18735980987549,
+      "total_formatted": "00:00:18"
+    },
+    "PLAYER_HOUSE_ENTERED": {
+      "completed": true,
+      "timestamp": 1797746939.472707,
+      "first_completed": 1797746939.472707,
+      "split_time": 2.342454195022583,
+      "split_formatted": "00:00:02",
+      "total_time": 20.52981400489807,
+      "total_formatted": "00:00:20"
+    },
+    "PLAYER_BEDROOM": {
+      "completed": true,
+      "timestamp": 1797746950.3284535,
+      "first_completed": 1797746950.3284535,
+      "split_time": 10.855746507644653,
+      "split_formatted": "00:00:10",
+      "total_time": 31.385560512542725,
+      "total_formatted": "00:00:31"
+    },
+    "CLOCK_SET": {
+      "completed": true,
+      "timestamp": 1797746960.8673604,
+      "first_completed": 1797746960.8673604,
+      "split_time": 10.538906812667847,
+      "split_formatted": "00:00:10",
+      "total_time": 41.92446732521057,
+      "total_formatted": "00:00:41"
+    },
+    "RIVAL_HOUSE": {
+      "completed": true,
+      "timestamp": 1797746973.5613267,
+      "first_completed": 1797746973.5613267,
+      "split_time": 12.693966388702393,
+      "split_formatted": "00:00:12",
+      "total_time": 54.618433713912964,
+      "total_formatted": "00:00:54"
+    },
+    "RIVAL_BEDROOM": {
+      "completed": true,
+      "timestamp": 1797746978.9809625,
+      "first_completed": 1797746978.9809625,
+      "split_time": 5.419635772705078,
+      "split_formatted": "00:00:05",
+      "total_time": 60.03806948661804,
+      "total_formatted": "00:01:00"
+    },
+    "ROUTE_101": {
+      "completed": true,
+      "timestamp": 1797746989.7157195,
+      "first_completed": 1797746989.7157195,
+      "split_time": 10.73475694656372,
+      "split_formatted": "00:00:10",
+      "total_time": 70.77282643318176,
+      "total_formatted": "00:01:10"
+    },
+    "STARTER_CHOSEN": {
+      "completed": true,
+      "timestamp": 1797746992.7253377,
+      "first_completed": 1797746992.7253377,
+      "split_time": 3.0096182823181152,
+      "split_formatted": "00:00:03",
+      "total_time": 73.78244471549988,
+      "total_formatted": "00:01:13"
+    },
+    "OLDALE_TOWN": {
+      "completed": true,
+      "timestamp": 1797747031.3903792,
+      "first_completed": 1797747031.3903792,
+      "split_time": 38.66504144668579,
+      "split_formatted": "00:00:38",
+      "total_time": 112.44748616218567,
+      "total_formatted": "00:01:52"
+    },
+    "ROUTE_103": {
+      "completed": true,
+      "timestamp": 1797747059.7098162,
+      "first_completed": 1797747059.7098162,
+      "split_time": 28.31943702697754,
+      "split_formatted": "00:00:28",
+      "total_time": 140.7669231891632,
+      "total_formatted": "00:02:20"
+    },
+    "RIVAL_BATTLE_WON": {
+      "completed": true,
+      "timestamp": 1797747172.0009227,
+      "first_completed": 1797747172.0009227,
+      "split_time": 112.29110646247864,
+      "split_formatted": "00:01:52",
+      "total_time": 253.05802965164185,
+      "total_formatted": "00:04:13"
+    },
+    "BIRCH_LAB_VISITED": {
+      "completed": true,
+      "timestamp": 1797747339.2084692,
+      "first_completed": 1797747339.2084692,
+      "split_time": 346.4831314086914,
+      "split_formatted": "00:05:46",
+      "total_time": 420.2655761241913,
+      "total_formatted": "00:07:00"
+    },
+    "RECEIVED_POKEDEX": {
+      "completed": true,
+      "timestamp": 1797747342.7528749,
+      "first_completed": 1797747342.7528749,
+      "split_time": 170.75195217132568,
+      "split_formatted": "00:02:50",
+      "total_time": 423.80998182296753,
+      "total_formatted": "00:07:03"
+    },
+    "ROUTE_102": {
+      "completed": true,
+      "timestamp": 1797747377.4593976,
+      "first_completed": 1797747377.4593976,
+      "split_time": 34.706522703170776,
+      "split_formatted": "00:00:34",
+      "total_time": 458.5165045261383,
+      "total_formatted": "00:07:38"
+    },
+    "PETALBURG_CITY": {
+      "completed": true,
+      "timestamp": 1797747463.8284633,
+      "first_completed": 1797747463.8284633,
+      "split_time": 86.36906576156616,
+      "split_formatted": "00:01:26",
+      "total_time": 544.8855702877045,
+      "total_formatted": "00:09:04"
+    },
+    "DAD_FIRST_MEETING": {
+      "completed": true,
+      "timestamp": 1797747501.2648835,
+      "first_completed": 1797747501.2648835,
+      "split_time": 37.43642020225525,
+      "split_formatted": "00:00:37",
+      "total_time": 582.3219904899597,
+      "total_formatted": "00:09:42"
+    },
+    "GYM_EXPLANATION": {
+      "completed": true,
+      "timestamp": 1797747501.2708526,
+      "first_completed": 1797747501.2708526,
+      "split_time": 0.005969047546386719,
+      "split_formatted": "00:00:00",
+      "total_time": 582.3279595375061,
+      "total_formatted": "00:09:42"
+    },
+    "ROUTE_104_SOUTH": {
+      "completed": true,
+      "timestamp": 1797747561.6622932,
+      "first_completed": 1797747561.6622932,
+      "split_time": 60.391440629959106,
+      "split_formatted": "00:01:00",
+      "total_time": 642.7194001674652,
+      "total_formatted": "00:10:42"
+    },
+    "PETALBURG_WOODS": {
+      "completed": true,
+      "timestamp": 1797747590.9305465,
+      "first_completed": 1797747590.9305465,
+      "split_time": 29.268253326416016,
+      "split_formatted": "00:00:29",
+      "total_time": 671.9876534938812,
+      "total_formatted": "00:11:11"
+    },
+    "TEAM_AQUA_GRUNT_DEFEATED": {
+      "completed": true,
+      "timestamp": 1797747590.936278,
+      "first_completed": 1797747590.936278,
+      "split_time": 0.0057315826416015625,
+      "split_formatted": "00:00:00",
+      "total_time": 671.9933850765228,
+      "total_formatted": "00:11:11"
+    },
+    "ROUTE_104_NORTH": {
+      "completed": true,
+      "timestamp": 1797747696.943681,
+      "first_completed": 1797747696.943681,
+      "split_time": 106.0074028968811,
+      "split_formatted": "00:01:46",
+      "total_time": 778.0007879734039,
+      "total_formatted": "00:12:58"
+    },
+    "RUSTBORO_CITY": {
+      "completed": true,
+      "timestamp": 1797747704.3309338,
+      "first_completed": 1797747704.3309338,
+      "split_time": 7.3872528076171875,
+      "split_formatted": "00:00:07",
+      "total_time": 785.3880407810211,
+      "total_formatted": "00:13:05"
+    },
+    "RUSTBORO_GYM_ENTERED": {
+      "completed": true,
+      "timestamp": 1797747884.5368242,
+      "first_completed": 1797747884.5368242,
+      "split_time": 180.205890417099,
+      "split_formatted": "00:03:00",
+      "total_time": 965.5939311981201,
+      "total_formatted": "00:16:05"
+    }
+  },
+  "last_updated": 1797747954.9586585,
+  "version": "1.0"
+}

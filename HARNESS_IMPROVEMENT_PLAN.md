@@ -172,3 +172,9 @@ New guards must be registered with blast radius and expiry condition.
   behind the blocking Aqua grunt at (14,5); max x=13; row-6 bypass never used; COG_PLAN
   picks Petalburg Woods). stage_03 fresh PASS (1/9); stage_01 reached Rustboro Gym.
   Postmortem: custom-rust/reports/postmortems/20261220_1343_stage02_rusturf_tunnel_loop/.
+
+- 2026-12-20 15:25 KST — Track R Group A (3rd run, manifest b6f25919, binary ab2ae01a) stopped on
+  stage_02 no_progress_3: after grunt win (money 3400) + HM gate fix, Rusturf Tunnel ALT exit loop
+  (goal TraverseEdge ROUTE116@4,10, stuck=3, 182 wild-battle states; at (4,6) wild battle 6063-6126,
+  after battle retreats right). stage_03 fresh PASS (1/9); stage_01 reached Rustboro Gym.
+  Postmortem: custom-rust/reports/postmortems/20261220_1525_stage02_rusturf_tunnel_after_grunt_loop/.
