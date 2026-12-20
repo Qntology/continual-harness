@@ -770,3 +770,26 @@ New guards must be registered with blast radius and expiry condition.
 - Replay: `.../20261221_0745_stage06_savestate/`.
 - Next: load that state in a fresh server and experiment (press UP manually,
   inspect memory: player facing/elevation, collision).
+
+### Experiment from the saved state → ROOT CAUSE: Fortree Gym ROTATING GATES
+
+- Loaded `stage_06_pos_4_19.state` in a fresh server: pressing UP ×5 at
+  (4,19) does not move (reproduced). LEFT → (3,19) works; UP from (3,19)
+  blocked ((3,18) collision 1); RIGHT → (4,19); DOWN → (4,20) → (4,21).
+- From (2,19) pressing UP → (2,18) is also blocked although (2,18) is
+  collision 0, elevation 3 (same as (2,19)) — hold_frames=8 via /action
+  doesn't help either. So it is not elevation or collision bits.
+- The alternate BFS path to (4,17) without (4,18) is
+  (4,19)→(3,19)→(2,19)→(2,18)→(2,17)→(3,17)→(4,17) — but UP from (2,19)
+  is blocked too.
+- pokeemerald `rotating_gate.c`: `GetCurrentMapRotatingGatePuzzleType()`
+  returns **PUZZLE_FORTREE_CITY_GYM for Fortree City Gym** →
+  `CheckForRotatingGatePuzzleCollision` is active. Fortree gates:
+  (6,7) T2 90, (9,15) T2 180, **(3,19) T2 90**, (2,6) T1 90, (9,12) T1 0,
+  (6,23) T1 0, (12,22) T1 0, (6,3) L4 180.
+  A gate covers x gateX-2..gateX+1, y gateY-2..gateY+1 → the gate at (3,19)
+  covers x1..4, y17..20 → includes (4,18),(4,19),(2,19),(2,18).
+- So the "bump" is a rotating-gate collision, not map data. The runtime does
+  not model rotating gates: it marks the gate tile as a virtual obstacle and
+  gives up. Next: model/rotate gates (or at least don't treat a bump on a
+  gate tile as a permanent wall).
