@@ -88,8 +88,10 @@ normative contract once written.
       SWEEP_ROOM only before clock-set / fresh frontier, stale rooms removed from GOTO_MAP.
 - [x] `fast_server.py`: drop unmatched runtime objects whose source is the IWRAM coordinate
       scan (`iwram_scan_*`); keep template/gobject-verified runtime objects.
-- [ ] Low-luma guard exemption when the RAM map matches a valid Porymap graph; patrol NPC
-      bounding-box collisions only as TTL temp obstacles (not permanent virtual obstacles).
+- [x] Low-luma guard exemption when the RAM map matches a valid Porymap graph
+      (`capture_guard_active_world_exempt`, test added; 159/159 pp-app tests).
+- [ ] Patrol NPC bounding-box collisions only as TTL temp obstacles (not permanent virtual
+      obstacles) — backlog (no replay evidence yet).
 - Acceptance: `cargo test -p pp-app`, `cargo test -p pp-model`, `cargo test --release -p pp-app`,
       `cargo build --release`; targeted replay from the stage_01 postmortem state PASS;
       stage-canary non-target flip count = 0; zero-hardcoding grep = 0.
@@ -150,3 +152,17 @@ New guards must be registered with blast radius and expiry condition.
   behavioral replay evidence (goal-churn observations stand).
 - 2026-12-20 11:55 KST — Track D canary (clean split state, W1 code): stage_03 PASS
   badges=3, steps=1739, wall=103.5s, wd=0 (topology samples T3 86, T2 18; T4 not exercised).
+- 2026-12-20 12:05 KST — W1 T0 low-luma capture-guard exemption added
+  (`capture_guard_active_world_exempt`: exempt only when RAM location matches the cached
+  Porymap graph). pp-app 159/159 tests, release build OK. Commit `8dd8591`.
+- 2026-12-20 12:10 KST — W0/W1 harness-isolation phase complete for this iteration; remaining
+  backlog (T1 noise-band gate, patrol-NPC TTL obstacle, column prefilter, Unit-RMS, canary
+  fixtures, W2 distillation) is tracked for the Group N stage-by-stage loop.
+
+- 2026-12-20 12:23 KST — Track R Group A (manifest e716ae97, binary 66cd4616) stopped on the
+  mandatory no_progress_3 trigger: stage_01 looped in PETALBURG CITY for 3 reviews (step
+  6296→7144, Mudkip Lv10 hp32 money 1778 unchanged; COG_PLAN stall GOTO_MAP:ROUTE104 →
+  ev=blocked → WALLYSHOUSE). stage_03 fresh PASS on this manifest (1/9, 11.1%). Postmortem:
+  `custom-rust/reports/postmortems/20261220_1223_stage01_petalburg_city_object_loop/`.
+  Track D replay from the locked stop state: 279 steps, FAIL, reproduced the local building
+  loop (House1/PC/Mart/Gym/Wally) with no ROUTE104 goal in 150 iterations.

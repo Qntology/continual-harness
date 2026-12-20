@@ -1,0 +1,387 @@
+﻿{
+  "stage_01": {
+    "state": {
+      "location": "PETALBURG CITY",
+      "position": {
+        "x": 22,
+        "y": 9
+      },
+      "step_number": 7144,
+      "badges": [],
+      "party": [
+        {
+          "species": "Mudkip",
+          "level": 10,
+          "hp": 32,
+          "max_hp": 32
+        }
+      ],
+      "money": 1778,
+      "dialog": "",
+      "in_battle": false,
+      "progress": {
+        "badges_obtained": 0,
+        "badge_names": [],
+        "party_size": 1,
+        "has_pokedex": true,
+        "is_champion": false,
+        "visited_locations": [
+          "visited_littleroot",
+          "visited_oldale",
+          "visited_petalburg"
+        ],
+        "littleroot_intro_state": 7,
+        "littleroot_town_state": 4,
+        "clock_set": true,
+        "flags": {
+          "badge_01": false,
+          "badge_02": false,
+          "badge_03": false,
+          "badge_04": false,
+          "badge_05": false,
+          "badge_06": false,
+          "badge_07": false,
+          "badge_08": false,
+          "visited_littleroot": true,
+          "visited_oldale": true,
+          "visited_dewford": false,
+          "visited_lavaridge": false,
+          "visited_fallarbor": false,
+          "visited_verdanturf": false,
+          "visited_pacifidlog": false,
+          "visited_petalburg": true,
+          "visited_slateport": false,
+          "visited_mauville": false,
+          "visited_rustboro": false,
+          "visited_fortree": false,
+          "visited_lilycove": false,
+          "visited_mossdeep": false,
+          "visited_sootopolis": false,
+          "visited_ever_grande": false,
+          "is_champion": false,
+          "has_pokedex": true
+        },
+        "party_levels": [
+          10
+        ],
+        "party_species": [
+          "Mudkip"
+        ]
+      }
+    },
+    "action_count": 6985,
+    "recent_actions": [
+      {
+        "source": "model_nav_obj",
+        "button": "UP",
+        "count": 14
+      },
+      {
+        "source": "model_nav_obj",
+        "button": "LEFT",
+        "count": 8
+      },
+      {
+        "source": "model_nav_obj",
+        "button": "RIGHT",
+        "count": 8
+      },
+      {
+        "source": "model_dialog_a",
+        "button": "A",
+        "count": 6
+      },
+      {
+        "source": "model_nav_obj",
+        "button": "DOWN",
+        "count": 2
+      },
+      {
+        "source": "model_overworld_unstick",
+        "button": "B",
+        "count": 2
+      }
+    ],
+    "log_hits": [
+      "[COG_PLAN step=6749 ev=stall plane=Cognitive opts=[\"ADVANCE_FRONTIER\", \"GOTO_MAP:PETALBURGCITYWALLYSHOUSE\", \"GOTO_MAP:ROUTE104\"] opt=GOTO_MAP:ROUTE104 conf=0.817 macro_allowed=true]",
+      "[COG_PLAN step=6847 ev=blocked plane=Cognitive opts=[\"ADVANCE_FRONTIER\", \"GOTO_MAP:PETALBURGCITYWALLYSHOUSE\"] opt=GOTO_MAP:PETALBURGCITYWALLYSHOUSE conf=0.950 macro_allowed=true]",
+      "[STALL_DIAG stage_01 step=6949 iters=120 map=PETALBURGCITY pos=Some((22, 9)) hp=100% pot=1 mon=1778 heal=0 wo=None m_proto=shop_safe_buy_single b_proto=shop_safe_buy_single stuck=2 goal=Some(Interact { target: (19, 3), face: Up, key: \"obj:PETALBURGCITY:19,2\" })]",
+      "[STALL_DIAG stage_01 step=7027 iters=180 map=PETALBURGCITY pos=Some((12, 10)) hp=100% pot=1 mon=1778 heal=0 wo=None m_proto=shop_safe_buy_single b_proto=shop_safe_buy_single stuck=0 goal=Some(Interact { target: (5, 10), face: Down, key: \"obj:PETALBURGCITY:5,11\" })]",
+      "[STALL_DIAG stage_01 step=7099 iters=240 map=PETALBURGCITY pos=Some((19, 13)) hp=100% pot=1 mon=1778 heal=0 wo=None m_proto=shop_safe_buy_single b_proto=shop_safe_buy_single stuck=0 goal=Some(Interact { target: (5, 12), face: Up, key: \"obj:PETALBURGCITY:5,11\" })]"
+    ],
+    "progress_pct": 0.0
+  },
+  "stage_02": {
+    "state": {
+      "location": "LITTLEROOT TOWN MAYS HOUSE 1F",
+      "position": {
+        "x": 2,
+        "y": 3
+      },
+      "step_number": 4947,
+      "badges": [
+        "Stone"
+      ],
+      "party": [
+        {
+          "species": "Combusken",
+          "level": 22,
+          "hp": 67,
+          "max_hp": 67
+        }
+      ],
+      "money": 3228,
+      "dialog": "",
+      "in_battle": false,
+      "progress": {
+        "badges_obtained": 1,
+        "badge_names": [
+          "Stone"
+        ],
+        "party_size": 1,
+        "has_pokedex": true,
+        "is_champion": false,
+        "visited_locations": [
+          "visited_littleroot",
+          "visited_oldale",
+          "visited_petalburg",
+          "visited_rustboro"
+        ],
+        "littleroot_intro_state": 7,
+        "littleroot_town_state": 4,
+        "clock_set": true,
+        "flags": {
+          "badge_01": true,
+          "badge_02": false,
+          "badge_03": false,
+          "badge_04": false,
+          "badge_05": false,
+          "badge_06": false,
+          "badge_07": false,
+          "badge_08": false,
+          "visited_littleroot": true,
+          "visited_oldale": true,
+          "visited_dewford": false,
+          "visited_lavaridge": false,
+          "visited_fallarbor": false,
+          "visited_verdanturf": false,
+          "visited_pacifidlog": false,
+          "visited_petalburg": true,
+          "visited_slateport": false,
+          "visited_mauville": false,
+          "visited_rustboro": true,
+          "visited_fortree": false,
+          "visited_lilycove": false,
+          "visited_mossdeep": false,
+          "visited_sootopolis": false,
+          "visited_ever_grande": false,
+          "is_champion": false,
+          "has_pokedex": true
+        },
+        "party_levels": [
+          22
+        ],
+        "party_species": [
+          "Combusken"
+        ]
+      }
+    },
+    "action_count": 4841,
+    "recent_actions": [
+      {
+        "source": "model_nav_edge",
+        "button": "UP",
+        "count": 11
+      },
+      {
+        "source": "model_nav_edge",
+        "button": "RIGHT",
+        "count": 10
+      },
+      {
+        "source": "model_explore_a",
+        "button": "A",
+        "count": 9
+      },
+      {
+        "source": "model_nav_edge",
+        "button": "DOWN",
+        "count": 4
+      },
+      {
+        "source": "model_nav_edge",
+        "button": "LEFT",
+        "count": 3
+      },
+      {
+        "source": "model_explore_sidestep",
+        "button": "RIGHT",
+        "count": 2
+      },
+      {
+        "source": "model_explore_sidestep",
+        "button": "DOWN",
+        "count": 1
+      }
+    ],
+    "log_hits": [
+      "[COG_PLAN step=3945 ev=stall plane=Cognitive opts=[\"ADVANCE_FRONTIER\", \"GOTO_MAP:LITTLEROOTTOWN\", \"GOTO_MAP:LITTLEROOTTOWNMAYSHOUSE2F\", \"GOTO_MAP:LITTLEROOTTOWNBRENDANSHOUSE1F\", \"GOTO_MAP:LITTLEROOTTOWNPROFESSORBIRCHSLAB\", \"GOTO_MAP:OLDALETOWNHOUSE1\", \"GOTO_MAP:ROUTE103\", \"GOTO_MAP:ROUTE116\", \"GOTO_MAP:ROUTE115\"] opt=GOTO_MAP:ROUTE116 conf=0.377 macro_allowed=true]",
+      "[COG_PLAN step=4151 ev=stall plane=Cognitive opts=[\"ADVANCE_FRONTIER\", \"GOTO_MAP:LITTLEROOTTOWNPROFESSORBIRCHSLAB\", \"GOTO_MAP:OLDALETOWNHOUSE1\", \"GOTO_MAP:ROUTE103\", \"GOTO_MAP:PETALBURGCITYHOUSE1\", \"GOTO_MAP:RUSTBOROCITY\", \"GOTO_MAP:ROUTE115\", \"GOTO_MAP:ROUTE116\", \"GOTO_MAP:RUSTBOROCITYCUTTERSHOUSE\"] opt=GOTO_MAP:PETALBURGCITYHOUSE1 conf=0.717 macro_allowed=true]",
+      "[COG_PLAN step=4355 ev=stall plane=Cognitive opts=[\"ADVANCE_FRONTIER\", \"GOTO_MAP:LITTLEROOTTOWNPROFESSORBIRCHSLAB\", \"GOTO_MAP:OLDALETOWNHOUSE1\", \"GOTO_MAP:ROUTE103\", \"GOTO_MAP:PETALBURGCITYHOUSE1\", \"GOTO_MAP:RUSTBOROCITY\", \"GOTO_MAP:ROUTE115\", \"GOTO_MAP:ROUTE116\", \"GOTO_MAP:RUSTBOROCITYCUTTERSHOUSE\"] opt=GOTO_MAP:PETALBURGCITYHOUSE1 conf=0.487 macro_allowed=true]",
+      "[COG_PLAN step=4555 ev=stall plane=Cognitive opts=[\"ADVANCE_FRONTIER\", \"GOTO_MAP:OLDALETOWNHOUSE1\", \"GOTO_MAP:ROUTE103\", \"GOTO_MAP:PETALBURGCITYHOUSE1\", \"GOTO_MAP:RUSTBOROCITY\", \"GOTO_MAP:ROUTE115\", \"GOTO_MAP:ROUTE116\", \"GOTO_MAP:RUSTBOROCITYCUTTERSHOUSE\", \"GOTO_MAP:RUSTBOROCITYDEVONCORP2F\"] opt=GOTO_MAP:PETALBURGCITYHOUSE1 conf=0.477 macro_allowed=true]",
+      "[COG_PLAN step=4756 ev=stall plane=Cognitive opts=[\"ADVANCE_FRONTIER\", \"GOTO_MAP:OLDALETOWNHOUSE1\", \"GOTO_MAP:ROUTE103\", \"GOTO_MAP:PETALBURGCITYHOUSE1\", \"GOTO_MAP:RUSTBOROCITY\", \"GOTO_MAP:ROUTE115\", \"GOTO_MAP:ROUTE116\", \"GOTO_MAP:RUSTBOROCITYCUTTERSHOUSE\", \"GOTO_MAP:RUSTBOROCITYDEVONCORP2F\"] opt=GOTO_MAP:ROUTE116 conf=0.353 macro_allowed=true]"
+    ],
+    "progress_pct": 0.0
+  },
+  "stage_03": {
+    "state": {
+      "location": "MAUVILLE CITY GYM",
+      "position": {
+        "x": 5,
+        "y": 3
+      },
+      "step_number": 1869,
+      "badges": [
+        "Stone",
+        "Knuckle",
+        "Dynamo"
+      ],
+      "party": [
+        {
+          "species": "Combusken",
+          "level": 31,
+          "hp": 41,
+          "max_hp": 91
+        },
+        {
+          "species": "Marshtomp",
+          "level": 28,
+          "hp": 64,
+          "max_hp": 89
+        }
+      ],
+      "money": 30188,
+      "dialog": "",
+      "in_battle": false,
+      "progress": {
+        "badges_obtained": 3,
+        "badge_names": [
+          "Stone",
+          "Knuckle",
+          "Dynamo"
+        ],
+        "party_size": 2,
+        "has_pokedex": true,
+        "is_champion": false,
+        "visited_locations": [
+          "visited_littleroot",
+          "visited_oldale",
+          "visited_verdanturf",
+          "visited_petalburg",
+          "visited_mauville",
+          "visited_rustboro"
+        ],
+        "littleroot_intro_state": 7,
+        "littleroot_town_state": 4,
+        "clock_set": true,
+        "flags": {
+          "badge_01": true,
+          "badge_02": true,
+          "badge_03": true,
+          "badge_04": false,
+          "badge_05": false,
+          "badge_06": false,
+          "badge_07": false,
+          "badge_08": false,
+          "visited_littleroot": true,
+          "visited_oldale": true,
+          "visited_dewford": false,
+          "visited_lavaridge": false,
+          "visited_fallarbor": false,
+          "visited_verdanturf": true,
+          "visited_pacifidlog": false,
+          "visited_petalburg": true,
+          "visited_slateport": false,
+          "visited_mauville": true,
+          "visited_rustboro": true,
+          "visited_fortree": false,
+          "visited_lilycove": false,
+          "visited_mossdeep": false,
+          "visited_sootopolis": false,
+          "visited_ever_grande": false,
+          "is_champion": false,
+          "has_pokedex": true
+        },
+        "party_levels": [
+          31,
+          28
+        ],
+        "party_species": [
+          "Combusken",
+          "Marshtomp"
+        ]
+      }
+    },
+    "action_count": 1780,
+    "recent_actions": [
+      {
+        "source": "model_battle_evo_a",
+        "button": "A",
+        "count": 18
+      },
+      {
+        "source": "model_battle_move",
+        "button": "A",
+        "count": 8
+      },
+      {
+        "source": "model_battle_move",
+        "button": "UP",
+        "count": 4
+      },
+      {
+        "source": "model_battle_move",
+        "button": "LEFT",
+        "count": 3
+      },
+      {
+        "source": "model_battle_submenu_escape",
+        "button": "B",
+        "count": 3
+      },
+      {
+        "source": "model_dialog_a",
+        "button": "A",
+        "count": 3
+      },
+      {
+        "source": "model_battle_move",
+        "button": "RIGHT",
+        "count": 1
+      }
+    ],
+    "log_hits": [
+      "[VRAM_OPT mode=JevOnly jev_dev=Cpu(SharedJevClient) jev_weights_mb=0.0 aux_dev=Cpu(JevOnly) aux_vram_mb=0.0 vram_free_mb=0.0]",
+      "[COG_PLAN step=1868 ev=cap_change plane=Cognitive opts=[\"ADVANCE_FRONTIER\", \"GOTO_MAP:MAUVILLECITY\", \"GOTO_MAP:MAUVILLECITYGAMECORNER\", \"GOTO_MAP:MAUVILLECITYHOUSE1\", \"GOTO_MAP:MAUVILLECITYHOUSE2\", \"GOTO_MAP:ROUTE118\", \"GOTO_MAP:ROUTE110\", \"GOTO_MAP:ROUTE111\", \"GOTO_MAP:ROUTE117\"] opt=GOTO_MAP:ROUTE118 conf=0.539 macro_allowed=false]"
+    ],
+    "progress_pct": 100.0
+  },
+  "progress_pct": {
+    "official_clear_pct": 11.1,
+    "live_run_pct": 11.1,
+    "verified_clear_stages": [
+      "stage_03"
+    ],
+    "stages": {
+      "stage_01": 0.0,
+      "stage_02": 0.0,
+      "stage_03": 100.0,
+      "stage_04": 0.0,
+      "stage_05": 0.0,
+      "stage_06": 0.0,
+      "stage_07": 0.0,
+      "stage_08": 0.0,
+      "stage_09": 0.0
+    }
+  }
+}
