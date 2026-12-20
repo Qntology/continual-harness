@@ -43,6 +43,9 @@ def main() -> int:
     ap.add_argument("--shot-max", type=int, default=200)
     ap.add_argument("--sds-debug-match", default=None,
                     help="widen the SDS_SCORE debug dump (PP_SDS_DEBUG_MATCH)")
+    ap.add_argument("--full-state-match", default=None,
+                    help="tracer: save the full /state JSON while location contains this substring")
+    ap.add_argument("--full-state-max", type=int, default=20)
     a = ap.parse_args()
 
     out = a.out if a.out.is_absolute() else R.ROOT / a.out
@@ -74,18 +77,26 @@ def main() -> int:
         # failed interaction can be diagnosed from the recorded dialog text and
         # action sources instead of guessing from NAV_DEBUG alone.
         tracer_log = open(out / f"{a.stage}_trace.log", "w", encoding="utf-8", errors="replace")
+        tracer_cmd = [
+            sys.executable,
+            "-u",
+            str(R.ROOT / "tools" / "trace_stage_state.py"),
+            "--port",
+            str(a.port),
+            "--out",
+            str(out / f"{a.stage}_trace.jsonl"),
+            "--interval",
+            "0.20",
+        ]
+        if a.full_state_match:
+            tracer_cmd += [
+                "--full-state-match",
+                a.full_state_match,
+                "--full-state-max",
+                str(a.full_state_max),
+            ]
         tracer = subprocess.Popen(
-            [
-                sys.executable,
-                "-u",
-                str(R.ROOT / "tools" / "trace_stage_state.py"),
-                "--port",
-                str(a.port),
-                "--out",
-                str(out / f"{a.stage}_trace.jsonl"),
-                "--interval",
-                "0.20",
-            ],
+            tracer_cmd,
             cwd=str(R.ROOT),
             stdout=tracer_log,
             stderr=subprocess.STDOUT,

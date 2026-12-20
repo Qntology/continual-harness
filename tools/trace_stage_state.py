@@ -81,6 +81,9 @@ def main() -> int:
     ap.add_argument("--port", type=int, required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--interval", type=float, default=0.20)
+    ap.add_argument("--full-state-match", default=None,
+                    help="save the full /state JSON while location contains this substring")
+    ap.add_argument("--full-state-max", type=int, default=20)
     args = ap.parse_args()
 
     out = Path(args.out)
@@ -89,6 +92,11 @@ def main() -> int:
     last_state: dict[str, Any] | None = None
     seen_actions: set[tuple[Any, ...]] = set()
     retry_deadline = time.time() + 60.0
+    full_dir = None
+    full_saved = 0
+    if args.full_state_match:
+        full_dir = out.with_name(out.name + ".full")
+        full_dir.mkdir(parents=True, exist_ok=True)
     # Prime the action de-duplicator so old history is not replayed as new.
     try:
         old = get_json(f"{base}/recent_actions").get("recent_buttons") or []
@@ -105,6 +113,14 @@ def main() -> int:
                     f.write(json.dumps({"kind": "state", "t": time.time(), "state": cur}, ensure_ascii=False) + "\n")
                     f.flush()
                     last_state = cur
+                    if (
+                        full_dir is not None
+                        and full_saved < args.full_state_max
+                        and args.full_state_match in (cur.get("location") or "")
+                    ):
+                        fp = full_dir / f"full_{full_saved:03d}_step{cur.get('step_number')}.json"
+                        fp.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+                        full_saved += 1
 
                 actions = get_json(f"{base}/recent_actions").get("recent_buttons") or []
                 for a in actions:

@@ -693,3 +693,13 @@ New guards must be registered with blast radius and expiry condition.
 - So the bump cause is still unexplained; next step: inspect the state's
   tile/collision/elevation data at (4,18) (needs a state dump while in the
   gym — the 0.3 s /state polling never caught a gym window).
+
+## 07:10 KST — tracer full-state dump option (--full-state-match)
+
+- `trace_stage_state.py`: `--full-state-match <substr>` + `--full-state-max N`
+  → while location contains the substring, save the full `/state` JSON to
+  `<trace>.jsonl.full/full_NNN_step<N>.json`.
+- `dev_replay_stage.py`: pass-through flags.
+- Replay: `.../20261221_0710_stage06_fsdebug/` with
+  `--full-state-match "FORTREE CITY GYM"` (will be stopped after the first
+  gym dump).
