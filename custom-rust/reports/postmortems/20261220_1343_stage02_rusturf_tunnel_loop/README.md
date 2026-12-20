@@ -118,3 +118,30 @@ post-battle retry) — instrument a battle-screen replay to see the classificati
 **Next**: replay with PP_NAV_DEBUG until a grunt battle occurs and capture the
 VIS_BATTLE values; then fix the battle menu classifier (prefer proto/screen_family
 based signals, or make the luma rule robust) and/or the vis_in_battle exit rule.
+
+
+## 14:20 KST — 1200-iter PP_NAV_DEBUG replay from stage_02_start.state reached the tunnel
+
+- report: steps 2358, battles_seen 14, cog 6; transitions: RUSTBOROCITY 847 → ROUTE116 920
+  → RUSTURFTUNNEL 1036 → ROUTE116 1845 → ROUTE114FOSSILMANIACSHOUSE 2026 → ROUTE116 2195
+  → RUSTBOROCITY 2351. 211 tunnel NAV_DEBUG samples.
+- Reproduced the grunt: at 1090–1091 goal Interact obj:RUSTURFTUNNEL:14,5 → step 1093
+  `scr=dialog` (dialog), 1101 field_overworld, **1102 VIS_BATTLE enter** → battle until
+  **1221 VIS_BATTLE exit** (~120 steps).
+- After the battle the grunt is still there: 1221 SDS_PICK obj:RUSTURFTUNNEL:14,5
+  top1=0.960 top2=0.956 again → 1231 Peeko 14,4 → 1234 item ball 3,1 → … → then
+  169 NAV_DEBUG samples goal `Interact { target: (23,4), key: obj:RUSTURFTUNNEL:24,4 }`
+  (the breakable rock at (24,4)) with SDS_PICK win_r=2 top1=0.898.
+  But max x in the tunnel stayed **13** → the rock is unreachable while the grunt stands
+  → the stage wandered (x 4..13) and left the tunnel at 1845.
+- VIS_BATTLE values during the grunt battle: 1102 enter `bl=0.58 br=0.58 wf=0.01`,
+  1140 in `bl=0.59 br=0.58 wf=0.04` → action-menu needs br>=0.62 (false), moves-menu
+  needs wf>=0.35 (false) → advance_battle_nonmenu. No further `in` lines because steps
+  jump by action batches (not every 20).
+- `replay/replay1200_end.state` saved at replay end (Rustboro City).
+- So in both the live run and this replay: grunt battle not won → grunt remains →
+  SDS chases the unreachable rock (24,4) behind it.
+
+**Next**: rerun a replay with action tracing (trace_stage_state) to capture the battle
+action sources in this replay, confirm whether the menu classification ever fires, and
+fix the battle-menu classifier / vis_in_battle exit.
