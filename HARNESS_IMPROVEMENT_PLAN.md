@@ -452,3 +452,13 @@ New guards must be registered with blast radius and expiry condition.
   100–300 steps, left without the Balance badge. COG_PLAN then repeatedly picks
   GOTO_MAP:RUSTBOROCITYGYM (0.86) → gym hopping loop.
 - stage_04 still Map_1A_3C (step ~4968); stage_06 still running (~31888).
+
+## 02:52 KST — Group B: stage_06 FAIL (badges 5, 39821 steps, 5216 s)
+
+- `stage_06_replay.json`: passed=false, badges=5, steps=39821,
+  wall_clock_s=5216.33, vision_watchdog_triggers=0, battles_seen=260.
+- Fortree Gym entered 14 times (431, 1626, 7369, 12517, ..., 22993); 20
+  VIS_BATTLE lines in 18924-20900 (so it fights trainers there) but never
+  gets the Feather badge; leaves after 40–200 steps each time.
+- stage_04 still running (Map_1A_3C, step ~5200) — the only Group B replay
+  still alive. Group B so far: stage_04 stuck, stage_05 FAIL, stage_06 FAIL.
