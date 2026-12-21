@@ -1525,6 +1525,16 @@ New guards must be registered with blast radius and expiry condition.
 
 ### 08:55 KST — (1,11) object is the Oldale FootprintsMan story blocker (not a phantom)
 
+### 09:05 KST — stage_01 story: Route103 rival battle happened, but never returns to Birch lab
+
+- Trace: ROUTE 103 trainer battle 4510..4659 (is_trainer_battle True), then
+  back on Route 103 at (10,4) with the same money 3300 / level [7].
+- After that: location histogram (step>4659) = OLDALE TOWN 1596, ROUTE 101
+  165, ROUTE 103 58, OLDALE MART 56, HOUSE2 55, ... **LITTLEROOT TOWN only 5,
+  PROFESSOR BIRCHS LAB 0**.  `has_pokedex` stays False the whole run.
+- So the missing story step is: return to Littleroot -> Birch's lab -> Pokédex
+  (then FLAG_ADVENTURE_STARTED clears the FootprintsMan blocker).
+
 - SDS_PICK at (2,11): `obj:OLDALETOWN:1,11` top1=0.902 (Interact target (2,11)
   face Left) -> dialog, then falls back to HOUSE2 0.844 etc., then comes back.
 - pokeemerald: OldaleTown object MANIAC (graphics 39) = FootprintsMan
