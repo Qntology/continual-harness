@@ -1516,6 +1516,9 @@ impl DynamicWorldGraph {
                     .solid_obstacles()
                     .iter()
                     .map(|o| (o.x, o.y))
+                    .filter(|p| {
+                        p.0 >= 0 && p.1 >= 0 && p.0 < map.width && p.1 < map.height
+                    })
                     .filter(|p| *p != map.player)
                     .collect();
                 let passable = |x: i32, y: i32| {
@@ -2772,6 +2775,9 @@ impl DynamicWorldGraph {
                         .solid_obstacles()
                         .iter()
                         .map(|o| (o.x, o.y))
+                        .filter(|p| {
+                            p.0 >= 0 && p.1 >= 0 && p.0 < map.width && p.1 < map.height
+                        })
                         .filter(|p| *p != map.player)
                         .collect();
                     let walkable = |x: i32, y: i32| {
