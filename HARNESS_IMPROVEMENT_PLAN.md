@@ -953,3 +953,9 @@ New guards must be registered with blast radius and expiry condition.
   active_goal → the SDS routes around the Route111 sandstorm trigger tiles
   (11..14,61).
 - Rerun: `20261221_1020_stage04_pushback` from stage_04_start.state.
+  - The agent reached ROUTE111 (12,62) at step 3041, tried the sandstorm tiles,
+    and at step 3059 the SDS candidate set changed (n=15→9, border path
+    51→18) → it switched goal to obj:ROUTE111:18,101 and moved away (south).
+    → pushback detection worked; the sandstorm loop is gone.
+  - Then ROUTE111 → (step 5403) ROUTE118 → (6560) ROUTE110; badges still 3.
+    Replay still running (max 12000).
