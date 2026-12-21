@@ -2754,6 +2754,31 @@ impl DynamicWorldGraph {
                             }
                         }
                     }
+                    // Warp-free reachability: the runtime A* does not traverse
+                    // teleport warps. If the switch is in another component,
+                    // head for the first warp tile on the way instead.
+                    let walkable = |x: i32, y: i32| {
+                        map.cell(x, y).map(|c| c != '#').unwrap_or(false)
+                    };
+                    let mut seen = std::collections::HashSet::new();
+                    let mut q = std::collections::VecDeque::new();
+                    seen.insert(map.player);
+                    q.push_back(map.player);
+                    while let Some((x, y)) = q.pop_front() {
+                        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                            let n = (x + dx, y + dy);
+                            if !seen.contains(&n) && walkable(n.0, n.1) {
+                                seen.insert(n);
+                                q.push_back(n);
+                            }
+                        }
+                    }
+                    if seen.contains(&target) {
+                        return Some(ExploreGoal::WalkTile { target });
+                    }
+                    if let Some(hop) = rp.warp_hop_toward(&walkable, map.player, target) {
+                        return Some(ExploreGoal::WalkTile { target: hop });
+                    }
                     return Some(ExploreGoal::WalkTile { target });
                 }
             }

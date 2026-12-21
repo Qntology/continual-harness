@@ -295,6 +295,55 @@ impl RotatingPuzzle {
         }
         self.plan.get(self.plan_idx).map(|(t, _)| *t)
     }
+
+    /// The runtime A* does not traverse teleport warps, so a plan target in
+    /// another (warp-free) component is unreachable by WalkTile.  Flood-fill
+    /// the components over `passable` and return the first warp tile to step
+    /// on to move from `start`'s component toward `target`'s component.
+    pub fn warp_hop_toward(
+        &self,
+        passable: &dyn Fn(i32, i32) -> bool,
+        start: Tile,
+        target: Tile,
+    ) -> Option<Tile> {
+        if self.warps.is_empty() {
+            return None;
+        }
+        let mut seen: HashSet<Tile> = HashSet::new();
+        let mut q: VecDeque<Tile> = VecDeque::new();
+        // first warp tile used to reach a tile (None = reached by walking from start)
+        let mut hop: HashMap<Tile, Option<Tile>> = HashMap::new();
+        seen.insert(start);
+        hop.insert(start, None);
+        q.push_back(start);
+        while let Some(t) = q.pop_front() {
+            let h = *hop.get(&t).unwrap_or(&None);
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let n = (t.0 + dx, t.1 + dy);
+                if seen.contains(&n) || !passable(n.0, n.1) {
+                    continue;
+                }
+                seen.insert(n);
+                hop.insert(n, h);
+                if n == target {
+                    return h;
+                }
+                q.push_back(n);
+            }
+            if let Some(&w) = self.warps.get(&t) {
+                if !seen.contains(&w) && passable(w.0, w.1) {
+                    seen.insert(w);
+                    let hh = h.or(Some(t));
+                    hop.insert(w, hh);
+                    if w == target {
+                        return hh;
+                    }
+                    q.push_back(w);
+                }
+            }
+        }
+        None
+    }
 }
 
 #[cfg(test)]

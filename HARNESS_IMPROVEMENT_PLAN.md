@@ -1328,6 +1328,17 @@ New guards must be registered with blast radius and expiry condition.
   - tests: 3 new -> **162/162**.
 - rebuilt; replay `20261221_1815_stage07_rotating_model`.
 
+## 18:20 KST — stage_07: plan target in another warp-free component -> warp hop
+
+- First rotating-model replay `20261221_1815_stage07_rotating_model`: goal became
+  WalkTile (8,10) (Blue switch) but the player got stuck at (7,30)<->(7,31).
+  The warp-free component from the entrance is 51 tiles (vs 109 with teleports);
+  (8,10) is only reachable via warps and the runtime A* does not traverse teleport warps.
+- Fix: in select_new_goal flood-fill the warp-free component; if the target is not in
+  it, `RotatingPuzzle::warp_hop_toward` (component BFS over self-map warp pairs) returns
+  the first warp tile to step on -> WalkTile to that warp tile.
+- tests 162/162; rebuilt; replay `20261221_1825_stage07_warp_hop`.
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`
