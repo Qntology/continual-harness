@@ -5126,7 +5126,7 @@ mod axis1_arena_tests {
         let town = LiveMapData {
             location: "ISLAND TOWN".into(),
             map_key: "ISLANDTOWN".into(),
-            player: (3, 4),
+            player: (3, 2),
             grid: town_rows.into_iter().map(|s| s.chars().collect()).collect(),
             width: 15,
             height: 5,

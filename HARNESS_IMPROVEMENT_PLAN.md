@@ -1110,6 +1110,47 @@ New guards must be registered with blast radius and expiry condition.
 - Also started first Track D replays for Group C: `20261221_1335_stage07_first`
   (port 8102 / 8766) and `20261221_1335_stage08_first` (port 8103 / 8767).
 
+## 14:05 KST — Group C first Track D replays: two missing puzzle mechanics
+
+- stage_07 (`20261221_1335_stage07_first`): 6 badges (Stone..Feather) at Mossdeep Gym,
+  ~9k steps. Enters the gym at 153, leaves 1838, re-enters 2361 and stays. SDS has 291
+  trigger picks, cycling GreenFloorSwitch (15,34) <-> PurpleFloorSwitch (23,24).
+  Root cause: Mossdeep Gym is the **rotating-tile puzzle** (pokeemerald
+  `src/rotating_tile_puzzle.c`): colored arrow objects shift 1 tile along their arrow
+  and rotate CCW when the matching color floor switch is stepped on. The runtime has
+  no model of the moving arrow objects, so the static porymap grid is stale.
+  (Map data matches pokeemerald master; 14 warps / 36 objects / 26x36.)
+- stage_08 (`20261221_1335_stage08_first`): 7 badges (incl. Mind) at Sootopolis Gym.
+  Enters 1F at step 203 -> B1F -> loops; `vobs=18 bmv=18`, SDS candidates collapse to
+  2 -> 1 (warp only, top1=0.010). Root cause: Sootopolis Gym **ice puzzle** with
+  `VAR_ICE_STEP_COUNT` cracked-ice stairs (`setstepcallback STEP_CB_SOOTOPOLIS_ICE`);
+  the runtime has no ice-slide / cracked-ice model.
+- Both need a generic mechanic model (like the Fortree rotating gate port). Not done yet.
+- stage_04 after the warp fix: re-entered the gym and is using the restored warps
+  (picks warp:20 @4,16 etc. which exist only in the corrected table), fighting trainers.
+
+## 14:20 KST — stage_04 ROOT CAUSE 3: A* crossed intermediate warp tiles
+
+- After the warp data fix (`20261221_1358_stage04_warps`) the agent got to
+  B1F (8,10) with goal B1F warp17 at (8,6) (-> 1F (8,6)). The A* path went
+  through (8,9) = B1F warp2, so the game teleported it to 1F (9,9).
+  From 1F (9,9) the reachable warps are 0,1,2,3,24 (not 20), so SDS picked the
+  town exit (top1 0.771 vs 0.761) and left the gym again.
+- Root cause: `astar_path_field` only added `+200` cost to intermediate warp
+  tiles (`warp_set`) instead of blocking them; `astar_exact_field` reuses it.
+  Correct route (directed BFS, fixed data, 35 steps): 1F (8,9) warp3 ->
+  B1F (8,9) -> (8,6) warp17 -> 1F (8,6) -> (10,6) warp20 -> B1F (10,6) ->
+  (12,12) warp23 -> 1F (12,12) -> Flannery (13,9).
+- Fix: block intermediate warp tiles in `astar_path_field` (goal tile allowed).
+  New test `astar_path_field_blocks_intermediate_warp_tiles`.
+  One pinned test (`row0_heal_inside_arena...`) had a fixture player standing
+  on a wall row (3,4) in town whose only neighbour was the door warp; after the
+  block the town edges vanished. Moved the fixture player to the walkable
+  (3,2) (intent unchanged). `cargo test -p pp-app`: **157/157**.
+- Rebuilt release and restarted: `20261221_1425_stage04_warpblock`.
+  stage_07/08 first replays stopped (blocked by the puzzle mechanics; also
+  freed the binary lock for the rebuild).
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`

@@ -661,10 +661,14 @@ pub fn astar_path_field(
             {
                 continue;
             }
-            let mut cost = 1.0f32;
             if !is_g && warp_set.contains(&(nx, ny)) {
-                cost += 200.0;
+                // A warp tile triggers on entry. Crossing one on the way to a
+                // different goal teleports the player away (stage_04: the path
+                // to B1F warp17 at (8,6) crossed warp2 at (8,9) -> 1F (9,9)).
+                // Block intermediate warps; the goal tile itself is allowed.
+                continue;
             }
+            let mut cost = 1.0f32;
             if avoid_grass && sym == '~' {
                 cost += 6.0;
             }
@@ -4508,6 +4512,47 @@ mod axis1_live_ram_tests {
             !es.iter().any(|e| e.dest_key == "MIDROOM"),
             "mid-room warp hidden: {es:?}"
         );
+    }
+
+    #[test]
+    fn astar_path_field_blocks_intermediate_warp_tiles() {
+        // Direct route to the goal crosses a warp tile at (3,3); entering a warp
+        // triggers it, so A* must take the 8-step detour via column 1.
+        let mut m = mk(
+            &[
+                "#######",
+                "#.....#",
+                "#.....#",
+                "#.#S#.#",
+                "#.#.#.#",
+                "#.....#",
+                "#######",
+            ],
+            (3, 5),
+        );
+        m.warps = vec![WarpInfo {
+            x: 3,
+            y: 3,
+            dest_map: "ELSEWHERE".into(),
+        }];
+        let path = astar_path_field(&m, (3, 1), &HashSet::new(), false, None, None);
+        assert!(!path.is_empty(), "detour around the warp must exist");
+        let (mut x, mut y) = (3i32, 5i32);
+        for b in &path {
+            match b {
+                Button::Up => y -= 1,
+                Button::Down => y += 1,
+                Button::Left => x -= 1,
+                Button::Right => x += 1,
+                _ => {}
+            }
+            assert_ne!((x, y), (3, 3), "A* must not cross an intermediate warp tile");
+        }
+        assert_eq!((x, y), (3, 1));
+
+        // The warp tile is allowed when it is the goal itself.
+        let to_warp = astar_path_field(&m, (3, 3), &HashSet::new(), false, None, None);
+        assert_eq!(to_warp, vec![Button::Up, Button::Up]);
     }
 
     #[test]
