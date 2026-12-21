@@ -1521,6 +1521,19 @@ New guards must be registered with blast radius and expiry condition.
 
 ## 2026-12-22 06:55 KST — Track R Group A running; stage_03 Mauville Gym loop observed
 
+### 08:45 KST — stage_01: border IS picked (85x) but pilot stalls at (2,11)
+
+- Debug replay picks `OLDALETOWN->border:left:ROUTE102` 85 times (top1 0.767,
+  then 0.758, 0.691) and walks toward tile (0,10) with push Left, but the
+  position stalls at (2,11) for many consecutive steps (4079..4083, 4206..4210,
+  ...).  After the first attempts `blocked_edges=1`, vobs=2..3, bmv=1.
+- House warp scores DO get cleared suppression (0.857 -> 0.397 -> 0.01), so
+  candidate scoring is not the final blocker; the physical path (2,11)->(0,10)
+  is.
+- Suspect: an unexpected runtime object at (1,11) (graphics_id 39,
+  movement_type 9, range 0) — not in porymap OldaleTown object_events — blocks
+  the way, plus 2-3 accumulated virtual obstacles.
+
 ### 08:30 KST — stage_01 Oldale loop: ROUTE102 border loses to house warps, then candidate collapse
 
 - stage_01 Track D debug replay `20261222_0815_stage01_dbg` (00_init state,
