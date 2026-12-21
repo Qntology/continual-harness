@@ -1273,6 +1273,24 @@ New guards must be registered with blast radius and expiry condition.
 - Official `stage_clear_counts.json` unchanged (Track D dev only; still 2/9 official).
 - Next: stage_09 Track D (target_champion).
 
+## 17:30 KST — stage_09: triggerable filter removed the Elite Four room warps (script-opened doors)
+
+- stage_09 replay `20261221_1710_stage09_first`: starts at Ever Grande Pokemon League 1F
+  -> Hall5 -> Sidney's room at step 15 -> beat Sidney at step 461 -> SDS_CANDS n=1 (obj)
+  -> interact -> SDS_EMPTY n=0 warps=0 -> stuck with no candidates.
+- Cause: the Elite Four room warp tiles have static metatile behavior NORMAL (closed
+  door). A post-battle script opens them: `PokemonLeague_EliteFour_SetAdvanceToNextRoomMetatiles`
+  sets (6,1) OpenDoor_Frame and (6,2) OpenDoor_Opening; WalkInCloseDoor closes the entry
+  door. Our triggerable filter dropped both warps.
+- Fix: `SCRIPTED_DOOR_MAPS` exception in porymap_json_builder (the 5 E4 rooms) -> all
+  their warps triggerable. Verification: E4 rooms 2/2 triggerable; Lavaridge unchanged
+  22/15; town 6/6; Hall1/2/5 only the top door (5,1) triggerable (as expected).
+- Expected flow: restored warps make `duel_corridor_chamber` true -> arena_like -> the
+  arena lock holds the agent in the room (Sidney interact = interior action); after the
+  battle the interact is exhausted -> outside exits allowed -> (6,2) -> HALL1 -> (5,1)
+  -> Phoebe's room.
+- Python-only change (no Rust rebuild). Restarted: `20261221_1735_stage09_e4door`.
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`

@@ -37,6 +37,19 @@ WARP_TRIGGER_BEHAVIORS = frozenset({
     110, 112, 139, 140, 141, 190, 234,
 })
 
+# Elite Four rooms: the static layout shows the CLOSED door metatile (behavior
+# NORMAL), and a post-battle script opens it with setmetatile
+# (PokemonLeague_EliteFour_SetAdvanceToNextRoomMetatiles: 6,1 OpenDoor_Frame and
+# 6,2 OpenDoor_Opening; WalkInCloseDoor closes the entry door behind you).
+# The warp events are real - keep them even though the static behavior is 0.
+SCRIPTED_DOOR_MAPS = frozenset({
+    "EverGrandeCity_SidneysRoom",
+    "EverGrandeCity_PhoebesRoom",
+    "EverGrandeCity_GlaciasRoom",
+    "EverGrandeCity_DrakesRoom",
+    "EverGrandeCity_ChampionsRoom",
+})
+
 
 def tile_to_symbol(tile_tuple: Tuple[int, Any, int, int], location_name: str = "") -> str:
     """Proxy to shared formatter so behaviour-based symbols stay in sync."""
@@ -222,7 +235,9 @@ def build_json_map(map_name: str, pokeemerald_root: Path,
             has_offset = bool(
                 override and (override.get('offset_x') or override.get('offset_y'))
             )
-            if not has_offset and layout_beh_metatiles is not None:
+            if map_name in SCRIPTED_DOOR_MAPS:
+                triggerable = True
+            elif not has_offset and layout_beh_metatiles is not None:
                 beh = layout_beh_metatiles[original_warp_y][original_warp_x][1]
                 triggerable = int(beh) in WARP_TRIGGER_BEHAVIORS
         except (TypeError, IndexError, KeyError, ValueError):
