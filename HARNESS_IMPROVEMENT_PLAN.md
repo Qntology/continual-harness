@@ -1251,6 +1251,18 @@ New guards must be registered with blast radius and expiry condition.
   has_interior_action && outside_eff (row4 and row5) -> the exit is ABSENT.
 - `cargo test -p pp-app`: **159/159**. Rebuilt; replay `20261221_1635_stage04_arena_lock`.
 
+## 16:35 KST — stage_04: floor-level 0.0056 gap broke the tie rotation (3-warp cycle)
+
+- replay `1635_stage04_arena_lock`: the arena lock works (0 town-exit picks), stayed in the
+  gym, reached route warps up to @7,2 once. But the pick distribution was dominated by 3
+  warps: 1F @2,15 x79, 1F @3,14 x58, B1F @13,17 x52 (others ~16-20); @10,6 and @12,12
+  were never picked.
+- Cause: at floor 0.010 the top candidate 0.0156 (warp7 @2,15) exceeded TIE_EPS 0.004 vs
+  the rest 0.010 -> not tied -> tie rotation never applied -> the same top warps repeated.
+- Fix: `FLOOR_TIE = 0.02`: when top_score <= 0.02, all candidates with v <= 0.02 in the
+  winning row are treated as tied (least pick_count wins).
+- `cargo test -p pp-app`: **159/159**. Rebuilt; replay `20261221_1650_stage04_floor_tie`.
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`

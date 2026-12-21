@@ -2404,12 +2404,21 @@ pub fn select_goal_sds(
     let mut win_c = win_c;
     {
         const TIE_EPS: f32 = 0.004;
+        // When usage decay has pushed the whole row to the 0.01 floor, a 0.0056
+        // leftover difference (Lavaridge Gym: warp7 0.0156 vs others 0.010)
+        // broke the tie and the same 3 warps cycled forever. At floor level all
+        // candidates are effectively tied -> let pick-count rotation explore.
+        const FLOOR_TIE: f32 = 0.02;
         let top_score = row_vals[win_c];
+        let floor_tie = top_score <= FLOOR_TIE;
         let tied: Vec<usize> = row_vals
             .iter()
             .enumerate()
             .filter(|&(j, &v)| {
-                j == win_c || (v.is_finite() && v >= 0.0 && top_score - v <= TIE_EPS)
+                j == win_c
+                    || (v.is_finite()
+                        && v >= 0.0
+                        && (top_score - v <= TIE_EPS || (floor_tie && v <= FLOOR_TIE)))
             })
             .map(|(j, _)| j)
             .collect();
