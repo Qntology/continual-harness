@@ -1,7 +1,7 @@
 {
   "schema": "gate-report/1",
-  "run_id": "d0be36929db055ec",
-  "git_commit": "c5900cfb640c5a9bceabb858d89e4ef48cc1dd18",
+  "run_id": "ea5ff454880187e0",
+  "git_commit": "bacfbecdc63f26584c0e54650fd99e5e6e11837c",
   "artifact_hashes": {},
   "split": "Diag",
   "seed": 20260501,
@@ -27,6 +27,6 @@
   ],
   "fallback_count": 0,
   "artifacts": [],
-  "started_at": "2026-12-20T10:12:37Z",
-  "finished_at": "2026-12-20T10:12:37Z"
+  "started_at": "2026-12-21T21:32:53Z",
+  "finished_at": "2026-12-21T21:32:53Z"
 }

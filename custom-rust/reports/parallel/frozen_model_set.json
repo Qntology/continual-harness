@@ -38,40 +38,40 @@
       "bytes": 7352784
     },
     "custom-rust/target/release/raon-pokepilot.exe": {
-      "sha256": "22ba6c88b85cd335446a81192fb58dca249ba22154c325ef562c7854842094be",
-      "bytes": 14876160
+      "sha256": "261ac24e0213c5d0e2ce64d191805938b5e12c8e8be232bd992468eeb815936d",
+      "bytes": 15013888
     },
     "server/app.py": {
-      "sha256": "7054f45d31593fbdf8403fc16a80a30332d38bfcf2c30a9ec16cfc542d32dfec",
-      "bytes": 228676
+      "sha256": "950b4f75a23911aba5eeb675f9f2e462f2996362da14c45f0d82720d177bfa2b",
+      "bytes": 228828
     },
     "utils/mapping/porymap_json_builder.py": {
-      "sha256": "c807c49feb5b0afbb2266ab8a4cb75afdaaa59215c798c83abcd27ab9b67c89a",
-      "bytes": 28895
+      "sha256": "6f158f83654402e40bcb4ed9f2007966c0d103e204544ca8136142b149671a46",
+      "bytes": 40966
     },
     "utils/mapping/porymap_state.py": {
-      "sha256": "39e4724c4640b1c672a474fde647ea5630f6a9d681cdf414f168bb6d56b2eed2",
-      "bytes": 67024
+      "sha256": "4d06985ba040695c0a32a58248c5be6b06170e9a54b379c9f34022db6b18b2a9",
+      "bytes": 67479
     },
     "utils/mapping/ascii_map_loader.py": {
-      "sha256": "e505943f107ef18255c3b0259dafa7f0b6bf6aa95549bd49a88f7064574b2654",
+      "sha256": "e9e9f6f89194ba358b78191ccaf600461ce9f54981725b3e61b6db4f2dbde864",
       "bytes": 21383
     },
     "pokemon_env/memory_reader.py": {
-      "sha256": "6dc383efa5818820e86baa052bb674112a3a3ffd1efe45028f0557125e9d186d",
-      "bytes": 246449
+      "sha256": "5df38f83bb2cc455fdb76622a1c92b3b5457b7261208ec07fad496331028e799",
+      "bytes": 247492
     },
     "tools/fast_server.py": {
       "sha256": "f824b40773a1904e2f15913a5bc237b0485dc0c1df49fa319248dd5544c49608",
       "bytes": 22882
     },
     "tools/run_parallel_stages.py": {
-      "sha256": "b18bd68c1caf220bbc3614cb83a7a80824011d44a46db777bb2aacfa3474d4cd",
-      "bytes": 31708
+      "sha256": "c2e06801478eb4cdd4e0ee075c9f79fdcceadabfe0212d5eed38f330d7a9fe62",
+      "bytes": 31741
     },
     "tools/trace_stage_state.py": {
-      "sha256": "9708d425646a805738e950e8a9447f856e44fde808ad509d2c8bac7bb3d37481",
-      "bytes": 4970
+      "sha256": "49a6b879239a50c81dcfdfde2f92e1a6d19b0be77a641958f72a489a2ed32ef6",
+      "bytes": 8511
     },
     "tools/manual_review_snapshot.py": {
       "sha256": "ba23fb4ab36117df4bb1f3371d35cbf522d3e02d981dc2554c0a7fe601626d7e",
