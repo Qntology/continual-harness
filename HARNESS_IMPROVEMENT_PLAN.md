@@ -926,3 +926,20 @@ New guards must be registered with blast radius and expiry condition.
   (11,62)↔(10,62); blocked_edges=3-4. Has not reached Trainer Hill yet
   (the earlier run entered 1A3C at step 3320 — different trajectory, likely
   because of the dialog-evidence change). Replay still running (max 12000).
+
+### stage_04 second blocker: Route 111 vicious sandstorm (needs Go-Goggles)
+
+- Tiles (11..14,61) carry coord_events
+  `Route111_EventScript_ViciousSandstormTriggerDown` (VAR_TEMP_3=0):
+  without ITEM_GO_GOGGLES → msgbox "The sandstorm is vicious!" →
+  `Route111_EventScript_PushDownFromRoute` → the player is pushed back.
+- Go-Goggles are given by the rival in LavaridgeTown (map_script on
+  VAR_LAVARIDGE_TOWN_STATE=1, after beating Flannery).
+- The runtime has no coord-event awareness (grep: no coord_event in pp-app)
+  → the SDS still thinks the border path (ROUTE111->border:left:ROUTE112,
+  path=53) is reachable → loop: (11,61) → dialog → pushed back to (11,62).
+- blocked_edges=1 (a LavaridgeTown_Gym_B1F edge); the goal_attempt_steps
+  (95) counter is spread across many alternating goals so no border edge
+  gets blocked.
+- Next: treat the sandstorm trigger tiles as blocked without Go-Goggles, or
+  generically: a dialog-pushback loop → mark that tile as a virtual obstacle.
