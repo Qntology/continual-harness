@@ -1213,6 +1213,19 @@ New guards must be registered with blast radius and expiry condition.
   - With functional-only warps a directed BFS finds Flannery (416 states, 71 steps).
 - Rebuilt; replay `20261221_1545_stage04_triggerable`.
 
+## 15:55 KST — triggerable must come from the layout, not the override ASCII
+
+- After the triggerable filter, replay 1545 never went to the gym. LavaridgeTown's
+  gym door (5,15) was marked triggerable False.
+- Root cause: triggerable was computed from `metatiles`, which come from the ASCII
+  override when one exists. The town override marks the gym door as '#' (the real
+  layout is ANIMATED_DOOR with collision 1: you walk INTO the door) -> behavior NORMAL.
+- Fix: compute triggerable from `layout_parser.get_metatiles_with_behavior(layout_name)`
+  (raw layout) instead; skip filtering for override maps with a coordinate offset
+  (PetalburgCity_Gym_Lobby).
+- Verification (WSL builder): LavaridgeTown 6/6, gym 1F 22/26, B1F 15/24 triggerable.
+- Restarted replay `20261221_1600_stage04_triggerable2` (no Rust rebuild needed).
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`

@@ -88,6 +88,17 @@ def build_json_map(map_name: str, pokeemerald_root: Path,
     # Get layout name
     layout_name = map_loader.get_layout_name_from_map(map_name)
 
+    # Real layout metatiles (with metatile behavior). Used only for the warp
+    # triggerable decision: an ASCII override can omit door symbols (e.g.
+    # LavaridgeTown's gym door is '#' in the override but ANIMATED_DOOR in the
+    # layout), so behavior must come from the layout itself.
+    layout_beh_metatiles = None
+    if layout_name:
+        try:
+            layout_beh_metatiles = layout_parser.get_metatiles_with_behavior(layout_name)
+        except Exception:
+            layout_beh_metatiles = None
+
     # Parse tile data if layout available
     grid = None
     ascii_map = None
@@ -206,8 +217,14 @@ def build_json_map(map_name: str, pokeemerald_root: Path,
         warp_y = original_warp_y
         triggerable = True
         try:
-            beh = metatiles[original_warp_y][original_warp_x][1]
-            triggerable = int(beh) in WARP_TRIGGER_BEHAVIORS
+            # Override maps with a coordinate offset (local = rom - offset)
+            # cannot be looked up in the raw layout; leave them unfiltered.
+            has_offset = bool(
+                override and (override.get('offset_x') or override.get('offset_y'))
+            )
+            if not has_offset and layout_beh_metatiles is not None:
+                beh = layout_beh_metatiles[original_warp_y][original_warp_x][1]
+                triggerable = int(beh) in WARP_TRIGGER_BEHAVIORS
         except (TypeError, IndexError, KeyError, ValueError):
             triggerable = True
 
