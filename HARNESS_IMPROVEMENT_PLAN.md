@@ -1426,6 +1426,18 @@ New guards must be registered with blast radius and expiry condition.
   `[ROT_PUZZLE solve colors=[..] statues=[..]]`.
 - tests 162/162; rebuilt; replay `20261221_2000_stage07_rotdbg`.
 
+## 21:00 KST — stage_07: solver goal = leader adjacency (not max reachable area)
+
+- The ROT_PUZZLE log showed: initial plan [1,2,2,3,4,4,4] -> an off-plan Purple press
+  (SDS fallback) cleared it -> re-solve gave `colors=[]` / `[3,3,3]` -> purple cycle.
+  Max-reachable-area stalls in a local cycle once the state is off the optimal path.
+- Python check: from the post-off-plan-press state, goal = reachable component
+  adjacent to Tate/Liza is solvable: 599 states, [1,1,1,2,2,4,4,4,1].
+- Fix: builder `rotating_tiles.leaders` = [[23,7],[24,7]] (OBJ_EVENT_GFX_TATE/LIZA);
+  `RotatingPuzzle.leaders`; `solve()` now BFS-stops at the first state whose reachable
+  component is adjacent to a leader (max-area only as fallback when no leaders).
+- tests 162/162; rebuilt; replay `20261221_2100_stage07_leadergoal`.
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`

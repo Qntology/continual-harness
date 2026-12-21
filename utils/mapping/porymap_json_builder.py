@@ -670,11 +670,22 @@ def build_json_map(map_name: str, pokeemerald_root: Path,
                     except (ValueError, IndexError, TypeError):
                         continue
                     warp_pairs.append([w.get("x", 0), w.get("y", 0), dw.get("x", 0), dw.get("y", 0)])
+            # Goal objects of the puzzle: the gym leaders (Tate & Liza). The
+            # solver goal is a state whose reachable component touches one of
+            # them (not just "max reachable area", which stalls in a local
+            # purple-switch cycle after an off-plan press).
+            leader_pts = [
+                [o.get("x", 0), o.get("y", 0)]
+                for o in map_data.get("object_events", [])
+                if str(o.get("graphics_id", "")) in (
+                    "OBJ_EVENT_GFX_TATE", "OBJ_EVENT_GFX_LIZA")
+            ]
             json_map["rotating_tiles"] = {
                 "tiles": rot_tiles,
                 "statues": statue_pts,
                 "switches": rot_switches,
                 "warp_pairs": warp_pairs,
+                "leaders": leader_pts,
             }
 
     return json_map

@@ -37,6 +37,9 @@ pub struct RotatingPuzzle {
     pub plan_idx: usize,
     pub last_player: Option<Tile>,
     pub solved: bool,
+    /// Gym-leader object tiles: the solver goal is a reachable component
+    /// adjacent to one of them (max-area alone stalls in a purple cycle).
+    pub leaders: Vec<Tile>,
     /// Sticky warp-hop tile chosen for the current plan step. Recomputing the
     /// hop every step flipped it ((9,18)->(1,23) but (8,18)->(9,18) -> the
     /// player walked back onto the warp and looped), so keep it until reached.
@@ -143,8 +146,22 @@ impl RotatingPuzzle {
             }
         }
         statues.sort();
+        let mut leaders = Vec::new();
+        if let Some(arr) = rt.get("leaders").and_then(|x| x.as_array()) {
+            for t in arr {
+                let Some(a) = t.as_array() else { continue };
+                if a.len() < 2 {
+                    continue;
+                }
+                let (Some(x), Some(y)) = (a[0].as_i64(), a[1].as_i64()) else {
+                    continue;
+                };
+                leaders.push((x as i32, y as i32));
+            }
+        }
         Some(Self {
             map_key: map_key.to_string(),
+            leaders,
             tiles,
             switches,
             warps,
@@ -196,6 +213,15 @@ impl RotatingPuzzle {
     /// BFS over statue configurations: returns the switch tiles to press in
     /// order so that the reachable area is maximised (the state that opens the
     /// path to the leaders).  Empty vec = already there / no plan needed.
+    /// True when the reachable component has a tile adjacent to a leader.
+    fn adjacent_to_leader(&self, comp: &HashSet<Tile>) -> bool {
+        self.leaders.iter().any(|&(lx, ly)| {
+            [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                .iter()
+                .any(|(dx, dy)| comp.contains(&(lx + dx, ly + dy)))
+        })
+    }
+
     pub fn solve(
         &self,
         passable: &dyn Fn(i32, i32) -> bool,
@@ -211,8 +237,17 @@ impl RotatingPuzzle {
         let mut q = VecDeque::new();
         q.push_back(0usize);
         let mut best: (usize, usize) = (self.reachable(passable, start, &self.statues).len(), 0);
+        let leader_goal = !self.leaders.is_empty();
+        let mut win: Option<usize> = None;
         while let Some(i) = q.pop_front() {
             let comp = self.reachable(passable, start, &states[i]);
+            // Primary goal: the reachable component touches a gym leader.
+            // (Max reachable area alone stalled in a purple-switch cycle after
+            // an off-plan press.)
+            if leader_goal && self.adjacent_to_leader(&comp) {
+                win = Some(i);
+                break;
+            }
             if comp.len() > best.0 {
                 best = (comp.len(), i);
             }
@@ -231,11 +266,16 @@ impl RotatingPuzzle {
                 q.push_back(j);
             }
         }
-        if best.1 == 0 {
+        let target_idx = match win {
+            Some(w) => w,
+            None if leader_goal => return None,
+            None => best.1,
+        };
+        if target_idx == 0 {
             return Some(Vec::new());
         }
         let mut colors = Vec::new();
-        let mut cur = best.1;
+        let mut cur = target_idx;
         while let Some((p, c)) = parent[cur] {
             colors.push(c);
             cur = p;
@@ -409,6 +449,7 @@ mod tests {
             last_player: None,
             solved: false,
             hop: None,
+            leaders: Vec::new(),
         }
     }
 
