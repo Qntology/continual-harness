@@ -1027,3 +1027,11 @@ New guards must be registered with blast radius and expiry condition.
     visits after 6251) → the battle-exit reapply works.
   - still wandering: 3697 Trainer Hill (1A3C) → 4333 Mauville bike shop →
     6900 ROUTE103 → ALTERINGCAVE; badges 3. Replay still running.
+  - later: re-entered ROUTE111 from Mauville at 7826 → the SDS candidate
+    list alternates between barrier-active (n=15, border=[down:MAUVILLECITY])
+    and barrier-gone (n=17, border=[left ROUTE113 148, ROUTE112 99]) within
+    the same steps; paths 148/99 vs 101/52 for the same border.
+    sandstorm visits resumed 7984-7994 ((13,61),(12,61),(11,61)).
+  - → the barrier state toggles; need to find the second clear (possibly
+    another virtual_obstacles mutation path or two different eff_blk
+    snapshots per step).
