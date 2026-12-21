@@ -1022,3 +1022,8 @@ New guards must be registered with blast radius and expiry condition.
   .retain(|(m,_,_)| m != &self.pre_battle_map); … }` → removed the barriers.
   Added `reapply_script_barriers()` right after the retain.
 - Rerun: `20261221_1145_stage04_barrier3` from stage_04_start.state.
+  - sandstorm visits 2565-2608 (6 states) → pushback → barrier marked →
+    **no more visits after** (battles at 6251/6476/6646 → 0 sandstorm
+    visits after 6251) → the battle-exit reapply works.
+  - still wandering: 3697 Trainer Hill (1A3C) → 4333 Mauville bike shop →
+    6900 ROUTE103 → ALTERINGCAVE; badges 3. Replay still running.
