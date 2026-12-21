@@ -680,12 +680,23 @@ def build_json_map(map_name: str, pokeemerald_root: Path,
                 if str(o.get("graphics_id", "")) in (
                     "OBJ_EVENT_GFX_TATE", "OBJ_EVENT_GFX_LIZA")
             ]
+            # Static solid objects (trainers, gym guide, ...). The state's Map
+            # Data (JSON) objects list is reconciled/filtered at gym entry
+            # (observed: objects=1), so the solver cannot rely on map.objects
+            # for NPC obstacles -> the NPC-aware solution needs these static
+            # blockers from the template.
+            blocker_pts = [
+                [o.get("x", 0), o.get("y", 0)]
+                for o in map_data.get("object_events", [])
+                if "STATUE" not in str(o.get("graphics_id", ""))
+            ]
             json_map["rotating_tiles"] = {
                 "tiles": rot_tiles,
                 "statues": statue_pts,
                 "switches": rot_switches,
                 "warp_pairs": warp_pairs,
                 "leaders": leader_pts,
+                "blockers": blocker_pts,
             }
 
     return json_map

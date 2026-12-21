@@ -40,6 +40,11 @@ pub struct RotatingPuzzle {
     /// Gym-leader object tiles: the solver goal is a reachable component
     /// adjacent to one of them (max-area alone stalls in a purple cycle).
     pub leaders: Vec<Tile>,
+    /// Static solid objects from the map template (trainers, gym guide, ...).
+    /// The state's Map Data (JSON) objects list is reconciled/filtered at gym
+    /// entry (observed: objects=1), so the solver must not rely on map.objects
+    /// for NPC obstacles.
+    pub blockers: Vec<Tile>,
     /// Sticky warp-hop tile chosen for the current plan step. Recomputing the
     /// hop every step flipped it ((9,18)->(1,23) but (8,18)->(9,18) -> the
     /// player walked back onto the warp and looped), so keep it until reached.
@@ -159,9 +164,23 @@ impl RotatingPuzzle {
                 leaders.push((x as i32, y as i32));
             }
         }
+        let mut blockers = Vec::new();
+        if let Some(arr) = rt.get("blockers").and_then(|x| x.as_array()) {
+            for t in arr {
+                let Some(a) = t.as_array() else { continue };
+                if a.len() < 2 {
+                    continue;
+                }
+                let (Some(x), Some(y)) = (a[0].as_i64(), a[1].as_i64()) else {
+                    continue;
+                };
+                blockers.push((x as i32, y as i32));
+            }
+        }
         Some(Self {
             map_key: map_key.to_string(),
             leaders,
+            blockers,
             tiles,
             switches,
             warps,
@@ -457,6 +476,7 @@ mod tests {
             solved: false,
             hop: None,
             leaders: Vec::new(),
+            blockers: Vec::new(),
         }
     }
 

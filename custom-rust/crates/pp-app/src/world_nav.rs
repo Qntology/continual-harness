@@ -1512,7 +1512,8 @@ impl DynamicWorldGraph {
                 // (trainers + the simulated statues) block. Treating 'N' as
                 // passable made the solver plan through trainer Blake (5,20)
                 // and the player stalled at (6,20) with goal (1,23).
-                let solids: HashSet<(i32, i32)> = map
+                let blockers: Vec<(i32, i32)> = rp.blockers.clone();
+                let mut solids: HashSet<(i32, i32)> = map
                     .solid_obstacles()
                     .iter()
                     .map(|o| (o.x, o.y))
@@ -1521,6 +1522,7 @@ impl DynamicWorldGraph {
                     })
                     .filter(|p| *p != map.player)
                     .collect();
+                solids.extend(blockers.iter().copied());
                 let passable = |x: i32, y: i32| {
                     map.cell(x, y)
                         .map(|c| c != '#' && c != 'D' && !solids.contains(&(x, y)))
@@ -2771,7 +2773,8 @@ impl DynamicWorldGraph {
                     // Treating 'N' as passable made the solver plan through
                     // trainer Blake (5,20); the player stalled at (6,20) with
                     // goal (1,23).
-                    let solids: std::collections::HashSet<(i32, i32)> = map
+                    let blockers: Vec<(i32, i32)> = rp.blockers.clone();
+                    let mut solids: std::collections::HashSet<(i32, i32)> = map
                         .solid_obstacles()
                         .iter()
                         .map(|o| (o.x, o.y))
@@ -2780,6 +2783,7 @@ impl DynamicWorldGraph {
                         })
                         .filter(|p| *p != map.player)
                         .collect();
+                    solids.extend(blockers.iter().copied());
                     let walkable = |x: i32, y: i32| {
                         map.cell(x, y)
                             .map(|c| c != '#' && c != 'D' && !solids.contains(&(x, y)))
