@@ -37,6 +37,10 @@ pub struct RotatingPuzzle {
     pub plan_idx: usize,
     pub last_player: Option<Tile>,
     pub solved: bool,
+    /// Sticky warp-hop tile chosen for the current plan step. Recomputing the
+    /// hop every step flipped it ((9,18)->(1,23) but (8,18)->(9,18) -> the
+    /// player walked back onto the warp and looped), so keep it until reached.
+    pub hop: Option<Tile>,
 }
 
 fn statue_step(
@@ -150,6 +154,7 @@ impl RotatingPuzzle {
             plan_idx: 0,
             last_player: None,
             solved: false,
+            hop: None,
         })
     }
 
@@ -263,6 +268,7 @@ impl RotatingPuzzle {
         if !first {
             if let Some(&(_, color)) = self.switches.iter().find(|(t, _)| *t == player) {
                 self.statues = statue_step(&self.tiles, &self.statues, color);
+                self.hop = None;
                 if self.plan_idx < self.plan.len() && self.plan[self.plan_idx].1 == color {
                     self.plan_idx += 1;
                 } else {
@@ -284,6 +290,7 @@ impl RotatingPuzzle {
                 }
                 self.plan = plan;
                 self.plan_idx = 0;
+                self.hop = None;
             }
         }
     }
@@ -388,6 +395,7 @@ mod tests {
             plan_idx: 0,
             last_player: None,
             solved: false,
+            hop: None,
         }
     }
 

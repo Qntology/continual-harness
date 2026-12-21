@@ -1375,6 +1375,18 @@ New guards must be registered with blast radius and expiry condition.
   (23,24)->(23,20)->(9,18)->(7,18)->...
 - tests 162/162; rebuilt; replay `20261221_1850_stage07_skipstart`.
 
+## 19:00 KST — stage_07: sticky warp hop (hop flip loop)
+
+- replay `20261221_1850_stage07_skipstart`: after the skip-start-warp fix the hop from
+  (9,18) became (1,23), but one step later from (8,18) the recomputed hop was (9,18)
+  (the warp back to (23,20)) -> teleport back -> loop (23,24)<->(23,20)<->(9,18).
+- Cause: the hop is recomputed on every select_new_goal from the current tile, and the
+  skip-start-warp rule only holds while the player stands exactly on the warp tile.
+- Fix: `RotatingPuzzle.hop: Option<Tile>` sticky hop - keep the chosen hop while it is
+  still in the warp-free reachable set; clear it when the target becomes reachable, on a
+  switch press, or when the plan is re-solved.
+- tests 162/162; rebuilt; replay `20261221_1900_stage07_stickyhop`.
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`

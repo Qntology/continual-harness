@@ -2736,7 +2736,7 @@ impl DynamicWorldGraph {
     ) -> Option<ExploreGoal> {
         // Rotating-tile puzzle plan: walk to the next switch tile in the
         // solver's sequence until the puzzle is solved (then normal SDS).
-        if let Some(rp) = self.rotating_puzzle.as_ref() {
+        if let Some(rp) = self.rotating_puzzle.as_mut() {
             if rp.map_key == map.map_key {
                 if let Some(target) = rp.next_target() {
                     // Warp-free reachability: the runtime A* does not traverse
@@ -2758,11 +2758,19 @@ impl DynamicWorldGraph {
                             }
                         }
                     }
+                    // Sticky hop: recomputing every step flipped the hop
+                    // ((9,18)->(1,23) but (8,18)->(9,18)) and walked the player
+                    // back onto the warp -> endless bounce. Keep the chosen hop
+                    // until it is reached or no longer in the reachable set.
                     let goal_tile = if seen.contains(&target) {
+                        rp.hop = None;
                         target
+                    } else if let Some(h) = rp.hop.filter(|h| *h != map.player && seen.contains(h)) {
+                        h
                     } else {
-                        rp.warp_hop_toward(&walkable, map.player, target)
-                            .unwrap_or(target)
+                        let nh = rp.warp_hop_toward(&walkable, map.player, target);
+                        rp.hop = nh;
+                        nh.unwrap_or(target)
                     };
                     if goal_tile == map.player {
                         // Standing on the switch/warp tile: coord-events and
