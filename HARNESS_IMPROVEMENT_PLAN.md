@@ -1506,6 +1506,17 @@ New guards must be registered with blast radius and expiry condition.
 - Tests: pp-app 167/167 (new: double_battle_does_not_pick_ally_hitting_spread_move).
 - Next: replay `20261222_0610_stage07_doublefix` with the fix.
 
+## 2026-12-22 06:00 KST — stage_07 Track D PASS (double battle fix)
+
+- Replay `20261222_0610_stage07_doublefix` (port 8102, JEV 8766, max-iters 25000):
+  **PASS** badges=7, steps=2529, wall=250.0s, wd=0, battles_seen=8.
+  `is_double_battle` was true for 164 trace samples during the Tate & Liza
+  fight (was always false before the address fix).
+- The ally-hitting spread-move penalty let Swampert/Gardevoir/Blaziken win the
+  double battle without losing the ally: badge 7 (Mind Badge).
+- stage_07 Track D now PASS; remaining Group N: stage_08 (Sootopolis Gym ice
+  puzzle; needs an ice/cracked-ice model).
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`
