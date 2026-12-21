@@ -1521,6 +1521,28 @@ New guards must be registered with blast radius and expiry condition.
 
 ### stage_08 notes (next; Sootopolis Gym ice puzzle)
 
+**Implemented 06:30 KST (commit 1d35601).**  Builder emits `ice_puzzle`
+(64 thin tiles, 6 stair tiles with thresholds 8/28/67, 70-tile plan via
+`_build_ice_plan` Hamiltonian path 7+19+38=64); `mcp_get_map_data` exposes it;
+new `ice_puzzle.rs` models on_enter (count=1), observe (thin -> cracked,
+count++, unlock + addvar 1 at 8/28/67), `next_target`, `apply_to_map`
+(unlocked '↓' stairs become '.'); `world_nav.observe_map` drives it and
+`select_new_goal` returns `WalkTile(next plan tile)`.  pp-app 171/171.
+Replay `20261222_0630_stage08_ice` (8103 / JEV 8767, max-iters 25000).
+
+**stage_08 Track D PASS (06:30 KST).**  `20261222_0700_stage08_ice3`:
+badges=8, steps=1307, wall=158.1s, wd=0, battles_seen=1.
+- First ice replay (`20261222_0630_stage08_ice`) overshot: a normal
+  same-direction hold (16,0) walked two tiles `(8,20)->(8,18)` and the goal
+  `(8,19)` was already cracked -> fell to B1F.  Fix: for ice plan steps send
+  exactly one tile (no batching).
+- Second (`20261222_0645_stage08_ice2`): `(16,1)` still walked two tiles on
+  the unlocked stair `(8,16)->(8,14)` -> stepped `(8,14)` twice -> cracked ->
+  fell.  Fix: ice step uses `(10,8)` (same as the obj-walk single-tile path).
+  Replay ice3 then followed the 70-tile plan, beat Juan (badge 8) and passed.
+- Group N Track D now PASS for stage_01..09 (01/03 official Track R earlier;
+  02,04,05,06,07,08,09 Track D).
+
 - `SootopolisCity_Gym_1F` has 64 THIN_ICE tiles (metatile behavior 38) and no
   MB_ICE (32); `SootopolisCity_Gym_B1F` has no ice.  The 6 stair tiles
   (x=8, y=4/5, 10/11, 15/16) are SLIDE_SOUTH (71) metatile 527 until unlocked;
