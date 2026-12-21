@@ -959,3 +959,9 @@ New guards must be registered with blast radius and expiry condition.
     → pushback detection worked; the sandstorm loop is gone.
   - Then ROUTE111 → (step 5403) ROUTE118 → (6560) ROUTE110; badges still 3.
     Replay still running (max 12000).
+  - Final (killed at 14094 steps, badges 3): wandered ROUTE111↔110↔112↔103↔118;
+    macro target ROUTE113GLASSWORKSHOP while SDS_PICK keeps choosing
+    ROUTE111->warp:3:MIRAGETOWER1F@19,58 (top1 0.75 vs 0.72).
+    Sandstorm virtual obstacles got cleared again: sandstorm tiles revisited
+    at 8382+ (24 visits after the fix), blocked_edges back to 0.
+  - No Flannery defeat; stage_04 still open.
