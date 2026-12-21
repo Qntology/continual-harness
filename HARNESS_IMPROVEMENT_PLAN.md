@@ -1001,3 +1001,16 @@ New guards must be registered with blast radius and expiry condition.
   - COG_PLAN (cognitive, ev=stall) keeps choosing
     GOTO_MAP:ROUTE111OLDLADYSRESTSTOP (conf 0.917); SDS macro target follows.
     Badges 3; replay still running.
+
+## 11:50 KST — barrier2: fresh-visit reapply helps, but a trainer battle clears the barrier again
+
+- Found another clear path: the fresh-visit reset `virtual_obstacles.retain(…!=mk)`
+  (world_nav ~1721, when vc_now>=2) dropped the script barriers on map
+  re-entry → added `reapply_script_barriers()` there (d0e936f).
+- Rerun `20261221_1135_stage04_barrier2`: pushback at 2717 (13,61) and 2727
+  (11,61) → SDS n 15→9 at 2724, n=7 border=[] at 3411 → barrier holds.
+- At 3430 a trainer battle starts (obj ROUTE111:11,71 from (11,70)) →
+  after the battle (3560) candidates are n=15 border paths 112/63 again and
+  sandstorm tiles are visited again from 3571 ((11,61) 18 times) → the
+  barrier is lost after the battle.
+- Next: find the battle-exit graph reset that drops virtual obstacles.
