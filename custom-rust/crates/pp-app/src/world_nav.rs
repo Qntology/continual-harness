@@ -1508,8 +1508,21 @@ impl DynamicWorldGraph {
         // advance the simulated state / switch plan (Mossdeep Gym).
         if let Some(rp) = self.rotating_puzzle.as_mut() {
             if rp.map_key == map.map_key {
-                let passable =
-                    |x: i32, y: i32| map.cell(x, y).map(|c| c != '#').unwrap_or(false);
+                // Passable must match what A* actually walks: solid objects
+                // (trainers + the simulated statues) block. Treating 'N' as
+                // passable made the solver plan through trainer Blake (5,20)
+                // and the player stalled at (6,20) with goal (1,23).
+                let solids: HashSet<(i32, i32)> = map
+                    .solid_obstacles()
+                    .iter()
+                    .map(|o| (o.x, o.y))
+                    .filter(|p| *p != map.player)
+                    .collect();
+                let passable = |x: i32, y: i32| {
+                    map.cell(x, y)
+                        .map(|c| c != '#' && !solids.contains(&(x, y)))
+                        .unwrap_or(false)
+                };
                 rp.observe(map.player, &passable);
             }
         }
@@ -2739,11 +2752,21 @@ impl DynamicWorldGraph {
         if let Some(rp) = self.rotating_puzzle.as_mut() {
             if rp.map_key == map.map_key {
                 if let Some(target) = rp.next_target() {
-                    // Warp-free reachability: the runtime A* does not traverse
-                    // teleport warps. If the switch is in another component,
-                    // head for the first warp tile on the way instead.
+                    // Passable must match what A* actually walks: solid
+                    // objects (trainers + the simulated statues) block.
+                    // Treating 'N' as passable made the solver plan through
+                    // trainer Blake (5,20); the player stalled at (6,20) with
+                    // goal (1,23).
+                    let solids: std::collections::HashSet<(i32, i32)> = map
+                        .solid_obstacles()
+                        .iter()
+                        .map(|o| (o.x, o.y))
+                        .filter(|p| *p != map.player)
+                        .collect();
                     let walkable = |x: i32, y: i32| {
-                        map.cell(x, y).map(|c| c != '#').unwrap_or(false)
+                        map.cell(x, y)
+                            .map(|c| c != '#' && !solids.contains(&(x, y)))
+                            .unwrap_or(false)
                     };
                     let mut seen = std::collections::HashSet::new();
                     let mut q = std::collections::VecDeque::new();
@@ -2764,30 +2787,34 @@ impl DynamicWorldGraph {
                     // until it is reached or no longer in the reachable set.
                     let goal_tile = if seen.contains(&target) {
                         rp.hop = None;
-                        target
+                        Some(target)
                     } else if let Some(h) = rp.hop.filter(|h| *h != map.player && seen.contains(h)) {
-                        h
+                        Some(h)
                     } else {
                         let nh = rp.warp_hop_toward(&walkable, map.player, target);
                         rp.hop = nh;
-                        nh.unwrap_or(target)
+                        nh
                     };
-                    if goal_tile == map.player {
-                        // Standing on the switch/warp tile: coord-events and
-                        // warps trigger on ENTER only, so step to a plain
-                        // neighbour and come back (the plan often presses the
-                        // same switch twice; a teleport also lands you ON the
-                        // next warp tile).
-                        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                            let n = (goal_tile.0 + dx, goal_tile.1 + dy);
-                            if n != map.player
-                                && map.cell(n.0, n.1).is_some_and(|c| c == '.' || c == '^')
-                            {
-                                return Some(ExploreGoal::WalkTile { target: n });
+                    if let Some(goal_tile) = goal_tile {
+                        if goal_tile == map.player {
+                            // Standing on the switch/warp tile: coord-events and
+                            // warps trigger on ENTER only, so step to a plain
+                            // neighbour and come back (the plan often presses the
+                            // same switch twice; a teleport also lands you ON the
+                            // next warp tile).
+                            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                                let n = (goal_tile.0 + dx, goal_tile.1 + dy);
+                                if n != map.player
+                                    && map.cell(n.0, n.1).is_some_and(|c| c == '.' || c == '^')
+                                {
+                                    return Some(ExploreGoal::WalkTile { target: n });
+                                }
                             }
                         }
+                        return Some(ExploreGoal::WalkTile { target: goal_tile });
                     }
-                    return Some(ExploreGoal::WalkTile { target: goal_tile });
+                    // No walkable route to the plan target: fall through to SDS
+                    // (e.g. fight the trainer that blocks the corridor).
                 }
             }
         }

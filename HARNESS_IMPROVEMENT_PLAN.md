@@ -1406,6 +1406,16 @@ New guards must be registered with blast radius and expiry condition.
   solid objects. Next: let SDS fight the blocking trainers (fall back to SDS when the
   N-aware flood cannot reach the target), or model trainers in the solver.
 
+## 19:40 KST — stage_07: solver/flood passable must exclude solid objects (trainers)
+
+- With trainers as obstacles the puzzle is still solvable (Python sim: 599 states,
+  sequence [1,1,1,2,2,4,4,4,1], best area 119) - a different sequence than before.
+- Fix: the rotating-puzzle passable closure (both in observe_map and select_new_goal)
+  now excludes `map.solid_obstacles()` (trainers + the simulated statues via
+  apply_to_objects) instead of just '#'. If no walkable route remains (no hop),
+  select_new_goal falls through to SDS (e.g. fight the blocking trainer).
+- tests 162/162; rebuilt; replay `20261221_1940_stage07_solidpass`.
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`
