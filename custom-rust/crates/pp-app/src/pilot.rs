@@ -3774,6 +3774,10 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                     self.graph
                         .virtual_obstacles
                         .retain(|(m, _, _)| m != &cur_loc);
+                    // Script push-back barriers are permanent for the session; the
+                    // UI-streak recovery retain above must not drop them (stage_04
+                    // barrier6: battle exit -> ui_streak>=2 -> vobs 4 -> 0).
+                    self.graph.reapply_script_barriers();
                     self.graph
                         .blocked_moves
                         .retain(|(m, _, _, _, _)| m != &cur_loc);

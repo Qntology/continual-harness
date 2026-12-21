@@ -6816,6 +6816,31 @@ mod axis1_live_ram_tests {
             "stale runtime object tiles must trigger unbox recovery"
         );
     }
+
+    #[test]
+    fn script_barriers_survive_map_scoped_retain_when_reapplied() {
+        // Regression for stage_04 barrier6: after a battle exit the UI-streak
+        // recovery retained only the current map's virtual obstacles, dropping
+        // the dialog push-back barriers (vobs 4 -> 0 while sbar stayed 4).
+        let mut g = DynamicWorldGraph::new();
+        g.mark_script_barrier("ROUTE111", 11, 61);
+        g.mark_script_barrier("ROUTE111", 12, 61);
+        g.virtual_obstacles.insert(("OTHER".into(), 3, 4));
+        g.virtual_obstacles.retain(|(m, _, _)| m != "ROUTE111");
+        assert!(!g.virtual_obstacles.contains(&("ROUTE111".into(), 11, 61)));
+        assert!(g.virtual_obstacles.contains(&("OTHER".into(), 3, 4)));
+        g.reapply_script_barriers();
+        assert_eq!(g.script_barriers.len(), 2);
+        assert!(
+            g.virtual_obstacles.contains(&("ROUTE111".into(), 11, 61)),
+            "script push-back barriers must be restored after a map-scoped clear"
+        );
+        assert!(
+            g.virtual_obstacles.contains(&("ROUTE111".into(), 12, 61)),
+            "every script barrier must be restored"
+        );
+        assert!(g.virtual_obstacles.contains(&("OTHER".into(), 3, 4)));
+    }
 }
 
 #[cfg(test)]

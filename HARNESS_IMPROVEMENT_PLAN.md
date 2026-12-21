@@ -1065,3 +1065,58 @@ New guards must be registered with blast radius and expiry condition.
   correct. Need to find whether another clear runs after reapply in the same
   step, or the reapply call is skipped.
 - barrier6 ran to 16072 steps (ROUTE104 pretty petal flower shop); killed.
+
+## 13:20 KST — barrier toggle ROOT CAUSE fixed (pilot.rs UI-streak retain)
+
+- barrier6 log at step 3124: after the battle exit `SDS_CANDS` shows `vobs=4 sbar=4`
+  (battle-exit reapply works), then in the SAME step `vobs=0 sbar=4`.
+- Root cause: `pilot.rs` UI-streak recovery block (`if self.ui_streak >= 2`) does
+  `virtual_obstacles.retain(|m| m != cur_loc)` and `blocked_moves.retain(...)`
+  without `reapply_script_barriers()`. The 4 ROUTE111 sandstorm barriers were
+  dropped there. Every other virtual_obstacles clear site already had a reapply.
+- Fix: added `self.graph.reapply_script_barriers()` after the retain; added
+  regression test `world_nav::axis1_live_ram_tests::
+  script_barriers_survive_map_scoped_retain_when_reapplied`.
+- `cargo test -p pp-app`: **156/156** pass. `cargo build --release -p pp-app` OK.
+- Track D replay `20261221_1325_stage04_barrier7` running from
+  `Emerald-GBAdvance/splits/stage_04_start.state` (port 8101 / JEV 8765,
+  max-iters 14000). At step 1753: Lavaridge Gym 1F, barriers still held.
+- Group N Track D evidence so far (non-official, official counts untouched at 2/9):
+  - stage_02 PASS: badges=2, steps=17607, wd=0
+    (`20261221_0040_stage02_retreat_cap/stage_02_replay.json`)
+  - stage_05 PASS: badges=5, steps=1211, wd=0
+    (`20261221_0320_stage05_tierotate/stage_05_replay.json`)
+  - stage_06 PASS from official start: badges=6, steps=2056, wd=0
+    (`20261221_0950_stage06_from_start/stage_06_replay.json`)
+  - stage_01, stage_03: official Track R PASS on manifest b6f25919 (2/9 = 22.2%).
+  - stage_07..09: Track D not started yet.
+
+## 13:55 KST — stage_04 ROOT CAUSE 2: stale Lavaridge Gym porymap warp table
+
+- barrier7 (after the UI-streak reapply fix) reached 11425 steps but still 3 badges.
+  Flannery (13,9) was never an SDS candidate on 1F; after the last B1F trainer SDS had
+  only exit warps and left the gym.
+- Warp-graph analysis with the repo porymap data said B1F (10,18) -> 1F (12,12)
+  (the Flannery region above the one-way ledges). Observed arrival was 1F (10,18).
+- Compared `pokemon_env/porymap/data/maps/LavaridgeTown_Gym_{1F,B1F}/map.json` with
+  pokeemerald master: 1F has **22 warps vs 26** and B1F **14 vs 24**; order and
+  dest ids differ. `data/layouts/.../map.bin` SHA-256 is identical
+  (7E802F74...B27AF9), so only the stale warp list is wrong.
+- Audited all 518 map.json files against the pokeemerald master tarball: exactly these
+  two maps mismatch. Patched `warp_events` from the master JSON (1F 26, B1F 24).
+  Reciprocity check passes (1F exit pair shares one town warp - normal).
+- Restarted Track D replay: `20261221_1358_stage04_warps` (port 8101, JEV 8765,
+  max-iters 14000, stage_04_start.state).
+- Also started first Track D replays for Group C: `20261221_1335_stage07_first`
+  (port 8102 / 8766) and `20261221_1335_stage08_first` (port 8103 / 8767).
+
+## W2 status (unchanged, fail-closed)
+
+- `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`
+  pass. A slice-metrics producer over the real model holdouts has NOT been built
+  yet: UI v4 `stage_id` covers only 0..7 and the 5 vulnerability slices have no
+  dataset tags, so a 14-slice metrics file cannot be produced honestly today.
+- Consequence: no candidate has passed Phase 3.5, so **no shared refit has been
+  promoted** and the frozen models stay as-is (no side effect). Per-slice
+  adapters are only required when a candidate gate verdict is `regressed`;
+  the decision layer is ready but adapter artifacts do not exist yet.
