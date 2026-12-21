@@ -1039,3 +1039,13 @@ New guards must be registered with blast radius and expiry condition.
     (7899 n=16 down-border → 7901 n=17 left-borders → 7909 n=15 down-only →
     7913 n=17 again). Suspect a dialog-path clear without reapply.
   - Replay at 9560 (ROUTE112), badges 3.
+
+### barrier3 late (9200+): cognitive rest-stop loop again
+
+- COG_PLAN from 9200 onward repeatedly GOTO_MAP:ROUTE111OLDLADYSRESTSTOP
+  (conf ~0.90); SDS_PICK = ROUTE111->warp:2:…RESTSTOP@26,18 top1 0.677
+  top2 0.000 → the candidate exists (candidate astar thinks it reachable).
+- Python grid BFS with the 4 sandstorm tiles blocked: (0,66) reachable,
+  (0,7) not, (26,18) not → candidate presence means the barrier is again
+  not in eff_blk (toggle state).
+- Replay at 10225 (ROUTE112), badges 3.
