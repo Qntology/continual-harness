@@ -119,6 +119,12 @@ impl RotatingPuzzle {
                 switches.push(((x as i32, y as i32), c as u8));
             }
         }
+        if switches.is_empty() {
+            // Other maps can have metatiles in the same numeric range without
+            // being a rotating-tile puzzle (e.g. Sootopolis Gym 1F's ice
+            // tiles produce a rotating_tiles block with 0 switches).
+            return None;
+        }
         let mut warps = HashMap::new();
         if let Some(arr) = rt.get("warp_pairs").and_then(|x| x.as_array()) {
             for t in arr {
@@ -561,6 +567,23 @@ mod tests {
         assert_eq!(p.warps.get(&(3, 0)), Some(&(3, 2)));
         assert_eq!(p.statues, vec![(1, 1)]);
         assert!(RotatingPuzzle::from_map_json(&serde_json::json!({}), "X").is_none());
+    }
+
+    #[test]
+    fn from_map_json_rejects_tile_range_without_switches() {
+        // Sootopolis Gym 1F's ice metatiles fall in the same 0x250.. range and
+        // the builder emits a rotating_tiles block with no switches.
+        let v = serde_json::json!({
+            "rotating_tiles": {
+                "tiles": [[1, 1, 0, 0]],
+                "switches": [],
+                "warp_pairs": [],
+                "statues": [],
+                "leaders": [],
+                "blockers": []
+            }
+        });
+        assert!(RotatingPuzzle::from_map_json(&v, "SOOTOPOLISGYM1F").is_none());
     }
 
     #[test]
