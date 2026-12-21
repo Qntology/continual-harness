@@ -1348,6 +1348,20 @@ New guards must be registered with blast radius and expiry condition.
   (warp / coord events trigger on enter only).
 - tests 162/162; rebuilt; replay `20261221_1830_stage07_warphop2`.
 
+## 18:40 KST — stage_07: static statue obstacles (solid_obstacles) blocked the path
+
+- replay `20261221_1830_stage07_warphop2`: the detour worked (teleport landed on (7,18)
+  -> detour -> ...). But at (8,9) with goal (8,6) the pilot could not walk: the flood-fill
+  path (8,9)->(7,9)->(7,8)->(7,7)->(7,6)->(8,6) exists in the grid, yet
+  `astar_path_field` returned empty.
+- Cause: astar also blocks `map.solid_obstacles()` - the statue objects from the static
+  porymap template (initial positions). After the switch presses the statues moved, so the
+  template is stale (blocks old tiles, does not block the new ones).
+- Fix: `RotatingPuzzle::apply_to_objects(&mut LiveMapData)` rewrites the
+  OBJ_EVENT_GFX_TRICK_HOUSE_STATUE object coordinates to the simulated statues; called in
+  pilot right after map.objects is finalized (covers cached maps too).
+- tests 162/162; rebuilt; replay `20261221_1840_stage07_statue_obstacles`.
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`

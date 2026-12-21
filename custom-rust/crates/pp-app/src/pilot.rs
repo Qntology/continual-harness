@@ -4423,6 +4423,13 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                         }
                     }
                 }
+                // Rotating-tile puzzle: move the solid statue objects to the
+                // simulated positions (the static porymap template is stale).
+                if let Some(rp) = self.graph.rotating_puzzle.as_ref() {
+                    if rp.map_key == map.map_key {
+                        rp.apply_to_objects(&mut map);
+                    }
+                }
                 if !self.use_visual_slam
                     && !from_vm
                     && (self
