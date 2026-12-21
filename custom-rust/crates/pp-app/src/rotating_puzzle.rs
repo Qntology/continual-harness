@@ -346,15 +346,20 @@ impl RotatingPuzzle {
                 }
                 q.push_back(n);
             }
-            if let Some(&w) = self.warps.get(&t) {
-                if !seen.contains(&w) && passable(w.0, w.1) {
-                    seen.insert(w);
-                    let hh = h.or(Some(t));
-                    hop.insert(w, hh);
-                    if w == target {
-                        return hh;
+            // Do not immediately re-enter the warp we are standing on: after a
+            // teleport the player IS on the destination warp tile, and taking
+            // that warp again would just bounce back (23,20)<->(9,18) forever.
+            if t != start {
+                if let Some(&w) = self.warps.get(&t) {
+                    if !seen.contains(&w) && passable(w.0, w.1) {
+                        seen.insert(w);
+                        let hh = h.or(Some(t));
+                        hop.insert(w, hh);
+                        if w == target {
+                            return hh;
+                        }
+                        q.push_back(w);
                     }
-                    q.push_back(w);
                 }
             }
         }

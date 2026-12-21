@@ -1362,6 +1362,19 @@ New guards must be registered with blast radius and expiry condition.
   pilot right after map.objects is finalized (covers cached maps too).
 - tests 162/162; rebuilt; replay `20261221_1840_stage07_statue_obstacles`.
 
+## 18:50 KST — stage_07: hop BFS bounced back through the warp just used
+
+- replay `20261221_1840_stage07_statue_obstacles`: statues now move (A* passes the
+  cleared tiles); the agent got through Blue -> Green -> Green -> Purple (goal 23,24),
+  then hopped (23,20) -> teleport (9,18) -> hop (9,18)=itself -> detour -> teleport
+  back -> loop (23,20)<->(23,24) ~200 picks.
+- Cause: after a teleport the player stands ON the destination warp tile.
+  warp_hop_toward's BFS starts there and takes the start tile's own warp (the back-warp)
+  as the first hop -> hop == start -> detour -> step back on -> teleport back -> loop.
+- Fix: skip the warp at the BFS start tile (t != start). Python sim confirms:
+  (23,24)->(23,20)->(9,18)->(7,18)->...
+- tests 162/162; rebuilt; replay `20261221_1850_stage07_skipstart`.
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`
