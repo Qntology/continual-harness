@@ -3335,7 +3335,12 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
         } else {
             self.fainted_streak = 0;
         }
-        let is_forced_party_switch = self.fainted_streak >= 2;
+        // In a double battle the OTHER active pokemon can faint while
+        // battle_info.player_pokemon (the lead) is still alive -> active_fainted
+        // stays false and the party switch prompt looped on B presses.
+        // A party_menu screen in battle IS the forced switch prompt.
+        let is_forced_party_switch = self.fainted_streak >= 2
+            || (in_battle && vis.screen_family == "party_menu");
         if !is_forced_party_switch {
             self.switch_phase = 0;
         }
