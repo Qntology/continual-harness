@@ -352,7 +352,11 @@ impl RotatingPuzzle {
                 if !self.plan.is_empty() && self.plan_idx >= self.plan.len() {
                     self.plan.clear();
                     self.plan_idx = 0;
-                    self.solved = true;
+                    // Do NOT mark solved here: the plan's last press may have
+                    // been executed at a different (same-color) switch tile, so
+                    // the resulting state need not be the solver's win state.
+                    // Re-solve from the current state; an empty plan = win.
+                    self.solved = false;
                 }
                 if std::env::var_os("PP_NAV_DEBUG").is_some() {
                     eprintln!(
