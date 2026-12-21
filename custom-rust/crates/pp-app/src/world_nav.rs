@@ -1105,6 +1105,10 @@ pub struct DynamicWorldGraph {
     pub blocked_edges: HashSet<String>,
     pub blocked_border_tiles: HashSet<(String, i32, i32)>,
     pub virtual_obstacles: HashSet<(String, i32, i32)>,
+    /// Tiles learned as permanent scripted barriers (e.g. Route111's vicious
+    /// sandstorm push-back): re-applied after virtual_obstacles are cleared
+    /// by the unbox / empty-path recovery paths.
+    pub script_barriers: HashSet<(String, i32, i32)>,
     pub temp_dynamic_obstacles: HashMap<(String, i32, i32), u32>,
     pub blocked_obj_tiles: HashSet<(String, i32, i32)>,
     pub blocked_moves: HashSet<(String, i32, i32, i32, i32)>,
@@ -1197,6 +1201,7 @@ impl DynamicWorldGraph {
             blocked_edges: HashSet::new(),
             blocked_border_tiles: HashSet::new(),
             virtual_obstacles: HashSet::new(),
+            script_barriers: HashSet::new(),
             temp_dynamic_obstacles: HashMap::new(),
             blocked_obj_tiles: HashSet::new(),
             blocked_moves: HashSet::new(),
@@ -1492,6 +1497,7 @@ impl DynamicWorldGraph {
             self.blocked_edges.clear();
             self.blocked_border_tiles.clear();
             self.virtual_obstacles.clear();
+            self.reapply_script_barriers();
             self.temp_dynamic_obstacles.clear();
             self.blocked_obj_tiles.clear();
             self.blocked_moves.clear();
@@ -1699,6 +1705,7 @@ impl DynamicWorldGraph {
                 self.blocked_edges.clear();
                 self.blocked_border_tiles.clear();
                 self.virtual_obstacles.clear();
+                self.reapply_script_barriers();
                 self.temp_dynamic_obstacles.clear();
                 self.blocked_obj_tiles.clear();
                 self.blocked_moves.clear();
@@ -1800,6 +1807,7 @@ impl DynamicWorldGraph {
                 }
                 self.blocked_border_tiles.clear();
                 self.virtual_obstacles.clear();
+                self.reapply_script_barriers();
                 self.temp_dynamic_obstacles.clear();
                 self.blocked_moves.clear();
                 self.recent_maps.clear();
@@ -2089,6 +2097,20 @@ impl DynamicWorldGraph {
 
     pub fn mark_virtual_obstacle(&mut self, map_key: &str, x: i32, y: i32) {
         self.virtual_obstacles.insert((map_key.to_string(), x, y));
+    }
+
+    /// A tile a script pushed the player back from (dialog push-back): it is
+    /// a permanent barrier for this session, so keep it even when the
+    /// soft virtual_obstacles are cleared by unbox / empty-path recovery.
+    pub fn mark_script_barrier(&mut self, map_key: &str, x: i32, y: i32) {
+        self.script_barriers.insert((map_key.to_string(), x, y));
+        self.virtual_obstacles.insert((map_key.to_string(), x, y));
+    }
+
+    pub fn reapply_script_barriers(&mut self) {
+        for k in &self.script_barriers {
+            self.virtual_obstacles.insert(k.clone());
+        }
     }
 
     pub fn mark_blocked_move(&mut self, map_key: &str, fx: i32, fy: i32, tx: i32, ty: i32) {
@@ -2532,6 +2554,7 @@ impl DynamicWorldGraph {
             self.blocked_edges.clear();
             self.blocked_border_tiles.clear();
             self.virtual_obstacles.clear();
+            self.reapply_script_barriers();
             self.temp_dynamic_obstacles.clear();
             self.blocked_obj_tiles.clear();
             self.blocked_moves.clear();

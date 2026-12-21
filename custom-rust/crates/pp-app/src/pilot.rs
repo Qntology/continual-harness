@@ -3515,6 +3515,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                     self.graph.blocked_edges.clear();
                     self.graph.blocked_border_tiles.clear();
                     self.graph.virtual_obstacles.clear();
+                    self.graph.reapply_script_barriers();
                     self.graph.blocked_obj_tiles.clear();
                     self.graph.blocked_moves.clear();
                     self.menu_sds.reset();
@@ -3715,7 +3716,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                         // one tile: the tile in front was a scripted barrier
                         // (e.g. Route111's vicious sandstorm push-back).
                         if (x, y) == (bx - dx, by - dy) {
-                            self.graph.mark_virtual_obstacle(&cur_loc_key, bx, by);
+                            self.graph.mark_script_barrier(&cur_loc_key, bx, by);
                             self.graph.active_goal = None;
                         }
                     }
@@ -5858,6 +5859,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                     );
                 }
                 self.graph.virtual_obstacles.clear();
+                self.graph.reapply_script_barriers();
                 self.graph.temp_dynamic_obstacles.clear();
                 self.graph.blocked_obj_tiles.clear();
                 self.graph.blocked_moves.clear();
@@ -6158,6 +6160,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                             self.graph.mark_interacted(key, map.connections.is_empty());
                         } else {
                             self.graph.virtual_obstacles.clear();
+                            self.graph.reapply_script_barriers();
                             self.graph.blocked_moves.clear();
                         }
                         self.graph.active_goal = None;
@@ -6614,6 +6617,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                             self.room_exit_blocked = true;
                         } else {
                             self.graph.virtual_obstacles.clear();
+                            self.graph.reapply_script_barriers();
                             self.graph.blocked_moves.clear();
                         }
                         self.graph.active_goal = None;
