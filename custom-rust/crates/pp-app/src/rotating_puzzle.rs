@@ -308,6 +308,14 @@ impl RotatingPuzzle {
                 }
             }
         }
+        if std::env::var_os("PP_NAV_DEBUG").is_some() {
+            eprintln!(
+                "[ROT_PUZZLE bfs states={} win={:?} start={:?}]",
+                states.len(),
+                win,
+                start
+            );
+        }
         let win = win?;
         let mut actions: Vec<(Tile, u8)> = Vec::new();
         let mut cur = win;
