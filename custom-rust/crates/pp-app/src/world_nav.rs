@@ -1523,7 +1523,18 @@ impl DynamicWorldGraph {
                         .map(|c| c != '#' && !solids.contains(&(x, y)))
                         .unwrap_or(false)
                 };
+                let changed = rp.last_player != Some(map.player);
                 rp.observe(map.player, &passable);
+                if changed && std::env::var_os("PP_NAV_DEBUG").is_some() {
+                    let mut ss: Vec<(i32, i32)> = solids.iter().copied().collect();
+                    ss.sort();
+                    eprintln!(
+                        "[ROT_PUZZLE solids={} objs={} sample={:?}]",
+                        solids.len(),
+                        map.objects.len(),
+                        &ss[..ss.len().min(40)]
+                    );
+                }
             }
         }
         if milestone_epoch > self.epoch {
