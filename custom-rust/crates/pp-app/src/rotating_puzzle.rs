@@ -241,78 +241,84 @@ impl RotatingPuzzle {
         })
     }
 
+    /// BFS over (statues, player position) states.  A switch tile is NOT free
+    /// corridor: stepping on it shifts the statues.  The old statues-only BFS
+    /// treated switch tiles as walkable and produced a plan whose path crossed
+    /// the purple switch (off-plan press -> plan cleared -> purple loop).
+    /// Goal: a reachable position adjacent to a gym leader.
+    /// Returns the switch tiles to press, in order.
     pub fn solve(
         &self,
         passable: &dyn Fn(i32, i32) -> bool,
         start: Tile,
     ) -> Option<Vec<(Tile, u8)>> {
-        if self.switches.is_empty() {
+        if self.switches.is_empty() || self.leaders.is_empty() {
             return None;
         }
-        let mut states: Vec<Vec<Tile>> = vec![self.statues.clone()];
-        let mut parent: Vec<Option<(usize, u8)>> = vec![None];
-        let mut index: HashMap<Vec<Tile>, usize> = HashMap::new();
-        index.insert(self.statues.clone(), 0);
+        let switch_at = |t: Tile| -> Option<u8> {
+            self.switches
+                .iter()
+                .find(|(s, _)| *s == t)
+                .map(|(_, c)| *c)
+        };
+        let goal = |pos: Tile| -> bool {
+            self.leaders
+                .iter()
+                .any(|&(lx, ly)| (pos.0 - lx).abs() + (pos.1 - ly).abs() == 1)
+        };
+        let mut index: HashMap<(Vec<Tile>, Tile), usize> = HashMap::new();
+        let mut states: Vec<(Vec<Tile>, Tile)> = vec![(self.statues.clone(), start)];
+        // (prev index, action) where action = Some((switch tile, color)) when
+        // the move stepped onto a switch tile.
+        let mut parent: Vec<Option<(usize, Option<(Tile, u8)>)>> = vec![None];
+        index.insert((self.statues.clone(), start), 0);
         let mut q = VecDeque::new();
         q.push_back(0usize);
-        let mut best: (usize, usize) = (self.reachable(passable, start, &self.statues).len(), 0);
-        let leader_goal = !self.leaders.is_empty();
         let mut win: Option<usize> = None;
         while let Some(i) = q.pop_front() {
-            let comp = self.reachable(passable, start, &states[i]);
-            // Primary goal: the reachable component touches a gym leader.
-            // (Max reachable area alone stalled in a purple-switch cycle after
-            // an off-plan press.)
-            if leader_goal && self.adjacent_to_leader(&comp) {
+            let (st, pos) = states[i].clone();
+            if goal(pos) {
                 win = Some(i);
                 break;
             }
-            if comp.len() > best.0 {
-                best = (comp.len(), i);
-            }
-            for &(sw, color) in &self.switches {
-                if !comp.contains(&sw) {
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let n = (pos.0 + dx, pos.1 + dy);
+                if !passable(n.0, n.1) || st.contains(&n) {
                     continue;
                 }
-                let ns = statue_step(&self.tiles, &states[i], color);
-                if index.contains_key(&ns) {
-                    continue;
+                let col = switch_at(n);
+                let nst = match col {
+                    Some(c) => statue_step(&self.tiles, &st, c),
+                    None => st.clone(),
+                };
+                let mut dests = vec![n];
+                if let Some(&w) = self.warps.get(&n) {
+                    dests.push(w);
                 }
-                let j = states.len();
-                index.insert(ns.clone(), j);
-                parent.push(Some((i, color)));
-                states.push(ns);
-                q.push_back(j);
+                for d in dests {
+                    let key = (nst.clone(), d);
+                    if index.contains_key(&key) {
+                        continue;
+                    }
+                    let j = states.len();
+                    index.insert(key, j);
+                    parent.push(Some((i, col.map(|c| (n, c)))));
+                    states.push((nst.clone(), d));
+                    q.push_back(j);
+                }
             }
         }
-        let target_idx = match win {
-            Some(w) => w,
-            None if leader_goal => return None,
-            None => best.1,
-        };
-        if target_idx == 0 {
-            return Some(Vec::new());
+        let win = win?;
+        let mut actions: Vec<(Tile, u8)> = Vec::new();
+        let mut cur = win;
+        while let Some((p, act)) = &parent[cur] {
+            if let Some(a) = act {
+                actions.push(*a);
+            }
+            cur = *p;
         }
-        let mut colors = Vec::new();
-        let mut cur = target_idx;
-        while let Some((p, c)) = parent[cur] {
-            colors.push(c);
-            cur = p;
-        }
-        colors.reverse();
-        let mut out = Vec::new();
-        let mut st = self.statues.clone();
-        for c in colors {
-            let comp = self.reachable(passable, start, &st);
-            let tile = self
-                .switches
-                .iter()
-                .find(|(t, cc)| *cc == c && comp.contains(t))
-                .map(|(t, _)| *t)?;
-            out.push((tile, c));
-            st = statue_step(&self.tiles, &st, c);
-        }
-        Some(out)
+        actions.reverse();
+        Some(actions)
     }
 
     /// Called on every observe_map with the player's position.  A move onto a
@@ -493,6 +499,9 @@ mod tests {
     #[test]
     fn solver_returns_switch_sequence_and_observe_applies_it() {
         let mut p = tiny();
+        // leader-goal: after the press the statue moves to (3,0) and the
+        // player can stand at (2,0), adjacent to the leader at (3,0).
+        p.leaders = vec![(3, 0)];
         let passable = |x: i32, y: i32| (0..6).contains(&x) && y == 0;
         // initially the statue at (2,0) blocks the corridor: 2 tiles reachable
         assert_eq!(p.reachable(&passable, (0, 0), &p.statues).len(), 2);

@@ -2784,9 +2784,17 @@ impl DynamicWorldGraph {
                         .filter(|p| *p != map.player)
                         .collect();
                     solids.extend(blockers.iter().copied());
+                    // Switch tiles are actions, not corridor: stepping on any
+                    // switch shifts the statues.  Only the current plan target
+                    // may be stepped on; everything else must be avoided.
+                    let sw_set: std::collections::HashSet<(i32, i32)> =
+                        rp.switches.iter().map(|(t, _)| *t).collect();
                     let walkable = |x: i32, y: i32| {
                         map.cell(x, y)
-                            .map(|c| c != '#' && c != 'D' && !solids.contains(&(x, y)))
+                            .map(|c| {
+                                c != '#' && c != 'D' && !solids.contains(&(x, y))
+                                    && (!sw_set.contains(&(x, y)) || (x, y) == target)
+                            })
                             .unwrap_or(false)
                     };
                     let mut seen = std::collections::HashSet::new();
