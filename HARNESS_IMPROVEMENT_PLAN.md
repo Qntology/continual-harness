@@ -1339,6 +1339,15 @@ New guards must be registered with blast radius and expiry condition.
   the first warp tile to step on -> WalkTile to that warp tile.
 - tests 162/162; rebuilt; replay `20261221_1825_stage07_warp_hop`.
 
+## 18:30 KST — stage_07: teleport landed ON the next warp tile -> goal_tile == player
+
+- replay `20261221_1825_stage07_warp_hop`: the warp-hop navigation worked (goals: warp
+  hops -> (8,10) Blue -> (15,34) Green -> ... -> (8,6) Red). After the (8,12) teleport
+  to (7,18), the hop tile is the player's own tile -> WalkTile{player} -> no movement.
+- Fix: goal_tile == player -> detour to a plain neighbour ('.' or '^') then come back
+  (warp / coord events trigger on enter only).
+- tests 162/162; rebuilt; replay `20261221_1830_stage07_warphop2`.
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`

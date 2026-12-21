@@ -2739,21 +2739,6 @@ impl DynamicWorldGraph {
         if let Some(rp) = self.rotating_puzzle.as_ref() {
             if rp.map_key == map.map_key {
                 if let Some(target) = rp.next_target() {
-                    if target == map.player {
-                        // Standing on the switch: the coord-event triggers only
-                        // on ENTERING the tile, so step to a plain neighbour and
-                        // come back (the plan often presses the same switch twice).
-                        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                            let n = (target.0 + dx, target.1 + dy);
-                            if n != map.player
-                                && map
-                                    .cell(n.0, n.1)
-                                    .is_some_and(|c| c == '.' || c == '^')
-                            {
-                                return Some(ExploreGoal::WalkTile { target: n });
-                            }
-                        }
-                    }
                     // Warp-free reachability: the runtime A* does not traverse
                     // teleport warps. If the switch is in another component,
                     // head for the first warp tile on the way instead.
@@ -2773,13 +2758,28 @@ impl DynamicWorldGraph {
                             }
                         }
                     }
-                    if seen.contains(&target) {
-                        return Some(ExploreGoal::WalkTile { target });
+                    let goal_tile = if seen.contains(&target) {
+                        target
+                    } else {
+                        rp.warp_hop_toward(&walkable, map.player, target)
+                            .unwrap_or(target)
+                    };
+                    if goal_tile == map.player {
+                        // Standing on the switch/warp tile: coord-events and
+                        // warps trigger on ENTER only, so step to a plain
+                        // neighbour and come back (the plan often presses the
+                        // same switch twice; a teleport also lands you ON the
+                        // next warp tile).
+                        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                            let n = (goal_tile.0 + dx, goal_tile.1 + dy);
+                            if n != map.player
+                                && map.cell(n.0, n.1).is_some_and(|c| c == '.' || c == '^')
+                            {
+                                return Some(ExploreGoal::WalkTile { target: n });
+                            }
+                        }
                     }
-                    if let Some(hop) = rp.warp_hop_toward(&walkable, map.player, target) {
-                        return Some(ExploreGoal::WalkTile { target: hop });
-                    }
-                    return Some(ExploreGoal::WalkTile { target });
+                    return Some(ExploreGoal::WalkTile { target: goal_tile });
                 }
             }
         }
