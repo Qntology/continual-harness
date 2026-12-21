@@ -115,8 +115,16 @@ class MemoryAddresses:
     # Enhanced battle detection addresses (following pokeemerald guide)
     IN_BATTLE_BIT_ADDR = 0x030026F9  # gMain.inBattle location
     IN_BATTLE_BITMASK = 0x02
-    BATTLE_TYPE_FLAGS = 0x02022AAE  # gBattleTypeFlags for detailed battle characteristics
-    BATTLE_COMMUNICATION = 0x02024A60  # gBattleCommunication array for battle phases
+    # Addresses from the pokeemerald symbol file (symbols/pokeemerald.sym):
+    #   02022fec g 00000004 gBattleTypeFlags   (u32)
+    #   02024332 g 00000008 gBattleCommunication
+    #   0202406c g 00000001 gBattlersCount
+    # The previous values (0x02022AAE / 0x02024A60) belonged to a different
+    # build and always read 0, so is_double_battle was never true (stage_07
+    # Tate & Liza: double battle treated as single -> spread moves hit ally).
+    BATTLE_TYPE_FLAGS = 0x02022FEC  # gBattleTypeFlags (u32)
+    BATTLE_COMMUNICATION = 0x02024332  # gBattleCommunication array for battle phases
+    BATTLERS_COUNT = 0x0202406C  # gBattlersCount (2 single / 4 double)
     
     # Enhanced dialogue/script detection addresses (following pokeemerald guide)
     SCRIPT_CONTEXT_GLOBAL = 0x02037A58    # sGlobalScriptContext
@@ -536,16 +544,10 @@ class PokemonEmeraldReader:
             if primary_battle_flag:
                 return True
                 
-            # Secondary validation: check battle type flags for additional battle states
-            try:
-                battle_type_flags = self._read_u16(self.addresses.BATTLE_TYPE_FLAGS)
-                # Any non-zero battle type flags indicate some form of battle
-                if battle_type_flags != 0:
-                    logger.debug(f"Battle detected via type flags: 0x{battle_type_flags:04X}")
-                    return True
-            except Exception:
-                pass  # Battle type flags check is supplementary
-                
+            # gBattleTypeFlags is NOT cleared when a battle ends (only at the
+            # next battle setup), so it must not be used as an "in battle"
+            # secondary check: after a battle it stays non-zero.  gMain.inBattle
+            # above is the authoritative flag.
             return False
         except Exception as e:
             logger.warning(f"Failed to read battle state: {e}")
@@ -1356,14 +1358,19 @@ class PokemonEmeraldReader:
             
             # Read detailed battle type flags (following pokeemerald guide)
             try:
-                battle_type_flags = self._read_u16(self.addresses.BATTLE_TYPE_FLAGS)
+                battle_type_flags = self._read_u32(self.addresses.BATTLE_TYPE_FLAGS)
+                battlers_count = self._read_u8(self.addresses.BATTLERS_COUNT)
                 battle_details.update({
                     "battle_type_flags": battle_type_flags,
-                    "is_trainer_battle": bool(battle_type_flags & 0x01),    # BATTLE_TYPE_TRAINER
-                    "is_wild_battle": not bool(battle_type_flags & 0x01),
-                    "is_double_battle": bool(battle_type_flags & 0x02),     # BATTLE_TYPE_DOUBLE
-                    "is_multi_battle": bool(battle_type_flags & 0x20),      # BATTLE_TYPE_MULTI
-                    "is_frontier_battle": bool(battle_type_flags & 0x400),  # BATTLE_TYPE_FRONTIER
+                    "battlers_count": battlers_count,
+                    # Bit values from pokeemerald include/constants/battle.h:
+                    # DOUBLE=1<<0, TRAINER=1<<3, MULTI=1<<6, FRONTIER=facility bits.
+                    "is_trainer_battle": bool(battle_type_flags & 0x08),    # BATTLE_TYPE_TRAINER
+                    "is_wild_battle": not bool(battle_type_flags & 0x08),
+                    "is_double_battle": bool(battle_type_flags & 0x01)
+                        or battlers_count == 4,                              # BATTLE_TYPE_DOUBLE
+                    "is_multi_battle": bool(battle_type_flags & 0x40),      # BATTLE_TYPE_MULTI
+                    "is_frontier_battle": bool(battle_type_flags & 0x3F0100),  # BATTLE_TYPE_FRONTIER
                 })
             except Exception:
                 pass  # Battle type flags are supplementary

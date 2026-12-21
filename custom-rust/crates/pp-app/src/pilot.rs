@@ -993,6 +993,12 @@ fn best_move_slot(
         };
     let foe_known = foe_parsed.is_some();
     let (foe1, foe2) = foe_parsed.unwrap_or((PType::Normal, None));
+    // True double battles need the ally-damage term: these moves hit every
+    // adjacent Pokemon (ally included).  stage_07 Tate & Liza: without this
+    // Swampert spammed Earthquake (best raw score) and killed its own ally.
+    let is_double = state["game"]["battle_info"]["is_double_battle"]
+        .as_bool()
+        .unwrap_or(false);
 
     let is_trainer_b = is_arena_or_must_fight;
     let mut raw_scores = vec![vec![-1.0f32; 4]; 2]; // Format Gate: PP=0 stays -1.0 (ABSENT)
@@ -1014,6 +1020,14 @@ fn best_move_slot(
             let eff = effectiveness(Ruleset::Gen3, t, foe1)
                 * foe2.map_or(1.0, |f| effectiveness(Ruleset::Gen3, t, f));
             let mut sc = (pw * stab * eff) / 100.0;
+            if is_double
+                && matches!(
+                    mv,
+                    "EARTHQUAKE" | "MAGNITUDE" | "EXPLOSION" | "SELF_DESTRUCT" | "SURF"
+                )
+            {
+                sc *= 0.15;
+            }
             if foe_known {
                 if is_drain && eff >= 1.0 && hp < max_hp * 0.70 {
                     sc *= 1.6;
@@ -7534,6 +7548,29 @@ mod battle_tests {
         assert_ne!(
             rotated, first,
             "blocked slot {first} must rotate to another valid attacking move"
+        );
+    }
+
+    #[test]
+    fn double_battle_does_not_pick_ally_hitting_spread_move() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let dex = Gen3DexDb::load(&repo);
+        let mut st = json!({
+            "player": {
+                "party": [{
+                    "species_name": "Swampert",
+                    "current_hp": 200,
+                    "max_hp": 200,
+                    "moves": ["SURF", "EARTHQUAKE", "ICE_BEAM", "CRUNCH"],
+                    "move_pp": [15, 10, 10, 15]
+                }]
+            }
+        });
+        st["game"] = json!({"battle_info": {"is_double_battle": true}});
+        let pick = best_move_slot(&st, &dex, 0, true, None);
+        assert_ne!(
+            pick, 1,
+            "Earthquake hits the ally in a double battle and must not be chosen"
         );
     }
 
