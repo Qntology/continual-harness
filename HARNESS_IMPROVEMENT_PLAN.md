@@ -1052,3 +1052,16 @@ New guards must be registered with blast radius and expiry condition.
 - Added `vobs=`/`bmv=` counts to the SDS_CANDS debug line to see whether
   virtual_obstacles really toggles or only the candidate astar result does.
   Rerun: `20261221_1230_stage04_barrier4`.
+
+## 13:10 KST — sbar=4 but vobs=0 after battle exit (reapply not effective?)
+
+- barrier6 (`20261221_1250_stage04_barrier6`): after the sandstorm pushbacks
+  vobs=4, sbar=4 → border candidates blocked (n=9 path 18).
+- battle 2927-3124 → at the 3124 exit **vobs 4→0 while sbar stays 4** → the
+  clear wiped virtual_obstacles and the reapply did NOT restore them, even
+  though the battle-exit block calls reapply right after the retain (and the
+  whited-out branch too).
+- The code path has no early return in the battle-exit block; the source is
+  correct. Need to find whether another clear runs after reapply in the same
+  step, or the reapply call is skipped.
+- barrier6 ran to 16072 steps (ROUTE104 pretty petal flower shop); killed.
