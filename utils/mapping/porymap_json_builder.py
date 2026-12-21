@@ -625,7 +625,58 @@ def build_json_map(map_name: str, pokeemerald_root: Path,
     # Include raw tiles with elevation for pathfinding elevation checks
     if metatiles:
         json_map["raw_tiles"] = metatiles
-    
+
+    # Rotating-tile puzzle (Mossdeep Gym): the arrow metatiles 0x250..0x277
+    # encode (color row, direction) as color=(mt-0x250)//8, dir=(mt-0x250)%8
+    # (dir 0..3 = right/down/left/up; row width 8 per METATILE_ROW_WIDTH).
+    # Stepping on a same-color floor switch shifts every statue standing on
+    # that color's arrow one tile along the arrow and turns its facing
+    # (pokeemerald src/rotating_tile_puzzle.c). Expose the puzzle so the
+    # runtime can model the moving statue obstacles instead of the stale grid.
+    if metatiles:
+        rot_tiles = []
+        for ry, row in enumerate(metatiles):
+            for rx, t in enumerate(row):
+                try:
+                    mt = int(t[0]) & 0x3FF
+                except (TypeError, ValueError, IndexError):
+                    continue
+                if 0x250 <= mt < 0x250 + 5 * 8:
+                    d = mt - 0x250
+                    if d % 8 < 4:
+                        rot_tiles.append([rx, ry, d // 8, d % 8])
+        if rot_tiles:
+            statue_pts = [
+                [o.get("x", 0), o.get("y", 0)]
+                for o in map_data.get("object_events", [])
+                if str(o.get("graphics_id", "")) == "OBJ_EVENT_GFX_TRICK_HOUSE_STATUE"
+            ]
+            switch_colors = {"Yellow": 0, "Blue": 1, "Green": 2, "Purple": 3, "Red": 4}
+            rot_switches = []
+            for ce in coord_events:
+                sc = str(ce.get("script", ""))
+                for cname, cnum in switch_colors.items():
+                    if cname + "FloorSwitch" in sc:
+                        rot_switches.append([ce.get("x", 0), ce.get("y", 0), cnum])
+                        break
+            # raw (game) self-map teleport pairs - the builder-shifted warp list
+            # is only the runtime's approach-tile view, so use warp_events here.
+            warp_pairs = []
+            we = map_data.get("warp_events", [])
+            for w in we:
+                if w.get("dest_map") == map_data.get("id"):
+                    try:
+                        dw = we[int(w.get("dest_warp_id", -1))]
+                    except (ValueError, IndexError, TypeError):
+                        continue
+                    warp_pairs.append([w.get("x", 0), w.get("y", 0), dw.get("x", 0), dw.get("y", 0)])
+            json_map["rotating_tiles"] = {
+                "tiles": rot_tiles,
+                "statues": statue_pts,
+                "switches": rot_switches,
+                "warp_pairs": warp_pairs,
+            }
+
     return json_map
 
 

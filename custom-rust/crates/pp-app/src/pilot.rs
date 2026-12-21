@@ -4259,6 +4259,25 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                             eprintln!("[MAP_FETCH_ERR loc={} err={e}]", cur_loc_key);
                         }
                     }
+                    if let Ok(ref raw) = mcp_raw {
+                        let mk = raw
+                            .get("location")
+                            .and_then(|v| v.as_str())
+                            .map(LiveMapData::canonical_key)
+                            .unwrap_or_default();
+                        if self
+                            .graph
+                            .rotating_puzzle
+                            .as_ref()
+                            .is_none_or(|p| p.map_key != mk)
+                        {
+                            if let Some(rp) =
+                                crate::rotating_puzzle::RotatingPuzzle::from_map_json(raw, &mk)
+                            {
+                                self.graph.rotating_puzzle = Some(rp);
+                            }
+                        }
+                    }
                     let mut m_raw = mcp_raw.ok().and_then(|raw| LiveMapData::from_json(&raw));
                     if let Some(ref mut m) = m_raw {
                         rebase_subgrid(m, &mut self.subgrid_origin);

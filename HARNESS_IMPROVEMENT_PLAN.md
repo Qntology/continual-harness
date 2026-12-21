@@ -1305,6 +1305,29 @@ New guards must be registered with blast radius and expiry condition.
 - Remaining puzzle blockers: stage_07 (Mossdeep rotating tiles), stage_08 (Sootopolis
   ice slide).
 
+## 18:00 KST — stage_07: rotating-tile puzzle model (`rotating_puzzle.rs`)
+
+- replay `20261221_1750_stage07_after_fixes` (current binary) still cycled Purple switches
+  (23,21)<->(23,24): 496 trig picks. The SpecialTile score decays with `uses`, but
+  `trigger_comp_uses` is keyed by the component id, which changes when statues move ->
+  uses resets -> the same switch wins again.
+- New module `rotating_puzzle.rs` (ported from pokeemerald `src/rotating_tile_puzzle.c`):
+  - arrow metatiles 0x250..0x277: color=(mt-0x250)//8, dir=(mt-0x250)%8 (row width 8;
+    dir 0..3 = right/down/left/up). Switch color c moves every statue on a color-c arrow
+    one tile along the arrow.
+  - builder emits `rotating_tiles` {tiles, statues, switches, warp_pairs (raw self-map
+    teleports)} -> porymap_state compact JSON -> app.py /mcp/get_map_data -> pilot sets
+    graph.rotating_puzzle from the mcp raw.
+  - Rust BFS over statue configurations (switch presses + self-map teleport warps) ->
+    sequence maximising reachable area (initial 109 -> 152 tiles):
+    Blue, Green, Green, Purple, Red, Red, Red (7 presses).
+  - select_new_goal: while a plan step is pending -> WalkTile to that switch tile
+    (detour to a plain neighbour when already standing on it - coord events trigger on
+    enter only). observe_map: on player move, if on a switch tile -> apply the shift and
+    advance plan_idx (re-solve if a different color was pressed).
+  - tests: 3 new -> **162/162**.
+- rebuilt; replay `20261221_1815_stage07_rotating_model`.
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`

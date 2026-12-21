@@ -7,6 +7,7 @@ mod jev_vulkan;
 mod macro_planner;
 mod pilot;
 mod rotating_gate;
+mod rotating_puzzle;
 mod sds_nav;
 mod situation_router;
 mod world_nav;

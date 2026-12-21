@@ -1,0 +1,371 @@
+//! Rotating-tile puzzle model, ported from pokeemerald
+//! `src/rotating_tile_puzzle.c` (Mossdeep Gym, Trick House puzzle 5).
+//!
+//! Stepping on a colored floor switch (`MoveRotatingTileObjects(color)`) shifts
+//! every statue standing on that color's arrow metatile one tile along the
+//! arrow (`METATILE_MossdeepGym_YellowArrow_Right` = 0x250, row width 8:
+//! color=(mt-0x250)//8, dir=(mt-0x250)%8, dir 0..3 = right/down/left/up).
+//! The runtime's static grid does not know about the moving statues, so the
+//! reachable component never changes and SDS cycles the same switch forever
+//! (stage_07: Purple switch 23,21 <-> 23,24 for hundreds of picks).
+//!
+//! The puzzle data is produced by the porymap builder (`rotating_tiles`) and
+//! handed to the runtime through `/mcp/get_map_data`.  The solver is generic:
+//! it enumerates the reachable statue configurations (switch presses + the
+//! map's own teleport warps) and returns the sequence of switch tiles whose
+//! configuration maximises the reachable area.
+
+use serde_json::Value;
+use std::collections::{HashMap, HashSet, VecDeque};
+
+pub type Tile = (i32, i32);
+
+#[derive(Debug, Clone, Default)]
+pub struct RotatingPuzzle {
+    pub map_key: String,
+    /// (x, y) -> (color row 0..4, direction 0..3 = right/down/left/up)
+    pub tiles: HashMap<Tile, (u8, u8)>,
+    /// (switch tile, color)
+    pub switches: Vec<(Tile, u8)>,
+    /// same-map teleport warp pairs (raw game coordinates)
+    pub warps: HashMap<Tile, Tile>,
+    pub initial: Vec<Tile>,
+    /// simulated current statue positions (sorted)
+    pub statues: Vec<Tile>,
+    /// switch tiles to press, in order
+    pub plan: Vec<(Tile, u8)>,
+    pub plan_idx: usize,
+    pub last_player: Option<Tile>,
+    pub solved: bool,
+}
+
+fn statue_step(
+    tiles: &HashMap<Tile, (u8, u8)>,
+    statues: &[Tile],
+    color: u8,
+) -> Vec<Tile> {
+    let mut out = Vec::with_capacity(statues.len());
+    for &(x, y) in statues {
+        if let Some(&(c, d)) = tiles.get(&(x, y)) {
+            if c == color && d < 4 {
+                let (dx, dy) = match d {
+                    0 => (1, 0),
+                    1 => (0, 1),
+                    2 => (-1, 0),
+                    _ => (0, -1),
+                };
+                out.push((x + dx, y + dy));
+                continue;
+            }
+        }
+        out.push((x, y));
+    }
+    out.sort();
+    out
+}
+
+impl RotatingPuzzle {
+    /// Parse the `rotating_tiles` block of a `/mcp/get_map_data` response.
+    /// Returns None for maps without the puzzle.
+    pub fn from_map_json(v: &Value, map_key: &str) -> Option<Self> {
+        let rt = v.get("rotating_tiles")?;
+        if rt.is_null() {
+            return None;
+        }
+        let mut tiles = HashMap::new();
+        if let Some(arr) = rt.get("tiles").and_then(|x| x.as_array()) {
+            for t in arr {
+                let Some(a) = t.as_array() else { continue };
+                if a.len() < 4 {
+                    continue;
+                }
+                let (Some(x), Some(y), Some(c), Some(d)) = (
+                    a[0].as_i64(),
+                    a[1].as_i64(),
+                    a[2].as_i64(),
+                    a[3].as_i64(),
+                ) else {
+                    continue;
+                };
+                tiles.insert((x as i32, y as i32), (c as u8, d as u8));
+            }
+        }
+        if tiles.is_empty() {
+            return None;
+        }
+        let mut switches = Vec::new();
+        if let Some(arr) = rt.get("switches").and_then(|x| x.as_array()) {
+            for t in arr {
+                let Some(a) = t.as_array() else { continue };
+                if a.len() < 3 {
+                    continue;
+                }
+                let (Some(x), Some(y), Some(c)) = (a[0].as_i64(), a[1].as_i64(), a[2].as_i64())
+                else {
+                    continue;
+                };
+                switches.push(((x as i32, y as i32), c as u8));
+            }
+        }
+        let mut warps = HashMap::new();
+        if let Some(arr) = rt.get("warp_pairs").and_then(|x| x.as_array()) {
+            for t in arr {
+                let Some(a) = t.as_array() else { continue };
+                if a.len() < 4 {
+                    continue;
+                }
+                let (Some(x1), Some(y1), Some(x2), Some(y2)) = (
+                    a[0].as_i64(),
+                    a[1].as_i64(),
+                    a[2].as_i64(),
+                    a[3].as_i64(),
+                ) else {
+                    continue;
+                };
+                warps.insert((x1 as i32, y1 as i32), (x2 as i32, y2 as i32));
+            }
+        }
+        let mut statues = Vec::new();
+        if let Some(arr) = rt.get("statues").and_then(|x| x.as_array()) {
+            for t in arr {
+                let Some(a) = t.as_array() else { continue };
+                if a.len() < 2 {
+                    continue;
+                }
+                let (Some(x), Some(y)) = (a[0].as_i64(), a[1].as_i64()) else {
+                    continue;
+                };
+                statues.push((x as i32, y as i32));
+            }
+        }
+        statues.sort();
+        Some(Self {
+            map_key: map_key.to_string(),
+            tiles,
+            switches,
+            warps,
+            initial: statues.clone(),
+            statues,
+            plan: Vec::new(),
+            plan_idx: 0,
+            last_player: None,
+            solved: false,
+        })
+    }
+
+    /// Reachable tiles from `start` given the current statue positions.
+    /// Stepping onto a self-map warp tile also makes its destination reachable.
+    pub fn reachable(
+        &self,
+        passable: &dyn Fn(i32, i32) -> bool,
+        start: Tile,
+        statues: &[Tile],
+    ) -> HashSet<Tile> {
+        let blocked: HashSet<Tile> = statues.iter().copied().collect();
+        let mut seen = HashSet::new();
+        if blocked.contains(&start) || !passable(start.0, start.1) {
+            return seen;
+        }
+        let mut q = VecDeque::new();
+        seen.insert(start);
+        q.push_back(start);
+        while let Some((x, y)) = q.pop_front() {
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let n = (x + dx, y + dy);
+                if seen.contains(&n) || blocked.contains(&n) || !passable(n.0, n.1) {
+                    continue;
+                }
+                seen.insert(n);
+                q.push_back(n);
+                if let Some(&w) = self.warps.get(&n) {
+                    if !seen.contains(&w) && !blocked.contains(&w) && passable(w.0, w.1) {
+                        seen.insert(w);
+                        q.push_back(w);
+                    }
+                }
+            }
+        }
+        seen
+    }
+
+    /// BFS over statue configurations: returns the switch tiles to press in
+    /// order so that the reachable area is maximised (the state that opens the
+    /// path to the leaders).  Empty vec = already there / no plan needed.
+    pub fn solve(
+        &self,
+        passable: &dyn Fn(i32, i32) -> bool,
+        start: Tile,
+    ) -> Option<Vec<(Tile, u8)>> {
+        if self.switches.is_empty() {
+            return None;
+        }
+        let mut states: Vec<Vec<Tile>> = vec![self.statues.clone()];
+        let mut parent: Vec<Option<(usize, u8)>> = vec![None];
+        let mut index: HashMap<Vec<Tile>, usize> = HashMap::new();
+        index.insert(self.statues.clone(), 0);
+        let mut q = VecDeque::new();
+        q.push_back(0usize);
+        let mut best: (usize, usize) = (self.reachable(passable, start, &self.statues).len(), 0);
+        while let Some(i) = q.pop_front() {
+            let comp = self.reachable(passable, start, &states[i]);
+            if comp.len() > best.0 {
+                best = (comp.len(), i);
+            }
+            for &(sw, color) in &self.switches {
+                if !comp.contains(&sw) {
+                    continue;
+                }
+                let ns = statue_step(&self.tiles, &states[i], color);
+                if index.contains_key(&ns) {
+                    continue;
+                }
+                let j = states.len();
+                index.insert(ns.clone(), j);
+                parent.push(Some((i, color)));
+                states.push(ns);
+                q.push_back(j);
+            }
+        }
+        if best.1 == 0 {
+            return Some(Vec::new());
+        }
+        let mut colors = Vec::new();
+        let mut cur = best.1;
+        while let Some((p, c)) = parent[cur] {
+            colors.push(c);
+            cur = p;
+        }
+        colors.reverse();
+        let mut out = Vec::new();
+        let mut st = self.statues.clone();
+        for c in colors {
+            let comp = self.reachable(passable, start, &st);
+            let tile = self
+                .switches
+                .iter()
+                .find(|(t, cc)| *cc == c && comp.contains(t))
+                .map(|(t, _)| *t)?;
+            out.push((tile, c));
+            st = statue_step(&self.tiles, &st, c);
+        }
+        Some(out)
+    }
+
+    /// Called on every observe_map with the player's position.  A move onto a
+    /// switch tile applies that switch's statue shift; the plan is advanced
+    /// (or recomputed when the press does not match the plan).
+    pub fn observe(&mut self, player: Tile, passable: &dyn Fn(i32, i32) -> bool) {
+        if self.last_player == Some(player) {
+            return;
+        }
+        let first = self.last_player.is_none();
+        self.last_player = Some(player);
+        if !first {
+            if let Some(&(_, color)) = self.switches.iter().find(|(t, _)| *t == player) {
+                self.statues = statue_step(&self.tiles, &self.statues, color);
+                if self.plan_idx < self.plan.len() && self.plan[self.plan_idx].1 == color {
+                    self.plan_idx += 1;
+                } else {
+                    self.plan.clear();
+                    self.plan_idx = 0;
+                    self.solved = false;
+                }
+                if !self.plan.is_empty() && self.plan_idx >= self.plan.len() {
+                    self.plan.clear();
+                    self.plan_idx = 0;
+                    self.solved = true;
+                }
+            }
+        }
+        if self.plan.is_empty() && !self.solved {
+            if let Some(plan) = self.solve(passable, player) {
+                if plan.is_empty() {
+                    self.solved = true;
+                }
+                self.plan = plan;
+                self.plan_idx = 0;
+            }
+        }
+    }
+
+    /// Next switch tile to walk to, if a plan step is pending.
+    pub fn next_target(&self) -> Option<Tile> {
+        if self.solved {
+            return None;
+        }
+        self.plan.get(self.plan_idx).map(|(t, _)| *t)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tiny() -> RotatingPuzzle {
+        // 6x1 corridor.  A statue at (2,0) blocks the way; it stands on a
+        // color-0 right arrow (-> (3,0), a plain tile so it stops there).
+        // Switch color 0 is at (0,0), the start.
+        let mut tiles = HashMap::new();
+        tiles.insert((2, 0), (0u8, 0u8));
+        RotatingPuzzle {
+            map_key: "TEST".into(),
+            tiles,
+            switches: vec![((0, 0), 0)],
+            warps: HashMap::new(),
+            initial: vec![(2, 0)],
+            statues: vec![(2, 0)],
+            plan: Vec::new(),
+            plan_idx: 0,
+            last_player: None,
+            solved: false,
+        }
+    }
+
+    #[test]
+    fn press_moves_statues_along_their_arrow() {
+        let p = tiny();
+        let s1 = statue_step(&p.tiles, &p.statues, 0);
+        assert_eq!(s1, vec![(3, 0)]);
+        // a statue on a plain tile never moves again; another color does nothing
+        assert_eq!(statue_step(&p.tiles, &s1, 0), s1);
+        assert_eq!(statue_step(&p.tiles, &p.statues, 2), p.statues);
+    }
+
+    #[test]
+    fn solver_returns_switch_sequence_and_observe_applies_it() {
+        let mut p = tiny();
+        let passable = |x: i32, y: i32| (0..6).contains(&x) && y == 0;
+        // initially the statue at (2,0) blocks the corridor: 2 tiles reachable
+        assert_eq!(p.reachable(&passable, (0, 0), &p.statues).len(), 2);
+        let plan = p.solve(&passable, (0, 0)).expect("plan");
+        assert_eq!(plan, vec![((0, 0), 0)]);
+        // observe: first call initialises, a move onto the switch applies the press
+        p.observe((0, 0), &passable);
+        assert!(!p.solved);
+        assert_eq!(p.next_target(), Some((0, 0)));
+        p.observe((1, 0), &passable); // not a switch -> no press
+        assert_eq!(p.statues, vec![(2, 0)]);
+        p.observe((0, 0), &passable); // back onto the switch -> press
+        assert_eq!(p.statues, vec![(3, 0)]);
+        assert!(p.solved);
+        assert_eq!(p.next_target(), None);
+    }
+
+    #[test]
+    fn from_map_json_parses_rotating_tiles() {
+        let v = serde_json::json!({
+            "rotating_tiles": {
+                "tiles": [[1, 1, 0, 0], [2, 1, 1, 1]],
+                "switches": [[0, 1, 0]],
+                "warp_pairs": [[3, 0, 3, 2]],
+                "statues": [[1, 1]]
+            }
+        });
+        let p = RotatingPuzzle::from_map_json(&v, "TEST").expect("parsed");
+        assert_eq!(p.tiles.len(), 2);
+        assert_eq!(p.switches, vec![((0, 1), 0)]);
+        assert_eq!(p.warps.get(&(3, 0)), Some(&(3, 2)));
+        assert_eq!(p.statues, vec![(1, 1)]);
+        assert!(RotatingPuzzle::from_map_json(&serde_json::json!({}), "X").is_none());
+    }
+}

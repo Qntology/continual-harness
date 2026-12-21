@@ -1153,6 +1153,9 @@ pub struct DynamicWorldGraph {
     pub last_player_tile: Option<(String, i32, i32)>,
     pub edge_last_dest_comp: HashMap<(String, String), (String, u32)>,
     pub edge_last_dest_tile: HashMap<(String, String), (String, i32, i32)>,
+    /// Rotating-tile puzzle model (Mossdeep Gym): simulated statue positions,
+    /// the switch sequence found by the solver, and the pending plan index.
+    pub rotating_puzzle: Option<crate::rotating_puzzle::RotatingPuzzle>,
 }
 
 impl Default for DynamicWorldGraph {
@@ -1247,6 +1250,7 @@ impl DynamicWorldGraph {
             last_player_tile: None,
             edge_last_dest_comp: HashMap::new(),
             edge_last_dest_tile: HashMap::new(),
+            rotating_puzzle: None,
         }
     }
 
@@ -1500,6 +1504,15 @@ impl DynamicWorldGraph {
     }
 
     pub fn observe_map(&mut self, map: &LiveMapData, milestone_epoch: usize) {
+        // Rotating-tile puzzle: a move onto a switch tile shifts the statues;
+        // advance the simulated state / switch plan (Mossdeep Gym).
+        if let Some(rp) = self.rotating_puzzle.as_mut() {
+            if rp.map_key == map.map_key {
+                let passable =
+                    |x: i32, y: i32| map.cell(x, y).map(|c| c != '#').unwrap_or(false);
+                rp.observe(map.player, &passable);
+            }
+        }
         if milestone_epoch > self.epoch {
             self.epoch = milestone_epoch;
             self.epoch_visited.clear();
@@ -2721,6 +2734,30 @@ impl DynamicWorldGraph {
         party_lv: u32,
         caps: Option<&crate::macro_planner::PlayerCapabilities>,
     ) -> Option<ExploreGoal> {
+        // Rotating-tile puzzle plan: walk to the next switch tile in the
+        // solver's sequence until the puzzle is solved (then normal SDS).
+        if let Some(rp) = self.rotating_puzzle.as_ref() {
+            if rp.map_key == map.map_key {
+                if let Some(target) = rp.next_target() {
+                    if target == map.player {
+                        // Standing on the switch: the coord-event triggers only
+                        // on ENTERING the tile, so step to a plain neighbour and
+                        // come back (the plan often presses the same switch twice).
+                        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                            let n = (target.0 + dx, target.1 + dy);
+                            if n != map.player
+                                && map
+                                    .cell(n.0, n.1)
+                                    .is_some_and(|c| c == '.' || c == '^')
+                            {
+                                return Some(ExploreGoal::WalkTile { target: n });
+                            }
+                        }
+                    }
+                    return Some(ExploreGoal::WalkTile { target });
+                }
+            }
+        }
         let mut sds = std::mem::take(&mut self.sds);
         let ctx = crate::sds_nav::SdsDecisionCtx {
             avoid_grass,
