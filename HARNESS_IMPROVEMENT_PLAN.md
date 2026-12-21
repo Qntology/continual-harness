@@ -1523,6 +1523,20 @@ New guards must be registered with blast radius and expiry condition.
 
 ### 08:45 KST — stage_01: border IS picked (85x) but pilot stalls at (2,11)
 
+### 08:55 KST — (1,11) object is the Oldale FootprintsMan story blocker (not a phantom)
+
+- SDS_PICK at (2,11): `obj:OLDALETOWN:1,11` top1=0.902 (Interact target (2,11)
+  face Left) -> dialog, then falls back to HOUSE2 0.844 etc., then comes back.
+- pokeemerald: OldaleTown object MANIAC (graphics 39) = FootprintsMan
+  (`OldaleTown_EventScript_FootprintsMan`, `OldaleTown_EventScript_BlockedPath`):
+  blocks the west Route102 path until FLAG_ADVENTURE_STARTED; after that
+  `OldaleTown_EventScript_NotBlockingPath`.  So (1,11) is a legit story gate,
+  not a phantom object (the temp pokeemerald map.json has him at 8,9 — the ROM
+  state puts him at the blocking tile 1,11).
+- Implication: the pilot has not advanced the Littleroot/Birch story enough
+  (FLAG_ADVENTURE_STARTED unset) and keeps pushing the blocked west exit
+  instead of doing the story (badges 0, lv 7).
+
 - Debug replay picks `OLDALETOWN->border:left:ROUTE102` 85 times (top1 0.767,
   then 0.758, 0.691) and walks toward tile (0,10) with push Left, but the
   position stalls at (2,11) for many consecutive steps (4079..4083, 4206..4210,
