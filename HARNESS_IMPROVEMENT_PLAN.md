@@ -1263,6 +1263,16 @@ New guards must be registered with blast radius and expiry condition.
   winning row are treated as tied (least pick_count wins).
 - `cargo test -p pp-app`: **159/159**. Rebuilt; replay `20261221_1650_stage04_floor_tie`.
 
+## 17:05 KST — stage_04 Track D PASS (badges=4, steps=7618)
+
+- Replay `20261221_1650_stage04_floor_tie`: the floor-tie rotation broke the 3-warp
+  cycle. The agent traversed the 8-hop route and reached Flannery at step 7275
+  (1F (13,12) -> Interact obj 13,9); battle at 7290; badge 4.
+- `stage_04_replay.json`: passed true, badges 4, steps 7618, battles_seen 9,
+  wall_clock_s 1372.0, cognitive_fallbacks 0, vision_watchdog_triggers 0.
+- Official `stage_clear_counts.json` unchanged (Track D dev only; still 2/9 official).
+- Next: stage_09 Track D (target_champion).
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`
