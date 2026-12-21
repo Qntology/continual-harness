@@ -1685,8 +1685,11 @@ pub fn select_goal_sds(
                 let leaves_arena = arena_unfinished
                     && edge.dest_key != map.map_key
                     && !graph.arena_maps.contains(&edge.dest_key);
+                // While the arena is unfinished, ANY interior edge (regardless of
+                // its comp_uses / visited-component quota) is interior action.
+                // After 4+ uses the quota made has_interior_action false and the
+                // town exit (0.554) came back undamped.
                 !(*is_outside_exit || leaves_arena)
-                    && (*is_intra_map || *dest_comp_unvisited || *comp_uses < 4)
             }
             _ => false,
         });
@@ -2246,12 +2249,12 @@ pub fn select_goal_sds(
                 let u_arena_portal = (1.0 - service_interior_f)
                     * (0.86 * unvis_comp_f + 0.36 * (1.0 - unvis_comp_f))
                     / (1.0 + 0.015 * cand.path_len as f32 + 0.55 * *comp_uses as f32);
-                // Keep an unfinished arena from leaking out: with only 0.12 the
-                // town exit (0.0726) still beat the last interior warp (0.0624)
-                // once usage decayed both to the floor. 0.02 leaves the exit
-                // effectively absent while any interior action exists.
-                let outside_damp = 1.0
-                    - 0.98 * (has_interior_action as u8 as f32) * (outside_eff as u8 as f32);
+                // Keep an unfinished arena from leaking out. 0.12 was not enough
+                // (town 0.0726 vs interior 0.0624) and even 0.02 left 0.0111 vs
+                // floor 0.01. With an interior action still available the exit
+                // is suppressed completely (ABSENT) until the arena is finished
+                // or healing/recovery disables arena_inside.
+                let outside_damp = if has_interior_action && outside_eff { 0.0 } else { 1.0 };
                 let v4 = ((1.0 - arena_portal_f) * v4_base + arena_portal_f * u_arena_portal)
                     * outside_damp;
                 if v4 > 0.01 {
@@ -2283,10 +2286,8 @@ pub fn select_goal_sds(
                         || (arena_unfinished
                             && edge.dest_key != map.map_key
                             && !graph.arena_maps.contains(&edge.dest_key));
-                    let outside_damp = 1.0
-                        - 0.98
-                            * (has_interior_action as u8 as f32)
-                            * (outside_eff as u8 as f32);
+                    let outside_damp =
+                        if has_interior_action && outside_eff { 0.0 } else { 1.0 };
                     raw[5][c_idx] = (0.94 * bridge_damp * outside_damp * same_comp_uturn_damp)
                         / (1.0 + 0.08 * (*d_macro + 1) as f32 + 0.004 * cand.path_len as f32);
                 }

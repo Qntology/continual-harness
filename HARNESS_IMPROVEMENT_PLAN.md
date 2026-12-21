@@ -1239,6 +1239,18 @@ New guards must be registered with blast radius and expiry condition.
   unfinished arena still has interior actions. `cargo test -p pp-app`: **159/159**.
 - Rebuilt; replay `20261221_1615_stage04_arena_damp`.
 
+## 16:25 KST — stage_04: has_interior_action quota (comp_uses<4) disabled the outside damping
+
+- replay `1615_stage04_arena_damp`: at 1F (11,18) step 3231 the town exit scored 0.554
+  (undamped) and the interior warp3 0.01 -> exit picked.
+- `has_interior_action` was false: the interior warp3 (B1F 8,9) has comp_uses >= 4 and
+  dest_comp_unvisited false -> not counted as interior action -> outside_damp never
+  applied (the 0.98 change had no effect).
+- Fix: while arena_inside (arena unfinished) ANY non-outside edge counts as interior
+  action (drop the comp_uses/visited quota for that test); outside_damp = 0 when
+  has_interior_action && outside_eff (row4 and row5) -> the exit is ABSENT.
+- `cargo test -p pp-app`: **159/159**. Rebuilt; replay `20261221_1635_stage04_arena_lock`.
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`
