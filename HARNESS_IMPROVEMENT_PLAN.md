@@ -906,3 +906,17 @@ New guards must be registered with blast radius and expiry condition.
   steps 2056, wall 301.87s, battles 6, cognitive 11, wd 0
   (`.../20261221_0950_stage06_from_start/stage_06_replay.json`).
 - Official `stage_clear_counts.json` unchanged (2/9; Track D doesn't count).
+
+## 10:00 KST — stage_04 blocker: unknown map id 0x1A3C = TrainerHill_Entrance
+
+- stage_04 replay (`20261221_0130_groupB_stage04`) got stuck at step 3320 after
+  entering Trainer Hill from ROUTE111 (31,114)→warp→`Map_1A_3C`: map_id
+  0x1A3C is not in the vanilla MapLocation enum → location "Map_1A_3C" → no
+  porymap grid → `MAP_FALLBACK action=visual` (dims 15x9) → SDS_EMPTY n=0 at
+  (7,7) → loop.
+- Evidence the map is TrainerHill_Entrance: runtime objects
+  (11,6),(4,9),(14,9),(5,14),(14,15) match the atlas stationary_npcs
+  (Attendant, Nurse, Clerk, girl); atlas dims 19x17.
+- Fix: ROM_TO_PORYMAP_MAP alias `"Map_1A_3C" → "TrainerHill_Entrance"`
+  (utils/mapping/porymap_state.py).
+- Re-running stage_04 from its official start state (Track D).

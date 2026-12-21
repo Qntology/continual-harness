@@ -450,6 +450,10 @@ ROM_TO_PORYMAP_MAP = {
     "VICTORY ROAD 1F": "VictoryRoad_1F",  # 100.0% match, verified
     "VICTORY ROAD B1F": "VictoryRoad_B1F",  # 100.0% match, verified
     "VICTORY ROAD B2F": "VictoryRoad_B2F",  # 100.0% match, verified
+    # Emerald-GBAdvance: map id 0x1A3C is not in the vanilla MapLocation enum
+    # (falls back to "Map_1A_3C"). Its 19x17 layout, warps and the NPCs at
+    # (11,6),(4,9),(14,9),(5,14),(14,15) match TrainerHill_Entrance exactly.
+    "Map_1A_3C": "TrainerHill_Entrance",
 }
 
 def _get_porymap_map_name(location_name: Optional[str]) -> Optional[str]:
@@ -1127,4 +1131,3 @@ def _format_porymap_info(
     
     # Return formatted text only if json_map not available
     return PorymapResult(context_parts=context_parts)
-
