@@ -1416,6 +1416,16 @@ New guards must be registered with blast radius and expiry condition.
   select_new_goal falls through to SDS (e.g. fight the blocking trainer).
 - tests 162/162; rebuilt; replay `20261221_1940_stage07_solidpass`.
 
+## 20:00 KST — stage_07: ROT_PUZZLE debug logging (press / plan / statues)
+
+- replay `20261221_1940_stage07_solidpass` cycled around the Purple switch (23,24):
+  goals WalkTile 23,24 x149, 24,24 x100, 23,21 x50, Interact 23,22 x50. The new solver
+  plan is [1,1,1,2,2,4,4,4,1] (no Purple) -> the simulation state likely diverged.
+- Added PP_NAV_DEBUG logging in `RotatingPuzzle::observe`:
+  `[ROT_PUZZLE press color=.. plan_idx=../.. solved=.. statues=[..]]` and
+  `[ROT_PUZZLE solve colors=[..] statues=[..]]`.
+- tests 162/162; rebuilt; replay `20261221_2000_stage07_rotdbg`.
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`

@@ -281,6 +281,12 @@ impl RotatingPuzzle {
                     self.plan_idx = 0;
                     self.solved = true;
                 }
+                if std::env::var_os("PP_NAV_DEBUG").is_some() {
+                    eprintln!(
+                        "[ROT_PUZZLE press color={} plan_idx={}/{} solved={} statues={:?}]",
+                        color, self.plan_idx, self.plan.len(), self.solved, self.statues
+                    );
+                }
             }
         }
         if self.plan.is_empty() && !self.solved {
@@ -291,6 +297,13 @@ impl RotatingPuzzle {
                 self.plan = plan;
                 self.plan_idx = 0;
                 self.hop = None;
+                if std::env::var_os("PP_NAV_DEBUG").is_some() {
+                    let cols: Vec<u8> = self.plan.iter().map(|(_, c)| *c).collect();
+                    eprintln!(
+                        "[ROT_PUZZLE solve colors={:?} statues={:?}]",
+                        cols, self.statues
+                    );
+                }
             }
         }
     }
