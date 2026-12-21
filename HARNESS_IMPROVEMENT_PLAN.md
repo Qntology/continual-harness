@@ -1035,3 +1035,7 @@ New guards must be registered with blast radius and expiry condition.
   - → the barrier state toggles; need to find the second clear (possibly
     another virtual_obstacles mutation path or two different eff_blk
     snapshots per step).
+  - The toggle happens around Interact-with-NPC steps at (18,100)/(18,101)
+    (7899 n=16 down-border → 7901 n=17 left-borders → 7909 n=15 down-only →
+    7913 n=17 again). Suspect a dialog-path clear without reapply.
+  - Replay at 9560 (ROUTE112), badges 3.
