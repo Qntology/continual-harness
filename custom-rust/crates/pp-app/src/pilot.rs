@@ -1105,6 +1105,10 @@ pub struct RustPilot<'a> {
     prev_was_ui: bool,
     modal_streak: u32,
     dialog_streak: u32,
+    /// Set when a visual dialog starts: (player tile, last move direction).
+    /// If the dialog ends with the player one tile back (a scripted
+    /// push-back like Route111's vicious sandstorm), that tile is a barrier.
+    dialog_pushback: Option<((i32, i32), Button)>,
     /// Iterations left to wait after a message box closed: Emerald scripts
     /// often open the next msgbox immediately (Briney: WaitUpPeeko ->
     /// ItsYouLetsSailToDewford YES/NO), and sampling in the gap sees a plain
@@ -1242,6 +1246,7 @@ impl<'a> RustPilot<'a> {
             prev_was_ui: false,
             modal_streak: 0,
             dialog_streak: 0,
+            dialog_pushback: None,
             dialog_grace_iters: 0,
             battle_nonmenu_streak: 0,
             battle_move_turns: 0,
@@ -3690,7 +3695,32 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
         }
         if vis.screen_family == "dialog" && !has_dl {
             self.dialog_streak += 1;
+            if self.dialog_streak == 1 {
+                if let (Some(x), Some(y)) = (px_opt, py_opt) {
+                    self.dialog_pushback = Some(((x, y), self.last_dir));
+                }
+            }
         } else {
+            if self.dialog_streak > 0 {
+                if let Some(((bx, by), ddir)) = self.dialog_pushback.take() {
+                    let (dx, dy) = match ddir {
+                        Button::Up => (0, -1),
+                        Button::Down => (0, 1),
+                        Button::Left => (-1, 0),
+                        Button::Right => (1, 0),
+                        _ => (0, 0),
+                    };
+                    if let (Some(x), Some(y)) = (px_opt, py_opt) {
+                        // Dialog ended with the player pushed back exactly
+                        // one tile: the tile in front was a scripted barrier
+                        // (e.g. Route111's vicious sandstorm push-back).
+                        if (x, y) == (bx - dx, by - dy) {
+                            self.graph.mark_virtual_obstacle(&cur_loc_key, bx, by);
+                            self.graph.active_goal = None;
+                        }
+                    }
+                }
+            }
             self.dialog_streak = 0;
         }
         let is_real_ui = has_dl

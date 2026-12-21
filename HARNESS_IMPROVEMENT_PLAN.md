@@ -943,3 +943,13 @@ New guards must be registered with blast radius and expiry condition.
   gets blocked.
 - Next: treat the sandstorm trigger tiles as blocked without Go-Goggles, or
   generically: a dialog-pushback loop → mark that tile as a virtual obstacle.
+
+## 10:20 KST — dialog pushback detection (Route111 sandstorm)
+
+- pilot.rs: new field `dialog_pushback: Option<((i32,i32), Button)>`.
+  When a visual dialog starts (dialog_streak == 1) record
+  (player pos, last_dir). When the dialog ends and the player is exactly
+  one tile back (dpos - dir), mark `dpos` as a virtual obstacle and clear
+  active_goal → the SDS routes around the Route111 sandstorm trigger tiles
+  (11..14,61).
+- Rerun: `20261221_1020_stage04_pushback` from stage_04_start.state.
