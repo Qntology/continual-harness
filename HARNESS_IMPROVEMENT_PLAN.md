@@ -1189,6 +1189,30 @@ New guards must be registered with blast radius and expiry condition.
   New test `entry_warp_cooldown_skips_only_the_arrival_warp_not_a_nearby_warp`.
   `cargo test -p pp-app`: **158/158**. Rebuilt; replay `20261221_1515_stage04_entrywarp`.
 
+## 15:40 KST — stage_04 ROOT CAUSE 6: non-triggerable warp events (metatile behavior 0)
+
+- After the entry-warp cooldown fix, warp17 became a candidate (0.8815) and was picked
+  twice. The player reached B1F (8,6) but the warp never triggered: 3 steps at (8,6),
+  then `EDGE_BLOCKED` after the 95-step cap, `SDS_CANDS n=0`, then warp17 with path=0
+  -> loop.
+- Checked pokeemerald `IsWarpMetatileBehavior` + arrow warps. Master's Lavaridge Gym
+  warp_events include **decoy warps on plain behavior-0 tiles**: 1F 4
+  ((4,18),(3,6),(4,16),(13,17)); B1F 9 ((5,9),(2,15),(3,14),(3,10),(5,6),(5,2),(8,6),
+  (10,6),(14,6)). These never trigger. The repo's old 22/14 warp list was a curated
+  functional-only list (but its dest ids were scrambled).
+- Fix:
+  - `porymap_json_builder`: `WARP_TRIGGER_BEHAVIORS` set; per-warp `triggerable`
+    computed from the metatile behavior at the original warp coords; the grid/ASCII
+    warp overlay only for triggerable warps.
+  - `porymap_state.simplified_warps`: pass through `triggerable`.
+  - Rust `LiveMapData::from_json`: drop warps with `triggerable:false`.
+  - the ascii override for both gyms was stale (exits at row 19 instead of master
+    arrow warps at row 18; B1F (13,17) S missing) -> fixed to master layout.
+  - test `from_json_drops_non_triggerable_warp_events`; `cargo test -p pp-app` **159/159**.
+  - WSL builder verification: 1F triggerable 22/26, B1F 15/24 (matches direct behavior).
+  - With functional-only warps a directed BFS finds Flannery (416 states, 71 steps).
+- Rebuilt; replay `20261221_1545_stage04_triggerable`.
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`

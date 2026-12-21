@@ -27,6 +27,16 @@ from utils.mapping.map_formatter import format_tile_to_symbol
 from utils.mapping.pokeemerald_parser import PokeemeraldMapLoader, PokeemeraldLayoutParser
 from pokemon_env.enums import MetatileBehavior
 
+# Metatile behaviors that make a warp event actually trigger when the player
+# steps on it (pokeemerald IsWarpMetatileBehavior + arrow warps). A map header
+# can also carry warp events on plain (behavior 0) tiles - e.g. Lavaridge Gym
+# has 4 such decoys per floor - and the game ignores those completely. The
+# runtime must not treat them as usable warp candidates.
+WARP_TRIGGER_BEHAVIORS = frozenset({
+    13, 14, 15, 41, 96, 97, 98, 99, 100, 101, 103, 104, 105, 106, 107, 108, 109,
+    110, 112, 139, 140, 141, 190, 234,
+})
+
 
 def tile_to_symbol(tile_tuple: Tuple[int, Any, int, int], location_name: str = "") -> str:
     """Proxy to shared formatter so behaviour-based symbols stay in sync."""
@@ -194,6 +204,12 @@ def build_json_map(map_name: str, pokeemerald_root: Path,
         original_warp_y = warp.get("y", 0)
         warp_x = original_warp_x
         warp_y = original_warp_y
+        triggerable = True
+        try:
+            beh = metatiles[original_warp_y][original_warp_x][1]
+            triggerable = int(beh) in WARP_TRIGGER_BEHAVIORS
+        except (TypeError, IndexError, KeyError, ValueError):
+            triggerable = True
 
         # Adjust warps that are AT map edges (detected by blocked tiles beyond them)
         # Map edge warps need offset since players transition from adjacent maps
@@ -320,11 +336,15 @@ def build_json_map(map_name: str, pokeemerald_root: Path,
             "y": warp_y,
             "elevation": warp.get("elevation", 0),
             "dest_map": warp.get("dest_map", "?"),
-            "dest_warp_id": warp.get("dest_warp_id", 0)
+            "dest_warp_id": warp.get("dest_warp_id", 0),
+            "triggerable": triggerable,
         })
 
-        # Track warp position for grid overlay
-        warp_positions.add((warp_x, warp_y))
+        # Track warp position for grid overlay. Non-triggerable warp events are
+        # plain floor tiles in the game, so do not overlay them as D/S (the
+        # runtime's A* blocks D/S tiles as warp tiles).
+        if triggerable:
+            warp_positions.add((warp_x, warp_y))
 
     # Extend grid and ASCII if warps go out of bounds
     if layout_name and metatiles:

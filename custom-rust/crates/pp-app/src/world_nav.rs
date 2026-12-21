@@ -90,6 +90,10 @@ impl LiveMapData {
             .and_then(|a| a.as_array())
             .map(|arr| {
                 arr.iter()
+                    // A warp event on a non-warp metatile behavior never triggers
+                    // in the game (Lavaridge Gym has 4 such decoys per floor).
+                    // Keep them out of the warp candidates / warp_set entirely.
+                    .filter(|w| w.get("triggerable").and_then(|v| v.as_bool()) != Some(false))
                     .filter_map(|w| {
                         Some(WarpInfo {
                             x: w.get("x")?.as_i64()? as i32,
@@ -6814,6 +6818,39 @@ mod axis1_live_ram_tests {
         assert_eq!(vm.warps.len(), 1);
         assert_eq!((vm.warps[0].x, vm.warps[0].y), (2, 3));
         assert!(!vm.has_puzzle_tiles);
+    }
+
+    #[test]
+    fn from_json_drops_non_triggerable_warp_events() {
+        // Lavaridge Gym has warp events on plain (behavior 0) tiles that never
+        // trigger in the game (B1F (8,6) etc). The builder marks them
+        // triggerable=false and the runtime must not treat them as warps.
+        let j = serde_json::json!({
+            "success": true,
+            "location": "MAP_LAVARIDGE_TOWN_GYM_B1F",
+            "player": { "x": 4, "y": 4 },
+            "grid": [
+                "#######",
+                "#.....#",
+                "#.....#",
+                "#.....#",
+                "#.....#",
+                "#######"
+            ],
+            "warps": [
+                { "x": 3, "y": 1, "dest_map": "MAP_LAVARIDGE_TOWN_GYM_1F", "dest_warp_id": "2", "triggerable": true },
+                { "x": 3, "y": 2, "dest_map": "MAP_LAVARIDGE_TOWN_GYM_1F", "dest_warp_id": "19", "triggerable": false }
+            ],
+            "objects": [],
+            "connections": []
+        });
+        let m = LiveMapData::from_json(&j).expect("from_json");
+        assert_eq!(
+            m.warps.len(),
+            1,
+            "non-triggerable warp events must be dropped"
+        );
+        assert_eq!((m.warps[0].x, m.warps[0].y), (3, 1));
     }
 
     #[test]

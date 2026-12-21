@@ -1081,7 +1081,8 @@ def _format_porymap_info(
                 "y": warp.get('y', 0),
                 "elevation": warp.get('elevation', 0),
                 "dest_map": warp.get('dest_map', '?'),
-                "dest_warp_id": warp.get('dest_warp_id', 0)
+                "dest_warp_id": warp.get('dest_warp_id', 0),
+                "triggerable": warp.get('triggerable', True),
             })
         
         # Simplified connections
