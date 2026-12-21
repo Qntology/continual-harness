@@ -1049,3 +1049,6 @@ New guards must be registered with blast radius and expiry condition.
   (0,7) not, (26,18) not → candidate presence means the barrier is again
   not in eff_blk (toggle state).
 - Replay at 10225 (ROUTE112), badges 3.
+- Added `vobs=`/`bmv=` counts to the SDS_CANDS debug line to see whether
+  virtual_obstacles really toggles or only the candidate astar result does.
+  Rerun: `20261221_1230_stage04_barrier4`.
