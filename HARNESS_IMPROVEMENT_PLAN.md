@@ -989,3 +989,9 @@ New guards must be registered with blast radius and expiry condition.
   `reapply_script_barriers()`.
 - pp-app 155/155 tests; rerun `20261221_1100_stage04_barrier` from
   stage_04_start.state.
+  - step 2895 ROUTE111 sandstorm area (goal border ROUTE112) → pushback →
+    script_barriers marked → step 2956 `border=[] blocked_edges=3` →
+    the border candidates stay gone (persistent fix works).
+  - then ROUTE111 → 4057 Trainer Hill (1A3C) → TRAINERHILL1F → 5109 ROUTE118
+    (TERRACAVEENTRANCE) → 7314 ROUTE103 (ALTERINGCAVE) → 7631 badges 3.
+    Replay still running.
