@@ -1450,6 +1450,39 @@ New guards must be registered with blast radius and expiry condition.
   puzzle solver (or from map.objects generally).
 - Commit: solids debug log. tests 162/162.
 
+## 2026-12-22 05:20 KST — stage_07: stale statue bump obstacles + plan walk closure
+
+- Replay `20261222_0300_stage07_partyswitch` (steps 26975, badges 6, FAIL): the
+  puzzle was re-solved after a whiteout, then the pilot looped `WalkTile (7,6)`
+  from (8,6) for ~23000 steps.
+- Root cause 1: a bump into a statue at (7,6) (while color-4 presses had a
+  statue there) recorded a virtual obstacle and a directed blocked move. The
+  next press moved the statue off (7,6) but the stale bump obstacles stayed, so
+  the A* could no longer use the solver's route and the target became
+  unreachable (WalkTile path empty -> B -> same goal -> loop).
+- Root cause 2: after a same-switch press the pilot stands on the plan's switch
+  target and must step off + back on; the detour picked the first raw '.' cell
+  neighbour without checking the walkable closure -> it picked the statue tile
+  again.
+- Root cause 3: the WalkTile A* did not know that other switch tiles are
+  actions: walking to (8,10) crossed the (8,6) switch -> off-plan press ->
+  plan cleared -> re-solve loop.
+- Fix (world_nav.rs): when `RotatingPuzzle::observe` changes the statue
+  configuration, invalidate bump-derived obstacles for that map
+  (virtual_obstacles except script_barriers, blocked_moves, blocked_obj_tiles,
+  temp_dynamic_obstacles) and re-apply script barriers. The walkable closure
+  now also excludes virtual_obstacles; the detour neighbour must be in that
+  closure (otherwise fall through to SDS).
+- Fix (pilot.rs): WalkTile A* blocks every switch tile except the plan target
+  and the player's tile while a plan step is pending
+  (`RotatingPuzzle::blocked_switches_for_plan`).
+- Tests: 165/165 pp-app (3 new: stale bump obstacle invalidation, detour uses
+  walkable closure, blocked switch set excludes target/player).
+- Also observed: heal urgency stays 0 at 57% HP (dynamic threshold 0.38-0.65);
+  after the whiteout the party is 100% HP and the gym trainers stay defeated,
+  so the retry fights Tate & Liza at full HP. No heal change made.
+- Next: rebuild release, replay stage_07 from `stage_07_start.state`.
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`

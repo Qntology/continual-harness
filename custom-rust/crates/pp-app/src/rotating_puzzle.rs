@@ -416,6 +416,20 @@ impl RotatingPuzzle {
         self.plan.get(self.plan_idx).map(|(t, _)| *t)
     }
 
+    /// Switch tiles that must be avoided while walking to the current plan
+    /// target: every switch except the target itself and the tile the player
+    /// already stands on.  Stepping on any other switch would fire an
+    /// off-plan press and invalidate the solver plan (stage_07: the A* path
+    /// to (8,10) crossed the (8,6) switch and reset the plan).
+    pub fn blocked_switches_for_plan(&self, player: Tile) -> Vec<Tile> {
+        let target = self.next_target();
+        self.switches
+            .iter()
+            .filter(|(t, _)| Some(*t) != target && *t != player)
+            .map(|(t, _)| *t)
+            .collect()
+    }
+
     /// The runtime A* does not traverse teleport warps, so a plan target in
     /// another (warp-free) component is unreachable by WalkTile.  Flood-fill
     /// the components over `passable` and return the first warp tile to step
@@ -547,5 +561,20 @@ mod tests {
         assert_eq!(p.warps.get(&(3, 0)), Some(&(3, 2)));
         assert_eq!(p.statues, vec![(1, 1)]);
         assert!(RotatingPuzzle::from_map_json(&serde_json::json!({}), "X").is_none());
+    }
+
+    #[test]
+    fn blocked_switches_for_plan_excludes_target_and_player_tile() {
+        let mut p = tiny();
+        p.switches = vec![((0, 0), 0), ((4, 0), 1), ((5, 0), 2)];
+        p.plan = vec![((4, 0), 1), ((4, 0), 1)];
+        p.plan_idx = 0;
+        // The plan target itself stays walkable.
+        assert_eq!(p.blocked_switches_for_plan((0, 0)), vec![(5, 0)]);
+        // Standing on the target (same-switch press): every other switch is blocked.
+        assert_eq!(p.blocked_switches_for_plan((4, 0)), vec![(0, 0), (5, 0)]);
+        // Solved: no pending target, every switch except the player tile is blocked.
+        p.solved = true;
+        assert_eq!(p.blocked_switches_for_plan((0, 0)), vec![(4, 0), (5, 0)]);
     }
 }

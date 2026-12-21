@@ -1534,7 +1534,25 @@ impl DynamicWorldGraph {
                         .unwrap_or(false)
                 };
                 let changed = rp.last_player != Some(map.player);
+                let statues_before = rp.statues.clone();
                 rp.observe(map.player, &passable);
+                if rp.statues != statues_before {
+                    // A switch press moved the statues: bump-derived walk
+                    // obstacles from the previous configuration are stale (the
+                    // tile a statue vacated is free now, and the tile it moved
+                    // to is blocked by `rp.statues` instead).  Without this the
+                    // A* kept avoiding the old statue tile (stage_07 replay:
+                    // (7,6) stayed blocked after the statue left -> the plan
+                    // target was unreachable and the pilot looped WalkTile).
+                    let mk = map.map_key.clone();
+                    self.virtual_obstacles.retain(|(m, x, y)| {
+                        m != &mk || self.script_barriers.contains(&(m.clone(), *x, *y))
+                    });
+                    self.blocked_moves.retain(|(m, _, _, _, _)| m != &mk);
+                    self.blocked_obj_tiles.retain(|(m, _, _)| m != &mk);
+                    self.temp_dynamic_obstacles.retain(|(m, _, _), _| m != &mk);
+                    self.reapply_script_barriers();
+                }
                 if changed && std::env::var_os("PP_NAV_DEBUG").is_some() {
                     let mut ss: Vec<(i32, i32)> = solids.iter().copied().collect();
                     ss.sort();
@@ -2783,6 +2801,8 @@ impl DynamicWorldGraph {
         }
         // Rotating-tile puzzle plan: walk to the next switch tile in the
         // solver's sequence until the puzzle is solved (then normal SDS).
+        let plan_vobs = &self.virtual_obstacles;
+        let plan_mk = map.map_key.clone();
         if let Some(rp) = self.rotating_puzzle.as_mut() {
             if rp.map_key == map.map_key {
                 if let Some(target) = rp.next_target() {
@@ -2817,6 +2837,7 @@ impl DynamicWorldGraph {
                             .map(|c| {
                                 c != '#' && c != 'D' && !solids.contains(&(x, y))
                                     && !cur_statues.contains(&(x, y))
+                                    && !plan_vobs.contains(&(plan_mk.clone(), x, y))
                                     && (!sw_set.contains(&(x, y)) || (x, y) == target)
                             })
                             .unwrap_or(false)
@@ -2854,17 +2875,20 @@ impl DynamicWorldGraph {
                             // warps trigger on ENTER only, so step to a plain
                             // neighbour and come back (the plan often presses the
                             // same switch twice; a teleport also lands you ON the
-                            // next warp tile).
+                            // next warp tile).  The neighbour must be in the
+                            // same walkable closure as the plan: a raw '.' cell
+                            // may still hold a statue, blocker or stale virtual
+                            // obstacle (stage_07: (7,6) held a statue -> the
+                            // pilot bumped there forever).
                             for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                                 let n = (goal_tile.0 + dx, goal_tile.1 + dy);
-                                if n != map.player
-                                    && map.cell(n.0, n.1).is_some_and(|c| c == '.' || c == '^')
-                                {
+                                if n != map.player && seen.contains(&n) {
                                     return Some(ExploreGoal::WalkTile { target: n });
                                 }
                             }
+                        } else {
+                            return Some(ExploreGoal::WalkTile { target: goal_tile });
                         }
-                        return Some(ExploreGoal::WalkTile { target: goal_tile });
                     }
                     // No walkable route to the plan target: fall through to SDS
                     // (e.g. fight the trainer that blocks the corridor).
@@ -7080,6 +7104,87 @@ mod axis1_live_ram_tests {
             "every script barrier must be restored"
         );
         assert!(g.virtual_obstacles.contains(&("OTHER".into(), 3, 4)));
+    }
+
+    fn tiny_rotating_puzzle() -> crate::rotating_puzzle::RotatingPuzzle {
+        crate::rotating_puzzle::RotatingPuzzle {
+            map_key: "TEST".into(),
+            tiles: HashMap::from([((2, 1), (0u8, 0u8))]),
+            switches: vec![((1, 1), 0)],
+            warps: HashMap::new(),
+            initial: vec![(2, 1)],
+            statues: vec![(2, 1)],
+            plan: Vec::new(),
+            plan_idx: 0,
+            last_player: None,
+            solved: false,
+            hop: None,
+            leaders: vec![(4, 2)],
+            blockers: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn rotating_puzzle_press_clears_stale_bump_obstacles() {
+        let mut m = mk(&["#####", "#...#", "#...#", "#...#", "#####"], (1, 2));
+        let mut g = DynamicWorldGraph::new();
+        g.rotating_puzzle = Some(tiny_rotating_puzzle());
+        g.observe_map(&m, 0); // first observation: last_player initialised
+        g.virtual_obstacles.insert(("TEST".into(), 2, 1)); // bump-derived
+        g.virtual_obstacles.insert(("TEST".into(), 4, 4)); // script barrier below
+        g.virtual_obstacles.insert(("OTHER".into(), 9, 9));
+        g.blocked_moves.insert(("TEST".into(), 1, 1, 2, 1));
+        g.blocked_moves.insert(("OTHER".into(), 1, 1, 2, 1));
+        g.script_barriers.insert(("TEST".into(), 4, 4));
+        m.player = (1, 1); // step onto the color-0 switch -> press
+        g.observe_map(&m, 0);
+        let rp = g.rotating_puzzle.as_ref().unwrap();
+        assert_eq!(rp.statues, vec![(3, 1)], "press moves the statue right");
+        assert!(
+            !g.virtual_obstacles.contains(&("TEST".into(), 2, 1)),
+            "stale bump obstacle on the vacated statue tile must be cleared"
+        );
+        assert!(
+            g.virtual_obstacles.contains(&("TEST".into(), 4, 4)),
+            "persistent script barriers survive the invalidation"
+        );
+        assert!(
+            g.virtual_obstacles.contains(&("OTHER".into(), 9, 9)),
+            "other maps are untouched"
+        );
+        assert!(g.blocked_moves.iter().all(|(mk, ..)| mk != "TEST"));
+        assert!(g.blocked_moves.contains(&("OTHER".into(), 1, 1, 2, 1)));
+    }
+
+    #[test]
+    fn rotating_plan_detour_uses_walkable_closure_not_raw_cell() {
+        let m = mk(&["#####", "#...#", "#...#", "#...#", "#####"], (1, 1));
+        let mut g = DynamicWorldGraph::new();
+        let mut rp = tiny_rotating_puzzle();
+        rp.statues = vec![(2, 1)];
+        rp.plan = vec![((1, 1), 0)];
+        rp.plan_idx = 0;
+        rp.last_player = Some((1, 1));
+        g.rotating_puzzle = Some(rp);
+        // (2,1) is a raw '.' cell but holds the statue; (1,2) is the free neighbour.
+        let goal = g.select_new_goal(
+            &m,
+            false,
+            0.0,
+            0.0,
+            [0.0; 6],
+            1.0,
+            None,
+            None,
+            false,
+            false,
+            10,
+            None,
+        );
+        match goal {
+            Some(ExploreGoal::WalkTile { target }) => assert_eq!(target, (1, 2)),
+            other => panic!("expected WalkTile detour to the free neighbour, got {other:?}"),
+        }
     }
 }
 

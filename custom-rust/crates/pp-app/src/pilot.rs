@@ -6741,10 +6741,28 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                 if map.player == target {
                     self.graph.active_goal = None;
                 } else {
+                    // While a rotating-tile plan step is pending, only the
+                    // plan's own switch target may be stepped on: crossing any
+                    // other switch tile fires an off-plan press and resets the
+                    // solver (stage_07: walking to (8,10) crossed the (8,6)
+                    // switch -> press color 4 -> plan lost -> re-solve loop).
+                    let mut plan_blocked: Option<HashSet<(String, i32, i32)>> = None;
+                    if let Some(rp) = self.graph.rotating_puzzle.as_ref() {
+                        if rp.map_key == map.map_key && rp.next_target().is_some() {
+                            let mut b = self.graph.virtual_obstacles.clone();
+                            for sw in rp.blocked_switches_for_plan(map.player) {
+                                b.insert((map.map_key.clone(), sw.0, sw.1));
+                            }
+                            plan_blocked = Some(b);
+                        }
+                    }
+                    let blocked = plan_blocked
+                        .as_ref()
+                        .unwrap_or(&self.graph.virtual_obstacles);
                     let path = astar_path_field(
                         &map,
                         target,
-                        &self.graph.virtual_obstacles,
+                        blocked,
                         false,
                         Some(&self.graph.visit_heat),
                         Some(&self.graph.blocked_moves),
