@@ -1521,6 +1521,23 @@ New guards must be registered with blast radius and expiry condition.
 
 ## 2026-12-22 06:55 KST — Track R Group A running; stage_03 Mauville Gym loop observed
 
+### 07:15 KST — stage_03 loop root cause + fix (Track D PASS 1698)
+
+- Root cause: the server overlays the player marker `P` on the player's own
+  grid cell, so when the pilot stands on a `*` gym-trigger tile the cell is
+  `P` and `observe_component`'s `map.cell(player) == Some('*')` check fails.
+  `trigger_comp_uses` therefore never incremented: every SDS_SCORE for
+  `trig:MAUVILLECITYGYM:*` matched uses=0 exactly (0.931/(1+0.02*path)), so
+  the switch tiles never decayed and the pilot alternated the same two
+  switches forever.
+- Fix (world_nav.rs `observe_component`): accept `Some('P')` as a trigger
+  cell too (`matches!(cell, Some('*') | Some('P'))`) + PP_NAV_DEBUG
+  `[TRIG_USE ...]` line.
+- Verification: `20261222_0720_stage03_trigdbg` Track D **PASS** badges=3,
+  steps=1698, wd=0 (trigger scores now decay: 0.497 after uses>0).
+- Track R Group A was killed and restarted 07:15 after re-freezing the model
+  set (new exe hash); clear counts still 0/9.
+
 - Group A launched 06:35 (`group_A_trackR_20261222_0635.out.log`) after freeze +
   clear-count reset (0/9).
 - stage_01 at 6087 steps (Oldale/Route103), stage_02 at 10733 (Route116) —
