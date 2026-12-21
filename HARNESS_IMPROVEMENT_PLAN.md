@@ -1519,6 +1519,28 @@ New guards must be registered with blast radius and expiry condition.
 
 ## W2 status (unchanged, fail-closed)
 
+### stage_08 notes (next; Sootopolis Gym ice puzzle)
+
+- `SootopolisCity_Gym_1F` has 64 THIN_ICE tiles (metatile behavior 38) and no
+  MB_ICE (32); `SootopolisCity_Gym_B1F` has no ice.  The 6 stair tiles
+  (x=8, y=4/5, 10/11, 15/16) are SLIDE_SOUTH (71) metatile 527 until unlocked;
+  the script sets metatile 0x207 (Stairs) at VAR_ICE_STEP_COUNT 8 / 28 / 67
+  (OnFrame adds 1 -> 9/29/68).  OnTransition sets VAR_ICE_STEP_COUNT = 1.
+- Stepping on THIN_ICE: VAR_ICE_STEP_COUNT++, tile -> CRACKED_ICE (0x20E) after
+  a short delay.  Stepping on CRACKED_ICE: VAR_ICE_STEP_COUNT = 0 and the tile
+  breaks -> OnFrame FallThroughIce warps to B1F.  Cracked state persists via the
+  row vars / SetSootopolisGymCrackedIceMetatiles.
+- Threshold arithmetic: 7 + 19 + 38 = 64 = exactly the number of THIN_ICE tiles
+  (each unlock adds 1), i.e. the puzzle is a Hamiltonian path over the ice
+  tiles.  The runtime has no ice model yet (THIN_ICE is walked as a normal
+  floor).
+- The builder also emitted a spurious `rotating_tiles` block for Sootopolis 1F
+  (metatile range overlap, 0 switches); `RotatingPuzzle::from_map_json` now
+  returns None when switches are empty (commit fd4bdc9).
+- stage_08 first replay `20261221_1335_stage08_first` reached the gym 1F/B1F
+  (step 15485) and was killed mid-run; start state
+  `Emerald-GBAdvance/splits/stage_08_start.state` (7 badges, Lv 55/54/54).
+
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`
   pass. A slice-metrics producer over the real model holdouts has NOT been built
   yet: UI v4 `stage_id` covers only 0..7 and the 5 vulnerability slices have no
