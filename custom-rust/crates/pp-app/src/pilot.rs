@@ -4296,6 +4296,18 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                                 self.graph.rotating_puzzle = Some(rp);
                             }
                         }
+                        if self
+                            .graph
+                            .ice_puzzle
+                            .as_ref()
+                            .is_none_or(|p| p.map_key != mk)
+                        {
+                            if let Some(ip) =
+                                crate::ice_puzzle::IcePuzzle::from_map_json(raw, &mk)
+                            {
+                                self.graph.ice_puzzle = Some(ip);
+                            }
+                        }
                     }
                     let mut m_raw = mcp_raw.ok().and_then(|raw| LiveMapData::from_json(&raw));
                     if let Some(ref mut m) = m_raw {
@@ -4447,6 +4459,12 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                 if let Some(rp) = self.graph.rotating_puzzle.as_ref() {
                     if rp.map_key == map.map_key {
                         rp.apply_to_objects(&mut map);
+                    }
+                }
+                // Sootopolis ice puzzle: unlocked stairs become walkable.
+                if let Some(ice) = self.graph.ice_puzzle.as_ref() {
+                    if ice.map_key == map.map_key {
+                        ice.apply_to_map(&mut map);
                     }
                 }
                 if !self.use_visual_slam

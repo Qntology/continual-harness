@@ -1156,6 +1156,8 @@ pub struct DynamicWorldGraph {
     /// Rotating-tile puzzle model (Mossdeep Gym): simulated statue positions,
     /// the switch sequence found by the solver, and the pending plan index.
     pub rotating_puzzle: Option<crate::rotating_puzzle::RotatingPuzzle>,
+    /// Sootopolis Gym ice puzzle (THIN_ICE cracking / stair unlock schedule).
+    pub ice_puzzle: Option<crate::ice_puzzle::IcePuzzle>,
 }
 
 impl Default for DynamicWorldGraph {
@@ -1250,7 +1252,8 @@ impl DynamicWorldGraph {
             last_player_tile: None,
             edge_last_dest_comp: HashMap::new(),
             edge_last_dest_tile: HashMap::new(),
-            rotating_puzzle: None,
+        rotating_puzzle: None,
+        ice_puzzle: None,
         }
     }
 
@@ -1562,6 +1565,17 @@ impl DynamicWorldGraph {
                         map.objects.len(),
                         &ss[..ss.len().min(40)]
                     );
+                }
+            }
+        }
+        // Sootopolis ice puzzle: stepping on THIN_ICE cracks it (count++),
+        // stepping on CRACKED_ICE resets the count; stairs unlock at 8/28/67.
+        if let Some(ice) = self.ice_puzzle.as_mut() {
+            if ice.map_key == map.map_key {
+                if self.current_map != map.map_key {
+                    ice.on_enter(map.player);
+                } else {
+                    ice.observe(map.player);
                 }
             }
         }
@@ -2798,6 +2812,15 @@ impl DynamicWorldGraph {
         };
         for (x, y) in solved_sw {
             self.virtual_obstacles.insert((map.map_key.clone(), x, y));
+        }
+        // Sootopolis ice puzzle: follow the Hamiltonian ice plan (each tile
+        // once -> unlock the next stair pair).
+        if let Some(ice) = self.ice_puzzle.as_mut() {
+            if ice.map_key == map.map_key {
+                if let Some(target) = ice.next_target(map.player) {
+                    return Some(ExploreGoal::WalkTile { target });
+                }
+            }
         }
         // Rotating-tile puzzle plan: walk to the next switch tile in the
         // solver's sequence until the puzzle is solved (then normal SDS).

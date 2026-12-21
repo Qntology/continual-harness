@@ -16,6 +16,7 @@ The JSON structure includes:
 import sys
 import json
 import copy
+from collections import deque
 from functools import lru_cache
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Any
@@ -56,6 +57,122 @@ def tile_to_symbol(tile_tuple: Tuple[int, Any, int, int], location_name: str = "
     if not tile_tuple:
         return '?'
     return format_tile_to_symbol(tile_tuple, location_name=location_name)
+
+
+def _ice_neighbors(p):
+    x, y = p
+    return ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1))
+
+
+def _ice_hamiltonian_path(tiles, starts, ends, limit=2_000_000):
+    """DFS Hamiltonian path over a small ice component (Warnsdorff order)."""
+    tiles = set(tiles)
+    ends = set(ends)
+    if not tiles:
+        return []
+    for start in sorted(starts):
+        if start not in tiles:
+            continue
+        path = [start]
+        seen = {start}
+        budget = [limit]
+
+        def dfs(p):
+            budget[0] -= 1
+            if budget[0] < 0:
+                raise RuntimeError("ice plan search budget exhausted")
+            if len(path) == len(tiles):
+                return p in ends
+            cand = [n for n in _ice_neighbors(p) if n in tiles and n not in seen]
+            cand.sort(
+                key=lambda n: sum(
+                    1 for q in _ice_neighbors(n) if q in tiles and q not in seen
+                )
+            )
+            for n in cand:
+                seen.add(n)
+                path.append(n)
+                if dfs(n):
+                    return True
+                seen.discard(n)
+                path.pop()
+            return False
+
+        if dfs(start):
+            return path
+    return None
+
+
+def _build_ice_plan(metatiles, thin, stairs, entrance_pts):
+    """Ordered walk plan: each ice component once, then its unlocked stairs.
+
+    `stairs` is [[x, y, threshold], ...]; thresholds open the stair pairs from
+    the bottom up.  Returns [] when no plan can be built (runtime falls back).
+    """
+    remaining = set(thin)
+    walkable = set()
+    for y, row in enumerate(metatiles):
+        for x, t in enumerate(row):
+            try:
+                beh = int(t[1]) & 0xFF
+                coll = int(t[2])
+            except (TypeError, ValueError, IndexError):
+                continue
+            if coll == 0 and beh not in (38, 39, 71):
+                walkable.add((x, y))
+
+    frontier = set()
+    queue = deque(p for p in entrance_pts if p in walkable)
+    frontier.update(queue)
+    while queue:
+        p = queue.popleft()
+        for n in _ice_neighbors(p):
+            if n in walkable and n not in frontier:
+                frontier.add(n)
+                queue.append(n)
+
+    groups = {}
+    for x, y, thr in stairs:
+        groups.setdefault(int(thr), set()).add((x, y))
+
+    plan = []
+    prev_stairs = None
+    for thr in sorted(groups):
+        st = groups[thr]
+        anchor = prev_stairs if prev_stairs is not None else frontier
+        starts = {
+            p for p in remaining if any(n in anchor for n in _ice_neighbors(p))
+        }
+        ends = {p for p in remaining if any(n in st for n in _ice_neighbors(p))}
+        comp = set()
+        if starts:
+            stack = [next(iter(starts))]
+            comp = {stack[0]}
+            while stack:
+                p = stack.pop()
+                for n in _ice_neighbors(p):
+                    if n in remaining and n not in comp:
+                        comp.add(n)
+                        stack.append(n)
+        path = _ice_hamiltonian_path(comp, starts & comp, ends & comp) if comp else None
+        if path is None:
+            return []
+        plan.extend(path)
+        remaining -= set(path)
+        # walk the stair pair in the order that continues from the path end
+        cur = path[-1]
+        pending = set(st)
+        while pending:
+            nxt = next((n for n in _ice_neighbors(cur) if n in pending), None)
+            if nxt is None:
+                return []
+            plan.append(nxt)
+            pending.discard(nxt)
+            cur = nxt
+        prev_stairs = st
+    if remaining:
+        return []
+    return plan
 
 
 def build_json_map(map_name: str, pokeemerald_root: Path, 
@@ -697,6 +814,45 @@ def build_json_map(map_name: str, pokeemerald_root: Path,
                 "warp_pairs": warp_pairs,
                 "leaders": leader_pts,
                 "blockers": blocker_pts,
+            }
+
+    # Sootopolis Gym ice puzzle: THIN_ICE (38) cracks when stepped on and
+    # breaks on the next step (fall to B1F); the three stair pairs
+    # (SLIDE_SOUTH 71 tiles) unlock at VAR_ICE_STEP_COUNT 8 / 28 / 67
+    # (pokeemerald field_tasks.c / SootopolisCity_Gym_1F/scripts.inc).
+    # The count starts at 1 and each unlock adds 1 -> 7 + 19 + 38 = 64 =
+    # the number of THIN_ICE tiles: a Hamiltonian path over the ice.
+    if metatiles:
+        ice_thin = []
+        ice_stair_tiles = []
+        for ry, row in enumerate(metatiles):
+            for rx, t in enumerate(row):
+                try:
+                    b = int(t[1]) & 0xFF
+                except (TypeError, ValueError, IndexError):
+                    continue
+                if b == 38:
+                    ice_thin.append((rx, ry))
+                elif b == 71:
+                    ice_stair_tiles.append((rx, ry))
+        if ice_thin and ice_stair_tiles:
+            ice_thresholds = (8, 28, 67)
+            stair_rows = sorted({y for _, y in ice_stair_tiles}, reverse=True)
+            stair_threshold = {
+                y: ice_thresholds[min(i // 2, len(ice_thresholds) - 1)]
+                for i, y in enumerate(stair_rows)
+            }
+            ice_stairs = [[x, y, stair_threshold[y]] for x, y in ice_stair_tiles]
+            entrance_pts = [
+                (int(w.get("x", 0)), int(w.get("y", 0)))
+                for w in map_data.get("warp_events", [])
+                if str(w.get("dest_map", "")) != str(map_data.get("id", ""))
+            ]
+            ice_plan = _build_ice_plan(metatiles, ice_thin, ice_stairs, entrance_pts)
+            json_map["ice_puzzle"] = {
+                "thin": [[x, y] for x, y in ice_thin],
+                "stairs": ice_stairs,
+                "plan": [[x, y] for x, y in ice_plan],
             }
 
     return json_map

@@ -1114,6 +1114,7 @@ def _format_porymap_info(
             "coord_events": coord_events_for_json,
             "trigger_tiles": trigger_tiles_for_json,
             "rotating_tiles": json_map.get('rotating_tiles'),
+            "ice_puzzle": json_map.get('ice_puzzle'),
             "connections": simplified_connections
         }
         context_parts.append(json.dumps(compact_json_map, indent=2))

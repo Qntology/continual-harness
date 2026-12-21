@@ -3089,6 +3089,7 @@ async def mcp_get_map_data():
                     result["coord_events"] = map_json.get("coord_events", [])
                     result["trigger_tiles"] = map_json.get("trigger_tiles", [])
                     result["rotating_tiles"] = map_json.get("rotating_tiles")
+                    result["ice_puzzle"] = map_json.get("ice_puzzle")
                     if not result.get("dimensions"):
                         result["dimensions"] = map_json.get("dimensions", {})
             except Exception:

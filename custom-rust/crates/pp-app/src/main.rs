@@ -3,6 +3,7 @@
 
 mod cognitive;
 mod dex_db;
+mod ice_puzzle;
 mod jev_vulkan;
 mod macro_planner;
 mod pilot;
