@@ -1512,10 +1512,15 @@ impl DynamicWorldGraph {
                 // (trainers + the simulated statues) block. Treating 'N' as
                 // passable made the solver plan through trainer Blake (5,20)
                 // and the player stalled at (6,20) with goal (1,23).
+                // Statue objects are excluded from `solids`: map.objects still
+                // holds the PRE-press statue positions when observe() runs the
+                // press (the press updates self.statues inside observe), and the
+                // solver BFS blocks the CURRENT statues via `st.contains` itself.
                 let blockers: Vec<(i32, i32)> = rp.blockers.clone();
                 let mut solids: HashSet<(i32, i32)> = map
                     .solid_obstacles()
                     .iter()
+                    .filter(|o| !o.graphics_id.contains("STATUE"))
                     .map(|o| (o.x, o.y))
                     .filter(|p| {
                         p.0 >= 0 && p.1 >= 0 && p.0 < map.width && p.1 < map.height
@@ -2774,9 +2779,14 @@ impl DynamicWorldGraph {
                     // trainer Blake (5,20); the player stalled at (6,20) with
                     // goal (1,23).
                     let blockers: Vec<(i32, i32)> = rp.blockers.clone();
+                    // Statue objects are excluded from solids (map.objects may
+                    // still hold the pre-press positions); use rp.statues, which
+                    // the press has already updated.
+                    let cur_statues: Vec<(i32, i32)> = rp.statues.clone();
                     let mut solids: std::collections::HashSet<(i32, i32)> = map
                         .solid_obstacles()
                         .iter()
+                        .filter(|o| !o.graphics_id.contains("STATUE"))
                         .map(|o| (o.x, o.y))
                         .filter(|p| {
                             p.0 >= 0 && p.1 >= 0 && p.0 < map.width && p.1 < map.height
@@ -2793,6 +2803,7 @@ impl DynamicWorldGraph {
                         map.cell(x, y)
                             .map(|c| {
                                 c != '#' && c != 'D' && !solids.contains(&(x, y))
+                                    && !cur_statues.contains(&(x, y))
                                     && (!sw_set.contains(&(x, y)) || (x, y) == target)
                             })
                             .unwrap_or(false)
