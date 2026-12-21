@@ -920,3 +920,9 @@ New guards must be registered with blast radius and expiry condition.
 - Fix: ROM_TO_PORYMAP_MAP alias `"Map_1A_3C" → "TrainerHill_Entrance"`
   (utils/mapping/porymap_state.py).
 - Re-running stage_04 from its official start state (Track D).
+- Status mid-run: `20261221_1000_stage04_hillmap` reached ROUTE111 and from
+  ~step 4245 is stuck at (11,62): goals obj:ROUTE111:28,51 (28,52) then
+  TraverseEdge ROUTE112 border (0,28) etc.; position oscillates
+  (11,62)↔(10,62); blocked_edges=3-4. Has not reached Trainer Hill yet
+  (the earlier run entered 1A3C at step 3320 — different trajectory, likely
+  because of the dialog-evidence change). Replay still running (max 12000).
