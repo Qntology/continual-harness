@@ -995,3 +995,9 @@ New guards must be registered with blast radius and expiry condition.
   - then ROUTE111 → 4057 Trainer Hill (1A3C) → TRAINERHILL1F → 5109 ROUTE118
     (TERRACAVEENTRANCE) → 7314 ROUTE103 (ALTERINGCAVE) → 7631 badges 3.
     Replay still running.
+  - sandstorm tiles: 26 visits right after the barrier mark (2958-3010),
+    none after → the barrier held. At 9694 ROUTE111→ROUTE112 (39,46) via the
+    west border (0,66) — a different connection, not through the sandstorm.
+  - COG_PLAN (cognitive, ev=stall) keeps choosing
+    GOTO_MAP:ROUTE111OLDLADYSRESTSTOP (conf 0.917); SDS macro target follows.
+    Badges 3; replay still running.
