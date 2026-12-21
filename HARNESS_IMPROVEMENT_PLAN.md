@@ -1170,6 +1170,25 @@ New guards must be registered with blast radius and expiry condition.
   outside_damp. `cargo test -p pp-app`: **157/157** pass.
 - Rebuilt; replay `20261221_1450_stage04_arena_exit` with the same debug match.
 
+## 15:05 KST — stage_04 ROOT CAUSE 5: entry-warp cooldown suppressed a nearby DIFFERENT warp
+
+- After the arena outside-exit fix, the (9,9) decision picks warp24 -> B1F (13,17)
+  (0.761 vs town 0.010 floor). Good. But the agent then bounced among interior
+  warps and never saw the route warps: SDS_SCORE has ZERO warp17/20/23 lines.
+- At B1F (8,9) after warp3, candidates n=7 = warps 1,3,4,6,7,8,20. A directed BFS
+  says warp17 (8,6) is reachable; it was missing from candidates.
+- Candidate loop: `is_entry = |tile - entry_tile| <= 3` and
+  `if is_entry && current_step < entry_warp_cooldown_until { continue; }`.
+  entry_tile (8,9) -> warp17 (8,6) distance 3 -> treated as the entry warp ->
+  skipped for 12 steps. The route warp never became a candidate (HD-04 proximity
+  false positive).
+- Fix: `DynamicWorldGraph.entry_warp_tile: Option<(i32,i32)>` records the exact
+  arrival warp event (from the same nearest-warp-to-prev_map search in
+  observe_map). The cooldown skip now matches only that warp's (x,y)
+  (DynamicEdgeKind::Warp); the proximity `is_entry` scoring is unchanged.
+  New test `entry_warp_cooldown_skips_only_the_arrival_warp_not_a_nearby_warp`.
+  `cargo test -p pp-app`: **158/158**. Rebuilt; replay `20261221_1515_stage04_entrywarp`.
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`

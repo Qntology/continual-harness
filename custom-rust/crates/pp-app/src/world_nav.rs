@@ -1120,6 +1120,11 @@ pub struct DynamicWorldGraph {
     pub prev_map: String,
     pub current_step: u64,
     pub entry_warp_cooldown_until: u64,
+    /// Exact warp-event tile we arrived on for the current map entry (not a
+    /// proximity guess). The entry cooldown must suppress only this warp; a
+    /// different warp 3 tiles away (Lavaridge B1F warp17 at (8,6) vs entry
+    /// (8,9)) was wrongly skipped for 12 steps and the maze route never formed.
+    pub entry_warp_tile: Option<(i32, i32)>,
     pub grass_maps: HashSet<String>,
     pub arena_whiteouts: HashMap<String, (u32, u32)>,
     pub arena_retreat_maps: HashSet<String>,
@@ -1213,6 +1218,7 @@ impl DynamicWorldGraph {
             prev_map: String::new(),
             current_step: 0,
             entry_warp_cooldown_until: 0,
+            entry_warp_tile: None,
             grass_maps: HashSet::new(),
             arena_whiteouts: HashMap::new(),
             arena_retreat_maps: HashSet::new(),
@@ -1655,6 +1661,7 @@ impl DynamicWorldGraph {
             self.pending_object_maps.remove(&map.map_key);
         }
         if self.current_map != map.map_key {
+            self.entry_warp_tile = None;
             if !self.current_map.is_empty() {
                 let prev_map = self.current_map.clone();
                 if let Some((wx, wy)) = map
@@ -1668,6 +1675,7 @@ impl DynamicWorldGraph {
                     .min_by_key(|(d, _)| *d)
                     .map(|(_, xy)| xy)
                 {
+                    self.entry_warp_tile = Some((wx, wy));
                     self.used_warp_entries
                         .entry((map.map_key.clone(), prev_map))
                         .or_default()

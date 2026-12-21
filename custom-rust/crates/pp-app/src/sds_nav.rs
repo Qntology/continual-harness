@@ -1172,7 +1172,15 @@ fn enumerate_candidates(
             _ => continue,
         };
         let is_entry = entry.is_some_and(|ep| (ep.0 - tile.0).abs() + (ep.1 - tile.1).abs() <= 3);
-        if is_entry && graph.current_step < graph.entry_warp_cooldown_until {
+        // Entry-warp cooldown: suppress only the warp tile we actually arrived
+        // on. The old proximity test (<=3 tiles) also suppressed a DIFFERENT
+        // nearby warp (Lavaridge B1F: entry (8,9), warp17 (8,6) at distance 3)
+        // for 12 steps, so the maze route candidate never appeared.
+        let entry_warp_hit = match &e.kind {
+            DynamicEdgeKind::Warp { x, y } => graph.entry_warp_tile == Some((*x, *y)),
+            DynamicEdgeKind::Border { .. } => false,
+        };
+        if entry_warp_hit && graph.current_step < graph.entry_warp_cooldown_until {
             continue;
         }
         let dk = e.dest_key.as_str();
@@ -4648,6 +4656,58 @@ mod axis1_arena_tests {
                 panic!("expected exit to RUSTBOROCITY after frontier exhaustion, got {other:?}")
             }
         }
+    }
+
+    #[test]
+    fn entry_warp_cooldown_skips_only_the_arrival_warp_not_a_nearby_warp() {
+        // Mirrors Lavaridge Gym B1F: the arrival warp (3,3) is 1 tile from the
+        // entry tile and a DIFFERENT warp (3,1) sits within 3 tiles. The old
+        // proximity rule suppressed both for 12 steps, so the maze route
+        // candidate (warp17 (8,6) at distance 3) never appeared.
+        let rows = [
+            "#######", "#.....#", "#.....#", "#.....#", "#.....#", "#.....#", "#######",
+        ];
+        let grid: Vec<Vec<char>> = rows.iter().map(|r| r.chars().collect()).collect();
+        let m = LiveMapData {
+            location: "TEST MAP".into(),
+            map_key: "TESTMAP".into(),
+            player: (3, 4),
+            height: grid.len() as i32,
+            width: grid[0].len() as i32,
+            grid,
+            warps: vec![
+                WarpInfo {
+                    x: 3,
+                    y: 3,
+                    dest_map: "PREV".into(),
+                },
+                WarpInfo {
+                    x: 3,
+                    y: 1,
+                    dest_map: "NEXT".into(),
+                },
+            ],
+            objects: vec![],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        let mut g = DynamicWorldGraph::new();
+        g.observe_map(&m, 10);
+        g.current_step = 10;
+        g.entry_tile.insert("TESTMAP".into(), (3, 4));
+        g.entry_warp_tile = Some((3, 3));
+        g.entry_warp_cooldown_until = 22;
+
+        let cands = enumerate_candidates(&g, &m, &ctx());
+        assert!(
+            cands.iter().any(|c| c.key.contains("warp:1:NEXT")),
+            "a different nearby warp must stay a candidate during the entry cooldown: {:?}",
+            cands.iter().map(|c| c.key.as_str()).collect::<Vec<_>>()
+        );
+        assert!(
+            !cands.iter().any(|c| c.key.contains("warp:0:PREV")),
+            "the arrival warp itself is suppressed during the cooldown"
+        );
     }
 
     #[test]
