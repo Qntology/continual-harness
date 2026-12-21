@@ -1,4 +1,4 @@
-﻿//! Layer 2: Unified Score Dynamics (SDS) Navigation & Arbitration Engine (`premium-discount-sds`).
+//! Layer 2: Unified Score Dynamics (SDS) Navigation & Arbitration Engine (`premium-discount-sds`).
 //!
 //! Replaces legacy 18-tier `if/else` navigation waterfalls with:
 //!   1. Pure L0 reachable candidate enumeration (`SdsCand`).
@@ -654,10 +654,10 @@ fn enumerate_candidates(
             };
             let ledge = |x: i32, y: i32| -> Option<usize> {
                 match map.cell(x, y) {
-                    Some('??) => Some(1),
-                    Some('??) => Some(0),
-                    Some('??) => Some(2),
-                    Some('??) => Some(3),
+                    Some('↓') => Some(1),
+                    Some('↑') => Some(0),
+                    Some('←') => Some(2),
+                    Some('→') => Some(3),
                     _ => None,
                 }
             };
@@ -777,7 +777,7 @@ fn enumerate_candidates(
         }
     }
 
-    // 3. Uninteracted objects (items, NPCs, trainers) ??always keep path-blocking objects first, up to 8 closest
+    // 3. Uninteracted objects (items, NPCs, trainers) — always keep path-blocking objects first, up to 8 closest
     let solid_set: HashSet<(i32, i32)> = map
         .solid_obstacles()
         .iter()
@@ -1400,7 +1400,6 @@ fn enumerate_candidates(
             eff_blk.len(),
             graph.virtual_obstacles.len(),
             graph.blocked_moves.len(),
-            graph.script_barriers.len(),
             graph.visit_heat.len(),
             map.warps.len()
         );
@@ -4481,7 +4480,7 @@ mod axis1_arena_tests {
         let mut arb = SdsMenuArbiter::new();
         let start_sc = "RUSTBOROCITY@12,17#start_menu#modal_cancel_no#l3#w1";
         let nav_sc = "RUSTBOROCITY@12,17#start_menu#modal_cancel_no#l3#w2";
-        // Open Pok챕Nav via Slot(3) from forced start menu (after CancelB, Slot(0..2) tried)
+        // Open PokéNav via Slot(3) from forced start menu (after CancelB, Slot(0..2) tried)
         arb.pending = Some((start_sc.to_string(), "slot_3".to_string()));
         arb.visited_scopes_this_trap.insert(start_sc.to_string());
         // Entering nav_sc picks CancelB first, which returns to visited start_sc -> menu_cycle rejects CancelB on nav_sc
@@ -4496,7 +4495,7 @@ mod axis1_arena_tests {
             "must explore submenu slots after CancelB cycled back to visited start_sc"
         );
         // After a new script dialog triggers inside nested submenu, arbiter resets so CancelB is freshly tried first
-        arb.on_dialog_event("MR. STONE: Glad you got POK챕NAV!");
+        arb.on_dialog_event("MR. STONE: Glad you got POKéNAV!");
         assert_eq!(arb.select_action(nav_sc, 4), Some(MenuAction::CancelB));
     }
 
