@@ -5650,16 +5650,17 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                     return Ok(());
                 }
             }
-            "dialog_advance_a" | "dialog_wait_spinner"
-                if !is_battle_action_menu
-                    && !is_battle_moves_menu
-                    && Self::dialog_advance_allowed(
-                        party_size,
-                        has_dl,
-                        in_battle,
-                        map_opt.is_some(),
-                        strong_visual_dialog,
-                    ) =>
+                "dialog_advance_a" | "dialog_wait_spinner"
+                    if !is_battle_action_menu
+                        && !is_battle_moves_menu
+                        && (vis.screen_family == "dialog"
+                            || Self::dialog_advance_allowed(
+                                party_size,
+                                has_dl,
+                                in_battle,
+                                map_opt.is_some(),
+                                strong_visual_dialog,
+                            )) =>
             {
                 if in_battle {
                     self.advance_battle_nonmenu()?;
@@ -5680,7 +5681,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                         in_heal_center,
                         need_heal_flag,
                         lvup_active,
-                        has_dl,
+                        has_dl || vis.screen_family == "dialog",
                         is_white_dialog_box,
                         dialog_sidestep,
                         self.stationary_turns,
@@ -6021,11 +6022,13 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
 
         // Rotating-gate maps: plan with the gate model (see rotating_gate.rs)
         // instead of the plain A* that bumps into the gates.
-        if let Some(dir) = self.rotating_gate_next_dir(&st, &map, &goal) {
-            self.last_dir = dir;
-            self.prev_move_dir = Some(dir);
-            self.send_and_wait(&[dir], Some(16), Some(1), "model_gate_rotate")?;
-            return Ok(());
+        if vis.screen_family == "field_overworld" {
+            if let Some(dir) = self.rotating_gate_next_dir(&st, &map, &goal) {
+                self.last_dir = dir;
+                self.prev_move_dir = Some(dir);
+                self.send_and_wait(&[dir], Some(16), Some(1), "model_gate_rotate")?;
+                return Ok(());
+            }
         }
 
         match goal {

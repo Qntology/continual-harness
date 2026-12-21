@@ -885,3 +885,21 @@ New guards must be registered with blast radius and expiry condition.
   (n=2 → exit warp) → leaves the gym again.
 - Next: investigate the dialog stall at (4,22) (screen=dialog, text='', no
   battle) — screen classifier false positive or a prompt.
+
+## 09:50 KST — dialog fix → stage_06 PASS (from the (4,19) state)
+
+- Screenshot at step 11 shows a real dialog box ("Don't get distracted staring
+  at WINONA…") while RAM dialog text is empty → has_dl false and
+  strong_visual_dialog false → the dialog branch guard failed → fell through
+  to the gate hook which pressed UP/RIGHT forever (no A → dialog never
+  advanced).
+- Fixes in pilot.rs:
+  1. dialog branch guard now also accepts `vis.screen_family == "dialog"`.
+  2. gate hook only runs when `vis.screen_family == "field_overworld"`.
+  3. `advance_or_escape_dialog` gets dialog evidence
+     `has_dl || screen_family == "dialog"` (with has_dl false it always took
+     the sidestep branch → never advanced).
+- Result: replay from the (4,19) state
+  `.../20261221_0945_stage06_dlgfix2/`: **passed=true, badges 6, steps 1547,
+  wall 165.91s, battles 5, cognitive 4, wd 0**.
+- Now running from the official stage_06_start.state (Track D).
