@@ -1014,3 +1014,11 @@ New guards must be registered with blast radius and expiry condition.
   sandstorm tiles are visited again from 3571 ((11,61) 18 times) → the
   barrier is lost after the battle.
 - Next: find the battle-exit graph reset that drops virtual obstacles.
+
+## 12:00 KST — battle-exit `virtual_obstacles.retain` was dropping the barriers
+
+- Found in pilot.rs battle-exit block:
+  `if !self.pre_battle_map.is_empty() { self.graph.virtual_obstacles
+  .retain(|(m,_,_)| m != &self.pre_battle_map); … }` → removed the barriers.
+  Added `reapply_script_barriers()` right after the retain.
+- Rerun: `20261221_1145_stage04_barrier3` from stage_04_start.state.
