@@ -1519,6 +1519,24 @@ New guards must be registered with blast radius and expiry condition.
 
 ## W2 status (unchanged, fail-closed)
 
+## 2026-12-22 06:55 KST — Track R Group A running; stage_03 Mauville Gym loop observed
+
+- Group A launched 06:35 (`group_A_trackR_20261222_0635.out.log`) after freeze +
+  clear-count reset (0/9).
+- stage_01 at 6087 steps (Oldale/Route103), stage_02 at 10733 (Route116) —
+  still progressing (stage_02 Track D pass was at 17607 steps).
+- **stage_03 loops in MAUVILLECITYGYM**: pos (4,12) -> (0,15) -> (4,12) ...
+  (~7k steps, badges 2). Debug replay `20261222_0650_stage03_dbg`
+  (8101/8766, --sds-debug-match MAUVILLE) shows the picks alternate
+  `obj:...:5,2` (Wattson, 0.873) and `trig:...:4,12` (0.862) / `trig:...:0,15`
+  (0.817) with the row-2 weight 0.98; the pilot cannot reach the Wattson
+  interact tile (5,3) and keeps toggling the electric floor switches.
+- The last stage_03 pass (steps=1644) was on the 12-20 manifest, before the
+  tie-rotation (ed705a9), arena-exit damping (89d66f8/e93a3e5/452a9c9/
+  55accb1), fresh-visit reset (f39f880) and gate/rotating/ice changes. Suspect:
+  SDS candidate/ledger scoring change after 12-20 16:00 (needs bisect/replay).
+- Next: wait for Group A results, then fix stage_03 and redo Track R.
+
 ### stage_08 notes (next; Sootopolis Gym ice puzzle)
 
 **Implemented 06:30 KST (commit 1d35601).**  Builder emits `ice_puzzle`
