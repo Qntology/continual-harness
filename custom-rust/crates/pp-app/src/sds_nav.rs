@@ -2246,8 +2246,12 @@ pub fn select_goal_sds(
                 let u_arena_portal = (1.0 - service_interior_f)
                     * (0.86 * unvis_comp_f + 0.36 * (1.0 - unvis_comp_f))
                     / (1.0 + 0.015 * cand.path_len as f32 + 0.55 * *comp_uses as f32);
+                // Keep an unfinished arena from leaking out: with only 0.12 the
+                // town exit (0.0726) still beat the last interior warp (0.0624)
+                // once usage decayed both to the floor. 0.02 leaves the exit
+                // effectively absent while any interior action exists.
                 let outside_damp = 1.0
-                    - 0.88 * (has_interior_action as u8 as f32) * (outside_eff as u8 as f32);
+                    - 0.98 * (has_interior_action as u8 as f32) * (outside_eff as u8 as f32);
                 let v4 = ((1.0 - arena_portal_f) * v4_base + arena_portal_f * u_arena_portal)
                     * outside_damp;
                 if v4 > 0.01 {
@@ -2280,7 +2284,7 @@ pub fn select_goal_sds(
                             && edge.dest_key != map.map_key
                             && !graph.arena_maps.contains(&edge.dest_key));
                     let outside_damp = 1.0
-                        - 0.88
+                        - 0.98
                             * (has_interior_action as u8 as f32)
                             * (outside_eff as u8 as f32);
                     raw[5][c_idx] = (0.94 * bridge_damp * outside_damp * same_comp_uturn_damp)

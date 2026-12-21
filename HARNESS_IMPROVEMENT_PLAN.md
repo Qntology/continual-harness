@@ -1226,6 +1226,19 @@ New guards must be registered with blast radius and expiry condition.
 - Verification (WSL builder): LavaridgeTown 6/6, gym 1F 22/26, B1F 15/24 triggerable.
 - Restarted replay `20261221_1600_stage04_triggerable2` (no Rust rebuild needed).
 
+## 16:10 KST — stage_04: arena outside-exit damping was still too weak after usage decay
+
+- replay `1600_stage04_triggerable2`: with triggerable warps the agent got through 5 of
+  the 8 route warps (@8,9 -> @4,16 -> @3,10 -> @3,6 -> @5,2) and then, at 1F (11,18)
+  step 3300, candidates n=3:
+  - town exit 0.0726 (row4)
+  - interior warp3 @8,9 0.0624 (row2) / 0.0529 (row4)
+  -> town exit picked (0.073 vs 0.073 tie) -> left the gym.
+- The 0.12 outside_damp was not enough: usage decay floored the interior candidate.
+- Fix: 0.88 -> 0.98 in the outside_damp formulas (row4, row5) -> 0.02 factor while an
+  unfinished arena still has interior actions. `cargo test -p pp-app`: **159/159**.
+- Rebuilt; replay `20261221_1615_stage04_arena_damp`.
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`
