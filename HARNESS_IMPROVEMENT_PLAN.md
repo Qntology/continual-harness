@@ -1291,6 +1291,20 @@ New guards must be registered with blast radius and expiry condition.
   -> Phoebe's room.
 - Python-only change (no Rust rebuild). Restarted: `20261221_1735_stage09_e4door`.
 
+## 17:45 KST — stage_09 Track D PASS (champion, 3634 steps)
+
+- Replay `20261221_1735_stage09_e4door`: Sidney (step 461) -> HALL1 (474) -> Phoebe
+  (483) -> Glacia (1355 -> 1887) -> HALL3 (1896) -> Drake (2739 -> HALL4) -> Champion
+  room (2767) -> HALL OF FAME (3633).
+- `stage_09_replay.json`: passed true, is_champion true, badges 8, steps 3634,
+  battles_seen 7, wall_clock_s 370.36, vision_watchdog_triggers 0.
+- With the E4 warps restored the arena lock held the agent in each room until the
+  member was beaten, then the opened door warp (6,2) -> HALLn -> top door (5,1) -> next
+  room worked.
+- Official counts unchanged (Track D dev only; 2/9 official).
+- Remaining puzzle blockers: stage_07 (Mossdeep rotating tiles), stage_08 (Sootopolis
+  ice slide).
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`
