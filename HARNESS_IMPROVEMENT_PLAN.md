@@ -1438,6 +1438,18 @@ New guards must be registered with blast radius and expiry condition.
   component is adjacent to a leader (max-area only as fallback when no leaders).
 - tests 162/162; rebuilt; replay `20261221_2100_stage07_leadergoal`.
 
+## 21:30 KST — stage_07: solids debug shows 44 objects (expected 36) incl. out-of-bounds
+
+- `[ROT_PUZZLE solids=37 objs=44 sample=[...]]`: trainers are included (5,20),(4,23) but the
+  object list has 8 more entries than the 36 porymap templates and includes out-of-bounds
+  coords (28,29),(12,36). Those stale/extra solids change reachable areas -> solve still
+  [1,2,2,4,4,4] instead of the NPC-aware [1,1,1,2,2,4,4,4,1].
+- Likely source: pilot `visit_objects` accumulation (map.objects is merged with objects
+  seen on previous iterations, including phantom/stale entries).
+- Next: filter out-of-bounds / non-template objects from the solid set used by the
+  puzzle solver (or from map.objects generally).
+- Commit: solids debug log. tests 162/162.
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`
