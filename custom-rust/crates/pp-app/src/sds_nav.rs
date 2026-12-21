@@ -1437,11 +1437,13 @@ pub fn select_goal_sds(
             .filter(|t| !t.is_empty())
             .map_or(99, |t| graph.bfs_hops_to_pred(&map.map_key, |k| k == t));
         eprintln!(
-            "[SDS_CANDS map={} n={} border={:?} blocked_edges={} macro={:?} d_macro={} edges={:?}]",
+            "[SDS_CANDS map={} n={} border={:?} blocked_edges={} vobs={} bmv={} macro={:?} d_macro={} edges={:?}]",
             map.map_key,
             cands.len(),
             border,
             graph.blocked_edges.len(),
+            graph.virtual_obstacles.len(),
+            graph.blocked_moves.len(),
             ctx.macro_target,
             d_macro_dbg,
             edge_dests
