@@ -1151,6 +1151,25 @@ New guards must be registered with blast radius and expiry condition.
   stage_07/08 first replays stopped (blocked by the puzzle mechanics; also
   freed the binary lock for the rebuild).
 
+## 14:45 KST — stage_04 ROOT CAUSE 4: arena outside-exit only detected near entry tile
+
+- Debug replay `20261221_1435_stage04_sdsdebug` (PP_SDS_DEBUG_MATCH=LAVARIDGETOWNGYM) at
+  1F (9,9) step 3164 (after B1F warp2 -> 1F (9,9)), candidates n=4:
+  - warp0 -> town @13,18 path=13 raw row2 0.771, row4 0.691
+  - warp1 -> town @14,18 path=16 raw row2 0.743
+  - warp2 -> B1F @10,18 path=10 raw 0.01 (floored)
+  - warp24 -> B1F @13,17 path=14 raw row2 0.761
+  - pick warp0 town (top1 0.771 vs 0.761).
+- `is_outside_exit = dest != map && !arena_maps.contains(dest) && is_entry`, where
+  `is_entry` = candidate tile within 3 tiles of the map entry tile (8,9). The town
+  door (13,18) is 14 tiles away, so it was NOT an outside exit: it was scored as an
+  interior arena portal via f_prog (0.771).
+- Fix: while `arena_unfinished`, any edge leaving the arena
+  (`dest != map && !arena_maps.contains(dest)`) counts as outside in
+  has_interior_action, row2 f_prog, row4 arena_portal_f/outside_damp and row5
+  outside_damp. `cargo test -p pp-app`: **157/157** pass.
+- Rebuilt; replay `20261221_1450_stage04_arena_exit` with the same debug match.
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`
