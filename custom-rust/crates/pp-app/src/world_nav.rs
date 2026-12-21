@@ -1317,6 +1317,19 @@ impl DynamicWorldGraph {
                     .trigger_comp_uses
                     .entry((map.map_key.clone(), comp_id, map.player.0, map.player.1))
                     .or_insert(0) += 1;
+                if std::env::var_os("PP_NAV_DEBUG").is_some() {
+                    eprintln!(
+                        "[TRIG_USE map={} pos={:?} cell={:?} comp={} uses={}]",
+                        map.map_key,
+                        map.player,
+                        map.cell(map.player.0, map.player.1),
+                        comp_id,
+                        self.trigger_comp_uses
+                            .get(&(map.map_key.clone(), comp_id, map.player.0, map.player.1))
+                            .copied()
+                            .unwrap_or(0)
+                    );
+                }
             }
             self.last_player_tile = Some(tile);
         }
