@@ -902,4 +902,7 @@ New guards must be registered with blast radius and expiry condition.
 - Result: replay from the (4,19) state
   `.../20261221_0945_stage06_dlgfix2/`: **passed=true, badges 6, steps 1547,
   wall 165.91s, battles 5, cognitive 4, wd 0**.
-- Now running from the official stage_06_start.state (Track D).
+- From the official stage_06_start.state (Track D): **PASS** — badges 6,
+  steps 2056, wall 301.87s, battles 6, cognitive 11, wd 0
+  (`.../20261221_0950_stage06_from_start/stage_06_replay.json`).
+- Official `stage_clear_counts.json` unchanged (2/9; Track D doesn't count).
