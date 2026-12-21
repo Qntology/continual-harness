@@ -3553,12 +3553,13 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                         }
                     }
                 }
-                if !self.pre_battle_map.is_empty() {
-                    self.graph
-                        .virtual_obstacles
-                        .retain(|(m, _, _)| m != &self.pre_battle_map);
-                    self.graph
-                        .blocked_moves
+        if !self.pre_battle_map.is_empty() {
+            self.graph
+                .virtual_obstacles
+                .retain(|(m, _, _)| m != &self.pre_battle_map);
+            self.graph.reapply_script_barriers();
+            self.graph
+                .blocked_moves
                         .retain(|(m, _, _, _, _)| m != &self.pre_battle_map);
                     let drain = if whited_out {
                         1.0
