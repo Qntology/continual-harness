@@ -1521,6 +1521,20 @@ New guards must be registered with blast radius and expiry condition.
 
 ## 2026-12-22 06:55 KST — Track R Group A running; stage_03 Mauville Gym loop observed
 
+### 08:10 KST — Group A result after trigger-use fix: stage_02 PASS, stage_03 PASS, stage_01 FAIL
+
+- Group A (07:15 start, `group_A_trackR_20261222_0715.out.log`):
+  - stage_03 PASS badges=3 steps=1407 wd=0
+  - stage_02 PASS badges=2 steps=6731 wd=0
+  - stage_01 **FAIL** badges=0 steps=10349 (max-iters 12000) — official 2/9
+- stage_01 diagnosis: spends 2815 trace samples in OLDALE TOWN, oscillates
+  (1,10)<->(0,10); `pot=0, money=3300, m_proto=shop_safe_buy_single`;
+  enters OLDALETOWNMART (3,7) but leaves 2 steps later (9805 -> 9807), never
+  reaches ROUTE102 (COG_PLAN GOTO_MAP:ROUTE102 conf 0.987).  Previous stage_01
+  Track R PASS was 9603 steps (12-20 manifest b6f25919).
+- Suspect: shop visit / shop_urgency path (Mart entry exits immediately) —
+  next: stage_01 Track D debug replay with --sds-debug-match OLDALE.
+
 ### 07:15 KST — stage_03 loop root cause + fix (Track D PASS 1698)
 
 - Root cause: the server overlays the player marker `P` on the player's own
