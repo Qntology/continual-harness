@@ -352,16 +352,23 @@ impl RotatingPuzzle {
     /// the runtime's A* (solid_obstacles) blocks the CURRENT statue tiles, not
     /// the static porymap template positions.
     pub fn apply_to_objects(&self, map: &mut crate::world_nav::LiveMapData) {
+        // visit_objects accumulation can leave stale duplicate statues at old
+        // positions (44 objects instead of 36 -> extra solids shifted the
+        // solver's reachable area). Keep exactly `statues.len()` statue objects
+        // and move them to the simulated positions.
         let mut i = 0usize;
-        for o in map.objects.iter_mut() {
+        map.objects.retain_mut(|o| {
             if o.graphics_id == "OBJ_EVENT_GFX_TRICK_HOUSE_STATUE" {
                 if let Some(&(x, y)) = self.statues.get(i) {
                     o.x = x;
                     o.y = y;
+                    i += 1;
+                    return true;
                 }
-                i += 1;
+                return false;
             }
-        }
+            true
+        });
     }
 
     /// Next switch tile to walk to, if a plan step is pending.
