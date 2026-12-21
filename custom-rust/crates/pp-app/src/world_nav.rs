@@ -1304,7 +1304,15 @@ impl DynamicWorldGraph {
         }
         let tile = (map.map_key.clone(), map.player.0, map.player.1);
         if self.last_player_tile.as_ref() != Some(&tile) {
-            if map.cell(map.player.0, map.player.1) == Some('*') {
+            // The server overlays the player marker 'P' on the player's own
+            // grid cell, hiding the '*' gym-trigger symbol there.  Count the
+            // trigger use for 'P' too: without this the trigger_comp_uses
+            // counter never increments (stage_03 Mauville Gym: the two switch
+            // tiles stayed at uses=0 and the pilot re-picked them forever).
+            if matches!(
+                map.cell(map.player.0, map.player.1),
+                Some('*') | Some('P')
+            ) {
                 *self
                     .trigger_comp_uses
                     .entry((map.map_key.clone(), comp_id, map.player.0, map.player.1))
