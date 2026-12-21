@@ -1523,7 +1523,7 @@ impl DynamicWorldGraph {
                     .collect();
                 let passable = |x: i32, y: i32| {
                     map.cell(x, y)
-                        .map(|c| c != '#' && !solids.contains(&(x, y)))
+                        .map(|c| c != '#' && c != 'D' && c != 'S' && !solids.contains(&(x, y)))
                         .unwrap_or(false)
                 };
                 let changed = rp.last_player != Some(map.player);
@@ -2782,7 +2782,7 @@ impl DynamicWorldGraph {
                         .collect();
                     let walkable = |x: i32, y: i32| {
                         map.cell(x, y)
-                            .map(|c| c != '#' && !solids.contains(&(x, y)))
+                            .map(|c| c != '#' && c != 'D' && c != 'S' && !solids.contains(&(x, y)))
                             .unwrap_or(false)
                     };
                     let mut seen = std::collections::HashSet::new();
