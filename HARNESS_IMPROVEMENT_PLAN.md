@@ -1521,6 +1521,21 @@ New guards must be registered with blast radius and expiry condition.
 
 ## 2026-12-22 06:55 KST — Track R Group A running; stage_03 Mauville Gym loop observed
 
+### 08:30 KST — stage_01 Oldale loop: ROUTE102 border loses to house warps, then candidate collapse
+
+- stage_01 Track D debug replay `20261222_0815_stage01_dbg` (00_init state,
+  --sds-debug-match OLDALE): at step 4026 (pos 1,10) the SDS row-4 scores are
+  OLDALETOWNHOUSE1 0.857 / MART 0.847 / HOUSE2 0.842 / ROUTE103 0.761 /
+  **ROUTE102 border 0.786** / ROUTE101 0.411 → the pick is HOUSE1, not the
+  border.  blocked_edges=1 afterwards (border timeout), vobs=2, bmar=0, sbar=2.
+- By step 6105 all SDS_PICK top scores collapse to ~0.05 (ledger saturation,
+  n=7, row3 Interact objects only) and the pilot loops Oldale forever
+  (badges 0, pot=0, money=3300).
+- This is the same candidate-competition / ledger-collapse pattern as the old
+  stage_02 issue (fixed then with macro row exemption).  Next: compare the
+  row-4 border formula vs the house-warp discover formula (what changed after
+  12-20 15:57 when stage_01 passed at 9603 steps).
+
 ### 08:10 KST — Group A result after trigger-use fix: stage_02 PASS, stage_03 PASS, stage_01 FAIL
 
 - Group A (07:15 start, `group_A_trackR_20261222_0715.out.log`):
