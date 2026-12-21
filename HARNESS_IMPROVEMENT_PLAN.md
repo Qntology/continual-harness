@@ -1387,6 +1387,15 @@ New guards must be registered with blast radius and expiry condition.
   switch press, or when the plan is re-solved.
 - tests 162/162; rebuilt; replay `20261221_1900_stage07_stickyhop`.
 
+## 19:10 KST — stage_07 sticky hop: next blocker is the flood/A* passability mismatch
+
+- replay `20261221_1900_stage07_stickyhop`: the sticky hop fixed the hop-flip loop
+  (goals: 1,33 -> 15,34 -> 23,24 -> 23,20 -> ... -> 1,23). Then at (6,20) with goal
+  (1,23) the player oscillated (6,20)<->(7,20): the flood fill treats 'N' (live
+  objects) as passable, but A* blocks solid objects - (5,20) is the trainer Blake.
+- Next: make the hop flood exclude solid obstacles (or let SDS fight the blocking
+  trainer before following the puzzle plan).
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`
