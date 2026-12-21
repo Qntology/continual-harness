@@ -965,3 +965,15 @@ New guards must be registered with blast radius and expiry condition.
     Sandstorm virtual obstacles got cleared again: sandstorm tiles revisited
     at 8382+ (24 visits after the fix), blocked_edges back to 0.
   - No Flannery defeat; stage_04 still open.
+
+### pushback replay analysis (timeline)
+
+- Lavaridge gym visits 1213-2492. At 2261-2479 a gym-trainer battle
+  (obj LAVARIDGETOWNGYMB1F:13,17 from (13,18); battle lasted ~218 steps).
+  After it the agent left the gym and wandered.
+- 3949-4041 Trainer Hill (`Map_1A_3C`) — the alias works, no stuck (90 steps).
+- Then ROUTE112→ROUTE111→Mauville→Route118→Route110→Route103→Route112→…
+- At 8383 back at ROUTE111 (13,62) with goal MIRAGETOWER1F (19,58) → the
+  sandstorm virtual obstacles had been cleared by then → the sandstorm loop
+  can return. Suspect: pilot clears `virtual_obstacles` when a path is empty
+  (pilot.rs 6130/6586) or in the unbox block (5830).
