@@ -1483,6 +1483,29 @@ New guards must be registered with blast radius and expiry condition.
   so the retry fights Tate & Liza at full HP. No heal change made.
 - Next: rebuild release, replay stage_07 from `stage_07_start.state`.
 
+## 2026-12-22 06:10 KST — stage_07: rotating-puzzle fix worked; double battle (Tate & Liza) blocked
+
+- Replay `20261222_0525_stage07_stalebump` (max-iters 25000, stopped at step 12162):
+  the rotating-puzzle fixes worked — after the whiteout the solver re-solved the
+  puzzle (`solve colors=[4,4,4,1]` -> ... -> `colors=[]`) and the pilot reached
+  Tate & Liza at full HP (184/149/158) at step 3642. It still lost (step 4161).
+- After the 2nd whiteout grind mode turned on (arena_whiteouts>=2, lv 52) but
+  Mossdeep City has no grass route (routes 124/125/127 are water) -> the pilot
+  looped city<->gym/houses; levels stayed 52/50/49 and it lost a third time.
+- Root cause of the double-battle loss: `gBattleTypeFlags` was read at
+  0x02022AAE with u16 and old bit masks; the pokeemerald symbol file gives
+  `02022fec g 00000004 gBattleTypeFlags`, bits DOUBLE=1<<0, TRAINER=1<<3,
+  MULTI=1<<6. `is_double_battle` was therefore always false.
+- Fixes: `pokemon_env/memory_reader.py` — correct BATTLE_TYPE_FLAGS address
+  (u32), BATTLE_COMMUNICATION 0x02024332, BATTLERS_COUNT 0x0202406C, correct
+  bit masks, and drop the stale gBattleTypeFlags secondary `is_in_battle`
+  check (the flags are not cleared at battle end). `pilot.rs::best_move_slot` —
+  when `is_double_battle`, penalise the all-adjacent moves (EARTHQUAKE,
+  MAGNITUDE, EXPLOSION, SELF_DESTRUCT, SURF) x0.15 so Swampert stops killing
+  its own ally.
+- Tests: pp-app 167/167 (new: double_battle_does_not_pick_ally_hitting_spread_move).
+- Next: replay `20261222_0610_stage07_doublefix` with the fix.
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`
