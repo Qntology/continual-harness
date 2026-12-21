@@ -144,6 +144,18 @@ impl IcePuzzle {
         Some(self.plan[self.plan_idx])
     }
 
+    /// Read-only peek at the next plan tile (same advancement rule).
+    pub fn current_target(&self, player: Tile) -> Option<Tile> {
+        if self.solved {
+            return None;
+        }
+        let mut i = self.plan_idx;
+        while i < self.plan.len() && self.plan[i] == player {
+            i += 1;
+        }
+        self.plan.get(i).copied()
+    }
+
     /// Make unlocked stair tiles walkable in the runtime grid (they are
     /// SLIDE_SOUTH '↓' until the game's setmetatile turns them into Stairs).
     pub fn apply_to_map(&self, map: &mut crate::world_nav::LiveMapData) {

@@ -6803,6 +6803,15 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                         self.graph.active_goal = None;
                         self.send_and_wait(&[Button::B], Some(5), Some(5), "model_unbox_b")?;
                     } else {
+                        // Ice puzzle: every plan tile must be stepped exactly once.
+                        // A normal same-direction hold (16,0) walks TWO tiles and
+                        // overshoots the path (stage_08: (8,20)->(8,18), then the
+                        // goal (8,19) was already cracked -> fell to B1F).
+                        // Send exactly one tile (16,1) and never batch.
+                        let ice_step = self.graph.ice_puzzle.as_ref().is_some_and(|ice| {
+                            ice.map_key == map.map_key
+                                && ice.current_target(map.player) == Some(target)
+                        });
                         let first = path[0];
                         self.last_dir = first;
                         let (dx, dy) = match first {
@@ -6814,20 +6823,24 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                         };
                         let (mut cx, mut cy) = (map.player.0 + dx, map.player.1 + dy);
                         let mut batch = vec![first];
-                        for &b in path.iter().skip(1).take(3) {
-                            if b != first {
-                                break;
+                        if !ice_step {
+                            for &b in path.iter().skip(1).take(3) {
+                                if b != first {
+                                    break;
+                                }
+                                cx += dx;
+                                cy += dy;
+                                let is_warp = matches!(map.cell(cx, cy), Some('D' | 'S'))
+                                    || map.warps.iter().any(|w| (w.x, w.y) == (cx, cy));
+                                if is_warp {
+                                    break;
+                                }
+                                batch.push(b);
                             }
-                            cx += dx;
-                            cy += dy;
-                            let is_warp = matches!(map.cell(cx, cy), Some('D' | 'S'))
-                                || map.warps.iter().any(|w| (w.x, w.y) == (cx, cy));
-                            if is_warp {
-                                break;
-                            }
-                            batch.push(b);
                         }
-                        let (hf, rf) = if batch.len() == 1 && self.prev_move_dir != Some(first) {
+                        let (hf, rf) = if ice_step {
+                            (16, 1)
+                        } else if batch.len() == 1 && self.prev_move_dir != Some(first) {
                             (16, 1)
                         } else {
                             (16, 0)
