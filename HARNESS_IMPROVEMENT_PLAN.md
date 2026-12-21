@@ -977,3 +977,15 @@ New guards must be registered with blast radius and expiry condition.
   sandstorm virtual obstacles had been cleared by then → the sandstorm loop
   can return. Suspect: pilot clears `virtual_obstacles` when a path is empty
   (pilot.rs 6130/6586) or in the unbox block (5830).
+
+## 11:00 KST — persistent `script_barriers` (dialog-pushback tiles)
+
+- world_nav.rs: new field `script_barriers: HashSet<(String,i32,i32)>` +
+  `mark_script_barrier` (inserts into script_barriers and virtual_obstacles)
+  + `reapply_script_barriers` (re-inserts them into virtual_obstacles).
+- pilot dialog pushback now calls `mark_script_barrier`.
+- After every `virtual_obstacles.clear()` (pilot 4 sites: whited-out, unbox,
+  2 empty-path; world_nav 4 sites: epoch, transitions>=12, …) →
+  `reapply_script_barriers()`.
+- pp-app 155/155 tests; rerun `20261221_1100_stage04_barrier` from
+  stage_04_start.state.
