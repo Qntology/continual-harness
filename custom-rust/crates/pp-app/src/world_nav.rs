@@ -2768,6 +2768,19 @@ impl DynamicWorldGraph {
         party_lv: u32,
         caps: Option<&crate::macro_planner::PlayerCapabilities>,
     ) -> Option<ExploreGoal> {
+        // Once the rotating-tile puzzle is solved, stepping on a switch would
+        // undo it (the state is no longer the solver's win state -> solve None
+        // -> purple loop).  Block the switch tiles in the walk graph so SDS
+        // paths cannot cross them.
+        let solved_sw: Vec<(i32, i32)> = match self.rotating_puzzle.as_ref() {
+            Some(rp) if rp.map_key == map.map_key && rp.solved => {
+                rp.switches.iter().map(|(t, _)| *t).collect()
+            }
+            _ => Vec::new(),
+        };
+        for (x, y) in solved_sw {
+            self.virtual_obstacles.insert((map.map_key.clone(), x, y));
+        }
         // Rotating-tile puzzle plan: walk to the next switch tile in the
         // solver's sequence until the puzzle is solved (then normal SDS).
         if let Some(rp) = self.rotating_puzzle.as_mut() {
