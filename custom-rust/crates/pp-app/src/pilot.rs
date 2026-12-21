@@ -6839,7 +6839,11 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                             }
                         }
                         let (hf, rf) = if ice_step {
-                            (16, 1)
+                            // 16,1 still occasionally walked two tiles (stage_08
+                            // ice2: (8,16)->(8,14) on the unlocked stair).
+                            // The obj-walk path uses 10,8 for a reliable single
+                            // tile; do the same for the ice plan.
+                            (10, 8)
                         } else if batch.len() == 1 && self.prev_move_dir != Some(first) {
                             (16, 1)
                         } else {
