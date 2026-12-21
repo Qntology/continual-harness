@@ -1396,6 +1396,16 @@ New guards must be registered with blast radius and expiry condition.
 - Next: make the hop flood exclude solid obstacles (or let SDS fight the blocking
   trainer before following the puzzle plan).
 
+## 19:20 KST — stage_07: the blocking N tiles are unfought trainers
+
+- replay `20261221_1900_stage07_stickyhop` at (6,20), goal (1,23): flood with N = 22
+  tiles (includes (1,23)); flood without N = 7 tiles (no). The N tiles on the path are
+  Blake (5,20), Samantha (4,23) (trainers) and statue (5,21). 4 battles in this run
+  (130/247/423/582) - neither Blake nor Samantha.
+- So the solver/flood model treats trainers as passable while the runtime A* blocks
+  solid objects. Next: let SDS fight the blocking trainers (fall back to SDS when the
+  N-aware flood cannot reach the target), or model trainers in the solver.
+
 ## W2 status (unchanged, fail-closed)
 
 - `check_slice_non_inferiority.py --self-test` and `slice_routing.py --self-test`
