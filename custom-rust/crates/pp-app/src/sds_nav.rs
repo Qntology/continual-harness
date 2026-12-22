@@ -21,6 +21,16 @@ use std::collections::{HashMap, HashSet, VecDeque};
 /// Prevents near-zero urgency rows from distorting global/column mean statistics.
 pub const TAU_ACTIVE: f32 = 0.08;
 
+/// Rows that enter `double_center_with_none` for a routed topology. Excluded
+/// rows never reach the centering step; this is the physical boundary that
+/// prevents edits to an excluded intent from moving column means.
+fn active_partial_row_ids(raw: &[Vec<f32>], topology: NavTopology) -> Vec<usize> {
+    let mask = topology.row_mask();
+    (0..raw.len().min(mask.len()))
+        .filter(|&r| mask[r] && raw[r].iter().any(|&v| v.is_finite() && v >= 0.0))
+        .collect()
+}
+
 #[derive(Debug, Clone)]
 pub struct SdsChoiceSnapshot {
     pub scope_primary: String,
@@ -2317,10 +2327,11 @@ pub fn select_goal_sds(
     }
 
     if std::env::var_os("PP_NAV_DEBUG").is_some() {
-        // Debug score dump. Default stays the original ROUTE104 filter; a replay
-        // can widen it with PP_SDS_DEBUG_MATCH=<map or key substring> (or "*").
+        // Debug score dump. The default is an inert sentinel (no stage/map
+        // literal in runtime code); a replay selects its own map or key with
+        // PP_SDS_DEBUG_MATCH=<substring> (or "*").
         let dbg_match =
-            std::env::var("PP_SDS_DEBUG_MATCH").unwrap_or_else(|_| "ROUTE104".to_string());
+            std::env::var("PP_SDS_DEBUG_MATCH").unwrap_or_else(|_| "__no_match__".to_string());
         for (i, c) in cands.iter().enumerate() {
             if dbg_match == "*" || c.key.contains(&dbg_match) || map.map_key.contains(&dbg_match) {
                 eprintln!(
@@ -2336,9 +2347,7 @@ pub fn select_goal_sds(
     }
 
     // Filter out completely inactive rows so `double_center_with_none` stats only include active intents
-    let active_row_ids: Vec<usize> = (0..6)
-        .filter(|&r| raw[r].iter().any(|&v| v.is_finite() && v >= 0.0))
-        .collect();
+    let active_row_ids = active_partial_row_ids(&raw, nav_topology);
     if active_row_ids.is_empty() {
         return None;
     }
@@ -2547,6 +2556,42 @@ mod tests {
                 .collect(),
             has_puzzle_tiles: false,
         }
+    }
+
+    #[test]
+    fn facility_partial_matrix_excludes_other_rows_before_centering() {
+        let topology = NavTopology::FacilityService;
+        let base = vec![
+            vec![0.90, 0.10, 0.40],
+            vec![0.20, 0.80, 0.30],
+            vec![0.70, 0.60, 0.50],
+            vec![0.30, 0.40, 0.90],
+            vec![0.40, 0.50, 0.60],
+            vec![0.50, 0.20, 0.70],
+        ];
+        let mut edited = base.clone();
+        // Rows 2 (arena), 3 (interact/sweep), 5 (macro advisory) are excluded
+        // from the T4 facility lane. Changing them must not alter the partial
+        // matrix handed to double-centering or its LAPJV output.
+        for r in [2usize, 3, 5] {
+            edited[r] = vec![0.01, 1.0, 0.37];
+        }
+        let ids_base = active_partial_row_ids(&base, topology);
+        let ids_edited = active_partial_row_ids(&edited, topology);
+        assert_eq!(ids_base, vec![0, 1, 4]);
+        assert_eq!(ids_base, ids_edited);
+        let partial = |ids: &[usize], m: &[Vec<f32>]| -> Vec<Vec<f32>> {
+            ids.iter().map(|&r| m[r].clone()).collect()
+        };
+        let a = partial(&ids_base, &base);
+        let b = partial(&ids_edited, &edited);
+        assert_eq!(a, b);
+        let ca = double_center_with_none(&a, 0.18);
+        let cb = double_center_with_none(&b, 0.18);
+        assert_eq!(ca, cb);
+        let sa = lapjv_max(&ca, -0.5);
+        let sb = lapjv_max(&cb, -0.5);
+        assert_eq!(sa.row_to_col, sb.row_to_col);
     }
 
     #[test]

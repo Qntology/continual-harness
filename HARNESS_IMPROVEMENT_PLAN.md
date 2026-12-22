@@ -81,6 +81,12 @@ normative contract once written.
       Unit tests for each topology boundary and for "no stage/map literal" invariants.
 - [x] `sds_nav.rs` `select_goal_sds`: compute topology **before** matrix construction; zero out
       inactive rows for the topology (partial matrix); record `last_topology`.
+- [x] `active_partial_row_ids` boundary helper + test: T4 excluded rows (arena / interact /
+      macro) never reach `double_center_with_none`; changing them leaves the partial matrix
+      and LAPJV assignment identical (pp-app 172 tests).
+- [x] Removed the last stage/map literal from the SDS selection path (debug filter now an
+      inert sentinel; callers pass `PP_SDS_DEBUG_MATCH`). `tools/harness_isolation_gate.py`
+      audits the routing sources for stage/map literals.
 - [ ] Per-row Unit-RMS normalization + clamp before `double_center_with_none` (bounds the
       row-scale propagation through column means).
       **Attempted 11:20 KST and reverted**: 11/158 pinned SDS tests regressed, so the margin
@@ -104,7 +110,7 @@ normative contract once written.
 
 ### W2 — Anchor-preserving distillation and per-slice routing (one component at a time)
 
-- [ ] **Indoor policy**: remove `map=` tokens (4.5/2.0 weights) from the shared backbone and
+- [ ] **Indoor policy** (data-blocked, see label audit below): remove `map=` tokens (4.5/2.0 weights) from the shared backbone and
       ood_protos; terrain-only backbone + structural-motif orthogonal adapter; ABSTAIN restored.
 - [ ] **UI head**: relative-bias + gumbel noise-band gate; low-luma/fog and bright-floor hard
       negatives; slice non-inferiority gate.
@@ -116,9 +122,19 @@ normative contract once written.
 - [x] `tools/distill/slice_routing.py`: turns a slice-gate verdict into a `slice-router/1`
       decision — `pass` → `shared`; `regressed` → `per_slice_required` with adapter ids keyed
       by domain-neutral topology (T0..T5, never a stage tag). Self-test passes.
-- [ ] Slice-metrics producer for the three models (per-stage + 5 vulnerability slices) and
-      actual per-slice adapter artifacts. No slice-metrics file exists yet, so the gate fails
-      closed (missing slice = regression) and no shared refit has been promoted.
+- [x] Per-sample slice-metrics producer: `tools/distill/build_slice_metrics.py` emits
+      `slice-metrics/1` with deterministic per-slice bootstrap (seed 20260501+i), fails closed
+      on any missing required slice, and never invents placeholder metrics.
+- [x] Adapter binding: `slice_routing.py --artifact-index` binds per-topology adapter files
+      only after SHA-256 + component/topology/adapter-id verification; missing or mismatched
+      artifacts stay unassigned and the router remains invalid.
+- [x] Orthogonal-nullspace adapter reference: `tools/distill/orthogonal_adapter.py` computes
+      `W_base + alpha B A (I - Q Q^T)` and an anchor KL penalty; self-test proves anchor logits
+      are unchanged (max diff 2.49e-14) while off-anchor states can move.
+- [ ] Actual slice-metrics files for the three models and actual per-slice adapter artifacts.
+      `tools/distill/audit_slice_labels.py` shows every component lacks the 5 vulnerability
+      tags; indoor policy also lacks `stage_01` and UI lacks `stage_09`. No candidate file
+      exists, so the gate fails closed and no shared refit has been promoted.
 - Acceptance: Phase 3.5 gate Pass for every slice; canary flip 0; split-leak audit 0.
 
 ### W3 — Track R release seal
@@ -1672,3 +1688,34 @@ badges=8, steps=1307, wall=158.1s, wd=0, battles_seen=1.
   promoted** and the frozen models stay as-is (no side effect). Per-slice
   adapters are only required when a candidate gate verdict is `regressed`;
   the decision layer is ready but adapter artifacts do not exist yet.
+
+## 2026-12-22 09:35 KST — W0/W1/W2 isolation-gate close-out
+
+- **W0/W1/W2 static gate passes.** New entry point
+  `python tools/harness_isolation_gate.py` writes
+  `custom-rust/reports/harness_isolation_gate.json`:
+  `passed=true`, 12/12 checks. It runs the four slice/adapter self-tests, checks
+  the authority documents, verifies the POKE-G7 report is fresh with 9/9 stages
+  and 0 route/mask flips, and scans routing sources for stage/map literals.
+- **W2 fail-closed infrastructure completed.** Added
+  `build_slice_metrics.py` (per-sample → `slice-metrics/1`, per-slice bootstrap
+  seed 20260501+i, missing slice = exit 2), `audit_slice_labels.py`,
+  `orthogonal_adapter.py` (anchor logit preservation 2.49e-14), and
+  `slice_routing.py --artifact-index` SHA-256 adapter binding. The slice gate
+  now also rejects empty slice dicts and component mismatches.
+- **W1 isolation boundary test added.** `active_partial_row_ids` is the single
+  boundary before `double_center_with_none`; a new test edits T4-excluded rows
+  and proves the partial matrix + LAPJV assignment are bit-identical.
+  `pp-app`: 172/172, `pp-types`: 12/12. The debug-only `ROUTE104` literal was
+  removed from `sds_nav.rs`; `POKE-G1 audit` and `POKE-G7 stage-canary` PASS.
+- **W2 promotion decision: keep the shared frozen models unchanged (no side
+  effect).** `slice_label_coverage.json` is the honest blocker: all three
+  components have no per-sample tags for the five vulnerability slices; indoor
+  policy lacks `stage_01` (stage tags 02–09 only) and UI lacks `stage_09`.
+  Therefore no slice-metrics file exists, `check_slice_non_inferiority.py`
+  would return `regressed` (missing slice), and no refit/adapter is activated.
+  This is the contract's fail-closed path, not a shared-model pass.
+- **Still not promoted:** Unit-RMS and the column pre-filter remain opt-in
+  candidates only (the earlier Unit-RMS attempt regressed 11 pinned SDS tests);
+  no synthetic model artifact changed. W3 validation continues with the
+  existing frozen set; model retraining requires new vulnerability-slice data.

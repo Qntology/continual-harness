@@ -20,6 +20,7 @@ Exit codes (CLI): 0 pass/shared, 3 per_slice_required, 1 usage error.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -122,6 +123,91 @@ def validate_router(doc: dict) -> list[str]:
     return problems
 
 
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def bind_adapters(
+    decision: dict,
+    artifact_index: dict,
+    *,
+    root: str | Path = ".",
+) -> tuple[dict, list[str]]:
+    """Bind verified per-topology adapter files to a ``slice-router/1`` document.
+
+    ``artifact_index`` is ``slice-adapter-artifacts/1``::
+
+        {"schema": "slice-adapter-artifacts/1", "artifacts": [
+          {"component": "indoor_policy", "topology": "T3_cross_testimony",
+           "adapter_id": "indoor_policy@T3_cross_testimony",
+           "path": "custom-rust/models/indoor_policy_T3.safetensors",
+           "sha256": "<hex>"}
+        ]}
+
+    Binding is fail-closed: the path must exist, the recorded SHA-256 must
+    match the file, and the component/topology/adapter id must agree.  A
+    shared decision needs no adapters and is returned unchanged.
+    """
+    out = json.loads(json.dumps(decision))
+    problems: list[str] = []
+    if out.get("mode") == "shared":
+        return out, problems
+    if artifact_index.get("schema") != "slice-adapter-artifacts/1":
+        return out, [f"bad artifact index schema {artifact_index.get('schema')!r}"]
+    entries = artifact_index.get("artifacts")
+    if not isinstance(entries, list):
+        return out, ["artifact index has no artifacts list"]
+    by_key: dict[tuple[str, str, str], dict] = {}
+    for i, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            problems.append(f"artifact entry {i} is not an object")
+            continue
+        key = (
+            str(entry.get("component")),
+            str(entry.get("topology")),
+            str(entry.get("adapter_id")),
+        )
+        by_key[key] = entry
+    rootp = Path(root)
+    component = str(out.get("component"))
+    for topo in out.get("required_topologies", []):
+        # Never trust an artifact path that arrived pre-filled in the decision:
+        # only this verified binding pass may assign it.
+        if topo in out.get("by_topology", {}):
+            out["by_topology"][topo]["artifact"] = None
+            out["by_topology"][topo].pop("sha256", None)
+        want_id = adapter_id(component, topo)
+        entry = by_key.get((component, topo, want_id))
+        if entry is None:
+            problems.append(f"no adapter artifact for {want_id}")
+            continue
+        raw_path = entry.get("path")
+        if not isinstance(raw_path, str) or not raw_path:
+            problems.append(f"{want_id}: artifact path missing")
+            continue
+        path = Path(raw_path)
+        if not path.is_absolute():
+            path = rootp / path
+        if not path.is_file():
+            problems.append(f"{want_id}: artifact file missing: {raw_path}")
+            continue
+        want_sha = str(entry.get("sha256") or "").lower()
+        if len(want_sha) != 64:
+            problems.append(f"{want_id}: sha256 missing or malformed")
+            continue
+        got_sha = _sha256_file(path)
+        if got_sha != want_sha:
+            problems.append(f"{want_id}: sha256 mismatch (expected {want_sha[:12]}…, got {got_sha[:12]}…)")
+            continue
+        out["by_topology"][topo]["artifact"] = raw_path
+        out["by_topology"][topo]["sha256"] = got_sha
+    return out, problems
+
+
 def _self_test() -> int:
     base = {
         "schema": "slice-gate/1",
@@ -149,6 +235,37 @@ def _self_test() -> int:
     d["by_topology"]["T3_cross_testimony"]["artifact"] = "custom-rust/models/indoor_T3.safetensors"
     assert validate_router(d) == []
 
+    # Artifact binding: a real file with a matching hash is accepted; a bad
+    # hash or wrong topology is rejected (never fall back to the shared model).
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        art = tmp / "indoor_T3.safetensors"
+        art.write_bytes(b"adapter")
+        index = {
+            "schema": "slice-adapter-artifacts/1",
+            "artifacts": [
+                {
+                    "component": "indoor_policy",
+                    "topology": "T3_cross_testimony",
+                    "adapter_id": "indoor_policy@T3_cross_testimony",
+                    "path": "indoor_T3.safetensors",
+                    "sha256": hashlib.sha256(b"adapter").hexdigest(),
+                }
+            ],
+        }
+        d2, probs = bind_adapters(d, index, root=tmp)
+        assert probs == [], probs
+        assert validate_router(d2) == []
+        assert d2["by_topology"]["T3_cross_testimony"]["artifact"] == "indoor_T3.safetensors"
+        bad = json.loads(json.dumps(index))
+        bad["artifacts"][0]["sha256"] = "0" * 64
+        _, probs = bind_adapters(d, bad, root=tmp)
+        assert any("sha256 mismatch" in p for p in probs), probs
+        _, probs = bind_adapters(d, index, root=tmp / "nope")
+        assert any("artifact file missing" in p for p in probs), probs
+
     try:
         decide("jev", {"verdict": "regressed", "failures": [{"slice": "stage_99"}]})
         raise AssertionError("unknown slice should be rejected")
@@ -163,6 +280,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--gate-report", type=Path)
     ap.add_argument("--component", default=None)
     ap.add_argument("--shared-artifact", default=None)
+    ap.add_argument("--artifact-index", type=Path, default=None)
+    ap.add_argument("--root", type=Path, default=Path("."))
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args(argv)
@@ -173,7 +292,15 @@ def main(argv: list[str] | None = None) -> int:
     gate = json.loads(a.gate_report.read_text(encoding="utf-8"))
     component = a.component or gate.get("component") or "unknown"
     doc = decide(component, gate, a.shared_artifact)
-    problems = validate_router(doc)
+    problems: list[str] = []
+    if a.artifact_index is not None:
+        try:
+            index = json.loads(a.artifact_index.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            print(f"slice router: cannot read artifact index: {e}", file=sys.stderr)
+            return 1
+        doc, problems = bind_adapters(doc, index, root=a.root)
+    problems += validate_router(doc)
     if problems:
         print("router problems: " + "; ".join(problems), file=sys.stderr)
     text = json.dumps(doc, indent=2, ensure_ascii=False)

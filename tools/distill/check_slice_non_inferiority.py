@@ -67,6 +67,12 @@ def evaluate(baseline: dict, candidate: dict) -> dict:
         seed = doc.get("seed")
         if seed is not None and int(seed) != BASE_SEED:
             failures.append({"slice": None, "reason": f"{name}: seed {seed} != {BASE_SEED}"})
+    bc = baseline.get("component")
+    cc = candidate.get("component")
+    if bc is not None and cc is not None and bc != cc:
+        failures.append(
+            {"slice": None, "reason": f"component mismatch: baseline={bc!r}, candidate={cc!r}"}
+        )
 
     bm = baseline.get("metrics") or {}
     cm = candidate.get("metrics") or {}
@@ -79,6 +85,15 @@ def evaluate(baseline: dict, candidate: dict) -> dict:
             continue
         b = bm[name] or {}
         c = cm[name] or {}
+        # An empty dict is not evidence of parity: a candidate that silently
+        # dropped a slice's metric must fail closed instead of passing the loop
+        # below (which only iterates baseline keys).
+        if not b:
+            failures.append({"slice": name, "reason": "empty baseline metrics"})
+            continue
+        if not c:
+            failures.append({"slice": name, "reason": "empty candidate metrics"})
+            continue
         detail: dict[str, dict] = {}
         for metric, bv in b.items():
             if not isinstance(bv, (int, float)):
@@ -153,6 +168,16 @@ def _self_test() -> int:
     missing = json.loads(json.dumps(good))
     del missing["metrics"]["stage_09"]
     assert evaluate(good, missing)["verdict"] == "regressed"
+
+    empty = json.loads(json.dumps(good))
+    empty["metrics"]["stage_09"] = {}
+    assert evaluate(good, empty)["verdict"] == "regressed"
+
+    other_component = json.loads(json.dumps(good))
+    other_component["component"] = "ui_head"
+    good_component = json.loads(json.dumps(good))
+    good_component["component"] = "indoor_policy"
+    assert evaluate(good_component, other_component)["verdict"] == "regressed"
     print("self-test ok")
     return 0
 

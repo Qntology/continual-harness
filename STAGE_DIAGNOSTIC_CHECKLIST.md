@@ -156,12 +156,18 @@ until the model set is complete, refit, unit-tested, and frozen.
 
 ## 7. Current known heuristic debt
 
-These are temporary control/perception guards, not proof of learned improvement:
+These are temporary control/perception guards, not proof of learned improvement. The cap is
+**5 active items** (`HARNESS_ISOLATION_CONTRACT.md` section 6). Every new guard needs an ID,
+owner layer, blast radius and replacement/expiry condition; delete the entry when retired.
 
-- `dialog_should_sidestep` turn thresholds
-- `unbox_should_press_b` one-attempt threshold
-- shop/service geometry guards
-- any watchdog thresholds (automatic watchdog is disabled)
+| ID | Current temporary guard | Owner layer | Blast radius | Replacement / expiry condition |
+|---|---|---|---|---|
+| HD-01 | `dialog_should_sidestep` turn threshold | L0 → L1 | Real visual-only dialog/cutscenes across stages | Delete after the T1 Gumbel noise-band gate (`gumbel_max_sd`) plus front-facing structure check and UI hard-negative distillation pass |
+| HD-02 | `unbox_should_press_b` one-attempt threshold | L1 | Nested modals and non-battle choice prompts | Replace with L0 modal-family calibrated confidence and a 1-hop post-frame hash check |
+| HD-03 | Shop/service counter geometry guard (walkable tile check) | L2 (T4) | Rooftop stalls / non-standard counter layouts | Absorb into Porymap interaction-script metadata and the T4 real-demand/counter partial matrix |
+| HD-04 | `entry_warp_cooldown` 12-step suppression | L2 (T3) | Rooms that set a flag and must exit immediately after entry | Replace with `(map_id, component_id, progress_epoch)` scoped Ledger release on epoch advance |
 
-They must be replaced by continuous SDS signals, better perception models, or validated
-abstention before being described as policy improvement.
+Automatic vision watchdogs are disabled; any manually introduced watchdog threshold must be
+registered here as a new debt item before merge. These guards must be replaced by continuous
+SDS signals, better perception models, or validated abstention before being described as policy
+improvement.

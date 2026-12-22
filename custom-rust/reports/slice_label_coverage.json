@@ -1,0 +1,102 @@
+{
+  "schema": "slice-label-audit/1",
+  "required_slices": [
+    "stage_01",
+    "stage_02",
+    "stage_03",
+    "stage_04",
+    "stage_05",
+    "stage_06",
+    "stage_07",
+    "stage_08",
+    "stage_09",
+    "visual_only_no_ram_dlg",
+    "bright_floor_field",
+    "multi_floor_warp",
+    "service_counter_mart_heal",
+    "gym_switch_barrier"
+  ],
+  "components": {
+    "indoor_policy": {
+      "component": "indoor_policy",
+      "stage_counts": {
+        "stage_02": 97,
+        "stage_03": 84,
+        "stage_04": 161,
+        "stage_05": 155,
+        "stage_06": 176,
+        "stage_07": 144,
+        "stage_08": 86,
+        "stage_09": 326
+      },
+      "untagged_rows": 0,
+      "vulnerability_counts": {},
+      "missing_stage_slices": [
+        "stage_01"
+      ],
+      "missing_vulnerability_slices": [
+        "visual_only_no_ram_dlg",
+        "bright_floor_field",
+        "multi_floor_warp",
+        "service_counter_mart_heal",
+        "gym_switch_barrier"
+      ],
+      "ready_for_phase_3_5": false,
+      "reason": "vulnerability slices have no per-sample tags; missing stage slices listed"
+    },
+    "jev_head_student": {
+      "component": "jev_head_student",
+      "stage_counts": {
+        "stage_01": 155,
+        "stage_02": 182,
+        "stage_03": 109,
+        "stage_04": 117,
+        "stage_05": 115,
+        "stage_06": 112,
+        "stage_07": 135,
+        "stage_08": 122,
+        "stage_09": 131
+      },
+      "untagged_rows": 374,
+      "vulnerability_counts": {},
+      "missing_stage_slices": [],
+      "missing_vulnerability_slices": [
+        "visual_only_no_ram_dlg",
+        "bright_floor_field",
+        "multi_floor_warp",
+        "service_counter_mart_heal",
+        "gym_switch_barrier"
+      ],
+      "ready_for_phase_3_5": false,
+      "reason": "vulnerability slices have no per-sample tags; missing stage slices listed"
+    },
+    "ui_head": {
+      "component": "ui_head",
+      "stage_counts": {
+        "stage_01": 49,
+        "stage_02": 80,
+        "stage_03": 31,
+        "stage_04": 82,
+        "stage_05": 106,
+        "stage_06": 131,
+        "stage_07": 117,
+        "stage_08": 1338
+      },
+      "untagged_rows": 0,
+      "vulnerability_counts": {},
+      "missing_stage_slices": [
+        "stage_09"
+      ],
+      "missing_vulnerability_slices": [
+        "visual_only_no_ram_dlg",
+        "bright_floor_field",
+        "multi_floor_warp",
+        "service_counter_mart_heal",
+        "gym_switch_barrier"
+      ],
+      "ready_for_phase_3_5": false,
+      "reason": "vulnerability slices have no per-sample tags; missing stage slices listed"
+    }
+  },
+  "all_ready": false
+}
