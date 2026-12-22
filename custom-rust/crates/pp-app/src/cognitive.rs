@@ -357,6 +357,30 @@ impl CognitiveManager {
         });
     }
 
+    /// Called when a milestone/capability epoch advances. A map target selected
+    /// by JEV remains valid across the epoch boundary (and is often the exact
+    /// objective the new epoch unlocks); clearing it on the frame the target
+    /// becomes reachable made the pilot bounce at a border and lose the target.
+    /// Keep GOTO_MAP, restart its hop-progress watchdog, and drop only transient
+    /// advisory subgoals. YES/NO modal subgoals were already kept.
+    pub fn on_milestone_epoch(&mut self, step: u64) {
+        let keep = self
+            .active
+            .as_ref()
+            .is_some_and(|sg| sg.goal_type == "YES_OR_NO" || sg.goal_type == "GOTO_MAP");
+        if !keep {
+            self.active = None;
+            return;
+        }
+        if let Some(sg) = self.active.as_mut() {
+            if sg.goal_type == "GOTO_MAP" {
+                sg.last_d_macro = 99;
+                sg.last_progress_step = step;
+                sg.hop_budget_steps = 220;
+            }
+        }
+    }
+
     pub fn query(
         &mut self,
         step: u64,
@@ -811,5 +835,36 @@ mod tests {
         let (boost_rec, target_rec) = cm.sds_row_bias(30, "MAP_A", 0.0, false, &arenas, false, 1);
         assert!(boost_rec[5] > 0.0);
         assert_eq!(target_rec.as_deref(), Some("MAP_B"));
+    }
+
+    #[test]
+    fn milestone_epoch_keeps_goto_map_target_and_restarts_hop_watchdog() {
+        let mut cm = CognitiveManager::new(None);
+        let arenas = HashSet::new();
+        let mut disc = HashSet::new();
+        disc.insert("MAP_C".into());
+        cm.set_active_subgoal(100, "GOTO_MAP:MAP_C".into(), 0.95, 3, &disc);
+        cm.active.as_mut().unwrap().allow_macro_target = true;
+        let (_, target) = cm.sds_row_bias(110, "MAP_A", 0.0, false, &arenas, false, 3);
+        assert_eq!(target.as_deref(), Some("MAP_C"));
+
+        cm.on_milestone_epoch(200);
+        let sg = cm.active.as_ref().expect("GOTO_MAP target must survive epoch advance");
+        assert_eq!(sg.target_map.as_deref(), Some("MAP_C"));
+        assert_eq!(sg.last_d_macro, 99);
+        assert_eq!(sg.last_progress_step, 200);
+        assert_eq!(sg.hop_budget_steps, 220);
+        // The target is still exported after the epoch boundary.
+        let (boost, target) = cm.sds_row_bias(210, "MAP_A", 0.0, false, &arenas, false, 1);
+        assert!(boost[5] > 0.0);
+        assert_eq!(target.as_deref(), Some("MAP_C"));
+
+        // Transient advisory subgoals are dropped; modal YES/NO is kept.
+        cm.set_active_subgoal(220, "SWEEP_ROOM".into(), 0.95, 3, &disc);
+        cm.on_milestone_epoch(230);
+        assert!(cm.active.is_none());
+        cm.set_active_subgoal(240, "YES".into(), 0.95, 2, &disc);
+        cm.on_milestone_epoch(250);
+        assert!(cm.active.is_some());
     }
 }

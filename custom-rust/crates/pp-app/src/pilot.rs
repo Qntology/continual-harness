@@ -3075,14 +3075,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
             self.shop_buys_this_visit = 0;
             self.room_live_npc_talks.clear();
             self.menu_sds.reset();
-            if self
-                .cognitive
-                .active
-                .as_ref()
-                .is_some_and(|sg| sg.goal_type != "YES_OR_NO")
-            {
-                self.cognitive.active = None;
-            }
+            self.cognitive.on_milestone_epoch(self.steps);
         }
         let mut st = self.client.get_state()?;
         // Refresh the rotating-gate orientations from VAR_TEMP_0..3
@@ -3735,7 +3728,45 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                         // Dialog ended with the player pushed back exactly
                         // one tile: the tile in front was a scripted barrier
                         // (e.g. Route111's vicious sandstorm push-back).
-                        if (x, y) == (bx - dx, by - dy) {
+                        // Do NOT mark a map-edge border transition as a
+                        // permanent barrier: a visual-only dialog false
+                        // positive at a town/route border previously marked
+                        // interior tiles and blocked every return path.
+                        let map_w = st
+                            .pointer("/map/porymap/dimensions/width")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(0) as i32;
+                        let map_h = st
+                            .pointer("/map/porymap/dimensions/height")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(0) as i32;
+                        let front_x = bx + dx;
+                        let front_y = by + dy;
+                        let front_on_map_boundary = map_w > 0
+                            && map_h > 0
+                            && (front_x <= 0
+                                || front_y <= 0
+                                || front_x >= map_w - 1
+                                || front_y >= map_h - 1);
+                        if std::env::var_os("PP_NAV_DEBUG").is_some() {
+                            eprintln!(
+                                "[SCRIPT_BARRIER_DBG step={} map={} old=({},{}) dir={:?} new=({},{}) front=({},{}) dims={}x{} boundary={} pushback={}]",
+                                self.steps,
+                                cur_loc_key,
+                                bx,
+                                by,
+                                ddir,
+                                x,
+                                y,
+                                front_x,
+                                front_y,
+                                map_w,
+                                map_h,
+                                front_on_map_boundary,
+                                (x, y) == (bx - dx, by - dy)
+                            );
+                        }
+                        if !front_on_map_boundary && (x, y) == (bx - dx, by - dy) {
                             self.graph.mark_script_barrier(&cur_loc_key, bx, by);
                             self.graph.active_goal = None;
                         }
@@ -5121,6 +5152,40 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                 .map_or(99, |tm| {
                     self.graph.bfs_hops_to_pred(&map.map_key, |k| k == tm)
                 });
+            if std::env::var_os("PP_NAV_DEBUG").is_some() {
+                if let Some(sg) = self.cognitive.active.as_ref() {
+                    if sg.goal_type == "GOTO_MAP"
+                        && (cur_d_macro >= 99 || cur_d_macro != sg.last_d_macro)
+                    {
+                        let edges = self
+                            .graph
+                            .edges
+                            .get(&map.map_key)
+                            .map(|es| {
+                                es.iter()
+                                    .map(|e| {
+                                        (
+                                            e.dest_key.clone(),
+                                            self.graph.blocked_edges.contains(&e.edge_id),
+                                        )
+                                    })
+                                    .collect::<Vec<_>>()
+                            })
+                            .unwrap_or_default();
+                        eprintln!(
+                            "[MACRO_DEBUG step={} map={} target={:?} d_macro={} last_d={} age={} budget={} edges={:?}]",
+                            self.steps,
+                            map.map_key,
+                            sg.target_map,
+                            cur_d_macro,
+                            sg.last_d_macro,
+                            self.steps.saturating_sub(sg.last_progress_step),
+                            sg.hop_budget_steps,
+                            edges
+                        );
+                    }
+                }
+            }
             let (mut row_boost, cog_macro_target) = self.cognitive.sds_row_bias(
                 self.steps,
                 &map.map_key,

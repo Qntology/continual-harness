@@ -1104,6 +1104,10 @@ pub struct DynamicWorldGraph {
     pub key_aliases: HashMap<String, String>,
     pub service_maps: HashSet<String>,
     pub cleared_minor_rooms: HashSet<String>,
+    /// Previously visited, non-service indoor rooms large enough to hold a
+    /// story/capability objective. A milestone epoch may re-open these as
+    /// low-priority cognitive candidates once; tiny houses are never reopened.
+    pub reopenable_rooms: HashSet<String>,
     pub empty_exit_counts: HashMap<String, u8>,
     pub epoch_exhausted_rooms: HashSet<String>,
     pub wall_swept_maps: HashSet<String>,
@@ -1210,6 +1214,7 @@ impl DynamicWorldGraph {
             key_aliases: HashMap::new(),
             service_maps: HashSet::new(),
             cleared_minor_rooms: HashSet::new(),
+            reopenable_rooms: HashSet::new(),
             empty_exit_counts: HashMap::new(),
             epoch_exhausted_rooms: HashSet::new(),
             wall_swept_maps: HashSet::new(),
@@ -1711,6 +1716,24 @@ impl DynamicWorldGraph {
             && !is_open_passthrough
             && (map.connections.is_empty() || (reachable_borders <= 1 && reachable_warps == 0))
         {
+            let walkable_area = map
+                .grid
+                .iter()
+                .flatten()
+                .filter(|&&c| LiveMapData::is_walkable_tile(c))
+                .count();
+            // A milestone advance may make a previously visited public room
+            // (lab, hall, multi-floor facility) relevant again. Do not reopen
+            // tiny dead-end houses: they caused a reopened-house macro loop in
+            // a full replay. This is structural (room area + connections),
+            // never a map-name check.
+            if map.connections.is_empty()
+                && !map.has_service_counter()
+                && !self.is_arena_map(map)
+                && walkable_area > 110
+            {
+                self.reopenable_rooms.insert(map.map_key.clone());
+            }
             let has_pending = map.real_objects().iter().any(|o| {
                 let key = Self::obj_key(&map.map_key, o);
                 if self.interacted_keys.contains(&key)
@@ -1741,12 +1764,6 @@ impl DynamicWorldGraph {
                     .iter()
                     .any(|w| Self::is_unexplored_dest(&LiveMapData::canonical_key(&w.dest_map)));
                 let has_frontier = self.cur_map_has_frontier(map);
-                let walkable_area = map
-                    .grid
-                    .iter()
-                    .flatten()
-                    .filter(|&&c| LiveMapData::is_walkable_tile(c))
-                    .count();
                 if map.connections.is_empty()
                     && !map.has_service_counter()
                     && !self.is_arena_map(map)
@@ -3065,10 +3082,21 @@ impl DynamicWorldGraph {
             let has_unvisited = self.has_unvisited_neighbor(k);
             let is_fresh_pending = self.pending_object_maps.contains(k) && vc <= 2;
             let is_open_frontier = self.open_frontier_maps.contains(k);
+            // A milestone epoch is a capability/story advance. Maps visited
+            // before this epoch may now contain the new objective (for example
+            // a previously visited lab/town that was not worth revisiting
+            // before the advance). Re-open them as low-priority cognitive
+            // candidates once per epoch; visiting them marks epoch_visited and
+            // they drop out again. This is domain-neutral: no map name or
+            // stage id is consulted.
+            let reopened_this_epoch = self.epoch > 0
+                && !self.epoch_visited.contains(k)
+                && self.reopenable_rooms.contains(k);
             let is_unfinished_arena = (self.arena_maps.contains(k)
                 || self.arena_retreat_maps.contains(k))
                 && !self.completed_map_keys.contains(k);
             if vc > 0
+                && !reopened_this_epoch
                 && !has_unvisited
                 && !is_fresh_pending
                 && !is_open_frontier
@@ -4271,6 +4299,57 @@ mod warp_tests_2 {
         assert!(ranked.contains(&"ROUTE".to_string()));
         assert!(ranked.contains(&"ARENA".to_string()));
         assert!(ranked.contains(&"FRESH".to_string()));
+    }
+
+    #[test]
+    fn milestone_epoch_reopens_previously_visited_story_room_for_cognitive_planning() {
+        let warp = |to: &str| DynamicEdge {
+            edge_id: format!("w->{to}"),
+            dest_key: to.to_string(),
+            kind: DynamicEdgeKind::Warp { x: 1, y: 1 },
+        };
+        let mut g = DynamicWorldGraph::new();
+        g.edges
+            .insert(
+                "TOWN".into(),
+                vec![warp("OLD_HOUSE"), warp("TINY_HOUSE"), warp("ROUTE")],
+            );
+        g.edges
+            .insert("OLD_HOUSE".into(), vec![warp("TOWN")]);
+        g.edges
+            .insert("TINY_HOUSE".into(), vec![warp("TOWN")]);
+        g.edges
+            .insert("ROUTE".into(), vec![warp("TOWN"), warp("NEWAREA")]);
+        g.edges.insert("NEWAREA".into(), vec![warp("ROUTE")]);
+        g.visit_counts.insert("TOWN".into(), 3);
+        g.visit_counts.insert("OLD_HOUSE".into(), 3);
+        g.visit_counts.insert("TINY_HOUSE".into(), 3);
+        g.visit_counts.insert("ROUTE".into(), 1);
+
+        // Before any milestone epoch, a visited dead-end room stays hidden
+        // (existing anti-loop behavior).
+        let before = g.rank_cognitive_candidates("TOWN", false, 20, 8);
+        assert!(!before.contains(&"OLD_HOUSE".to_string()), "{before:?}");
+
+        // A milestone/capability advance reopens maps not yet visited in the
+        // new epoch so JEV can choose a previously visited story location.
+        g.epoch = 4;
+        g.epoch_visited.insert("TOWN".into());
+        g.reopenable_rooms.insert("OLD_HOUSE".into());
+        let reopened = g.rank_cognitive_candidates("TOWN", false, 20, 8);
+        assert!(
+            reopened.contains(&"OLD_HOUSE".to_string()),
+            "epoch advance must re-open previously visited rooms: {reopened:?}"
+        );
+        assert!(
+            !reopened.contains(&"TINY_HOUSE".to_string()),
+            "a tiny dead-end house must never be reopened: {reopened:?}"
+        );
+
+        // Once revisited in this epoch, it drops out again.
+        g.epoch_visited.insert("OLD_HOUSE".into());
+        let after_visit = g.rank_cognitive_candidates("TOWN", false, 20, 8);
+        assert!(!after_visit.contains(&"OLD_HOUSE".to_string()), "{after_visit:?}");
     }
 
     #[test]

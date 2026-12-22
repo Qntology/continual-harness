@@ -1719,3 +1719,56 @@ badges=8, steps=1307, wall=158.1s, wd=0, battles_seen=1.
   candidates only (the earlier Unit-RMS attempt regressed 11 pinned SDS tests);
   no synthetic model artifact changed. W3 validation continues with the
   existing frozen set; model retraining requires new vulnerability-slice data.
+
+## 2026-12-22 10:05 KST — Group A Stage 01: epoch-reopen candidate ranking
+
+- **Root cause (not a phantom object).** Latest debug replay
+  `20261222_0815_stage01_dbg` reaches Route 103 and wins the rival battle
+  (`has_pokedex=false`), then loops Oldale/Route103. At step 5312 the cognitive
+  options are only `ADVANCE_FRONTIER`, `GOTO_MAP:OLDALETOWNHOUSE1`,
+  `GOTO_MAP:ROUTE102`; Birch Lab is not offered. JEV training data has the
+  exact post-rival `OLDALETOWN` examples with
+  `GOTO_MAP:LITTLEROOTTOWNPROFESSORBIRCHSLAB` as gold. An offline `/plan` probe
+  on the frozen JEV model changes the choice from `OLDALETOWNHOUSE1` (0.838)
+  to Birch Lab (0.881) as soon as the option is present.
+- **Fix (`world_nav.rs`, domain-neutral).** `rank_cognitive_candidates` now
+  re-opens previously visited, large non-service indoor rooms once per
+  milestone epoch (`epoch > 0`, not yet in `epoch_visited`), at tier 3.
+  `reopenable_rooms` is structural (walkable area > 110, no map connections);
+  tiny houses are never reopened. First attempts that reopened all visited
+  houses caused a reopened-house macro loop, so the guard was added and
+  regression-tested. No stage id / map name / coordinate is consulted.
+- **Verification in progress.** `pp-app` 173/173, `pp-types` 12/12. Full Track D
+  replay from `00_init` is running (`20261222_1025_stage01_epoch_reopen_guard2`);
+  earlier partial replays are retained as negative evidence and are not
+  counted as passes.
+
+## 2026-12-22 11:50 KST — Group A Stage 01 mid-review checkpoint
+
+- **GOTO_MAP target persistence fixed.** `MACRO_DEBUG` showed the active Birch
+  Lab target was cleared on the same frame a milestone epoch advanced.
+  `CognitiveManager::on_milestone_epoch` now keeps a GOTO_MAP subgoal, resets
+  its hop watchdog, and drops only transient advisories. Regression test added.
+- **False script barriers fixed at the border.** `SDS_CANDS` showed the
+  Littleroot candidate count collapsing from 7 to 1 after a visual-only dialog
+  false positive marked `(10,1)/(11,1)` as permanent barriers. The pushback
+  heuristic now skips a front tile on the map boundary; dimensions are read
+  from `/map/porymap/dimensions` (the trace's synthesized `map.dimensions` is
+  not in raw `/state`). Short replay `20261222_1205_stage01_barrierdbg2`
+  confirmed `dims=20x20 boundary=true sbar=0` and 7 candidates preserved.
+- **Latest finding — candidate generation is no longer the immediate blocker.**
+  Replay `20261222_stage01_rankdbg` shows `reopenable_rooms` contains
+  `LITTLEROOTTOWNPROFESSORBIRCHSLAB` and it is not in `service_maps`; however
+  epoch 15 already has it in `epoch_visited` because the pilot visited it from
+  steps 1393–2025. COG options at step 3072 are only `ADVANCE_FRONTIER` and
+  `HEAL_AT_CENTER` because the reopened map is already epoch-visited. During
+  the lab visit the pilot interacted with Birch at (6,4) and pressed A twice,
+  but the screen stayed `field_overworld`, it sidestepped, and
+  `has_pokedex` remained false. **Next hypothesis (L0→L1): the post-rival
+  Birch dialogue is not completed because the dialog is not perceived /
+  advanced enough, not because the map target is missing.**
+- **Not PASS yet.** No Stage 01 Track D PASS; official counts remain
+  stage_02=1, stage_03=1 (2/9). Track R was not reset or rerun. W2 models are
+  unchanged. Temporary `MACRO_DEBUG` / `SCRIPT_BARRIER_DBG` prints remain
+  gated behind `PP_NAV_DEBUG`; the heavy COG_RANK dump was removed before this
+  checkpoint commit.
