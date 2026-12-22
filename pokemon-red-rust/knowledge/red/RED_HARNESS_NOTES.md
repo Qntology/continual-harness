@@ -89,8 +89,8 @@ S=stairs/warp I=item N=NPC(blocked)`.)
   OCR/dialog state differently.
 - **Milestones**: 49 Red milestones in 12 phases (see below) vs Emerald's
   `CANONICAL_GYM1_MILESTONES`.
-- **ROM/state**: server expects `PokemonRed-GBC/pokered.gbc`; ROM is currently
-  missing in this workspace, only savestates are present.
+- **ROM/state**: server expects `PokemonRed-GBC/pokered.gbc` (git-ignored; bring
+  your own clean US/EU ROM).
 
 ## Milestones and phases
 
@@ -119,7 +119,8 @@ same shape as `LiveMapData::canonical_key`).
 
 ## Benchmark splits
 
-`PokemonRed-GBC/splits/red_splits.json` defines two splits:
+`PokemonRed-GBC/splits/red_splits.json` defines eleven splits up to the Hall of
+Fame (see `pokemon-rust-benchmark/stage_08_live_pass.md`). The first two:
 `00_init` (requires `GAME_RUNNING`, `PALLET_TOWN`, `OAKS_LAB`,
 `STARTER_OBTAINED`) and `01_starter` (requires `ROUTE_1` through
 `BOULDER_BADGE`), each with `max_iters: 3200`. See

@@ -17,3 +17,4 @@ record) in this directory.
 | 05 | Build, unit/mock tests, live Red benchmark + records | completed (live blocked: ROM missing) |
 | 06 | ROM validation + boot check with the supplied clean ROM | completed |
 | 07 | Live Red benchmark attempts + RedPilot fixes | completed (live not completed: 00_init partial, queue timeout at OaksLab dialog) |
+| 08 | Turbo server, world planner, live Red pass | completed (live 11/11; see stage_08_live_pass.md) |

@@ -9,6 +9,7 @@ mod macro_planner;
 mod pilot;
 mod red_data;
 mod red_pilot;
+mod red_world;
 mod rotating_gate;
 mod rotating_puzzle;
 mod sds_nav;
@@ -99,6 +100,18 @@ enum Cmd {
         repo: PathBuf,
         #[arg(long)]
         stage: Option<String>,
+        /// Idle frames after loading a split; shifts the game's random numbers.
+        #[arg(long, default_value_t = 0)]
+        offset_frames: u32,
+        /// Save the end state of a passed split where its manifest entry says.
+        #[arg(long, default_value_t = false)]
+        save_next: bool,
+        /// Split manifest (default: PokemonRed-GBC/splits/red_splits.json).
+        #[arg(long)]
+        manifest: Option<PathBuf>,
+        /// Report path (default: pokemon-red-rust/reports/red_rom_benchmark_report.json).
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
     Track2Speedrun {
         #[arg(long, default_value = "http://127.0.0.1:8000")]
@@ -615,8 +628,8 @@ fn run() -> Result<i32> {
                 )
             }
         }
-        Cmd::RedSplits { url, repo, stage } => {
-            pilot::run_red_splits(&url, &repo, stage.as_deref())
+        Cmd::RedSplits { url, repo, stage, offset_frames, save_next, manifest, out } => {
+            pilot::run_red_splits(&url, &repo, stage.as_deref(), offset_frames, save_next, manifest, out)
         }
         Cmd::Track2Speedrun {
             url,

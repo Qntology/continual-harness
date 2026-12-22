@@ -25,9 +25,8 @@ Starting savestates for the Red `red-splits` harness loop. The manifest is
 - `00_init`: `GAME_RUNNING`, `PALLET_TOWN`, `OAKS_LAB`, `STARTER_OBTAINED` (max 3200 iterations).
 - `01_starter`: `ROUTE_1`, `VIRIDIAN_CITY`, `ROUTE_2`, `VIRIDIAN_FOREST`, `PEWTER_CITY`, `PEWTER_GYM`, `BOULDER_BADGE` (max 3200 iterations).
 
-## Adding more splits
+## Later splits
 
-More splits require real mid-game savestates captured from an actual run
-(`GAME_RUNNING` onward through the remaining phases). A ROM
-(`PokemonRed-GBC/pokered.gbc`) is currently missing, so new states cannot be
-generated here yet; do not fabricate or synthesize split states.
+`03_cerulean` to `11_league` start from states saved by the pilot itself at the
+end of the previous split (`tools/run_red_benchmark.py --save-next`). None is
+synthesized. `red_full_game.json` plays the whole story from `00_init` instead.

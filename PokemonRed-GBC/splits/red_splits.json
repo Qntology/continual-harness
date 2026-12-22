@@ -5,14 +5,147 @@
     {
       "name": "00_init",
       "state": "PokemonRed-GBC/splits/00_init/00_init.state",
-      "required": ["GAME_RUNNING", "PALLET_TOWN", "OAKS_LAB", "STARTER_OBTAINED"],
+      "required": [
+        "GAME_RUNNING",
+        "PALLET_TOWN",
+        "OAKS_LAB",
+        "STARTER_OBTAINED"
+      ],
       "max_iters": 3200
     },
     {
       "name": "01_starter",
       "state": "PokemonRed-GBC/splits/01_starter/01_starter.state",
-      "required": ["ROUTE_1", "VIRIDIAN_CITY", "ROUTE_2", "VIRIDIAN_FOREST", "PEWTER_CITY", "PEWTER_GYM", "BOULDER_BADGE"],
-      "max_iters": 3200
+      "required": [
+        "ROUTE_1",
+        "VIRIDIAN_CITY",
+        "ROUTE_2",
+        "VIRIDIAN_FOREST",
+        "PEWTER_CITY",
+        "PEWTER_GYM",
+        "BOULDER_BADGE"
+      ],
+      "max_iters": 3200,
+      "save_next": "PokemonRed-GBC/splits/03_cerulean/03_cerulean.state"
+    },
+    {
+      "name": "03_cerulean",
+      "state": "PokemonRed-GBC/splits/03_cerulean/03_cerulean.state",
+      "guide_from": "cross_mountain_fossil",
+      "required": [
+        "ROUTE_3",
+        "MT_MOON",
+        "CERULEAN_CITY",
+        "CERULEAN_GYM",
+        "CASCADE_BADGE"
+      ],
+      "max_iters": 12000,
+      "save_next": "PokemonRed-GBC/splits/04_vermilion/04_vermilion.state"
+    },
+    {
+      "name": "04_vermilion",
+      "state": "PokemonRed-GBC/splits/04_vermilion/04_vermilion.state",
+      "guide_from": "reach_vermilion",
+      "required": [
+        "ROUTE_5",
+        "VERMILION_CITY",
+        "SS_ANNE",
+        "VERMILION_GYM",
+        "THUNDER_BADGE"
+      ],
+      "max_iters": 12000,
+      "save_next": "PokemonRed-GBC/splits/05_lavender/05_lavender.state"
+    },
+    {
+      "name": "05_lavender",
+      "state": "PokemonRed-GBC/splits/05_lavender/05_lavender.state",
+      "guide_from": "reach_lavender",
+      "required": [
+        "ROUTE_9",
+        "ROCK_TUNNEL",
+        "LAVENDER_TOWN"
+      ],
+      "max_iters": 12000,
+      "save_next": "PokemonRed-GBC/splits/06_celadon/06_celadon.state"
+    },
+    {
+      "name": "06_celadon",
+      "state": "PokemonRed-GBC/splits/06_celadon/06_celadon.state",
+      "guide_from": "reach_celadon",
+      "required": [
+        "CELADON_CITY",
+        "CELADON_GYM",
+        "RAINBOW_BADGE",
+        "ROCKET_HIDEOUT",
+        "POKEMON_TOWER"
+      ],
+      "max_iters": 12000,
+      "save_next": "PokemonRed-GBC/splits/07_fuchsia/07_fuchsia.state"
+    },
+    {
+      "name": "07_fuchsia",
+      "state": "PokemonRed-GBC/splits/07_fuchsia/07_fuchsia.state",
+      "guide_from": "tower_top",
+      "required": [
+        "FUCHSIA_CITY",
+        "FUCHSIA_GYM",
+        "SOUL_BADGE"
+      ],
+      "max_iters": 12000,
+      "save_next": "PokemonRed-GBC/splits/08_saffron/08_saffron.state"
+    },
+    {
+      "name": "08_saffron",
+      "state": "PokemonRed-GBC/splits/08_saffron/08_saffron.state",
+      "guide_from": "buy_drink",
+      "required": [
+        "SAFFRON_CITY",
+        "SILPH_CO",
+        "SAFFRON_GYM",
+        "MARSH_BADGE"
+      ],
+      "max_iters": 12000,
+      "save_next": "PokemonRed-GBC/splits/09_cinnabar/09_cinnabar.state"
+    },
+    {
+      "name": "09_cinnabar",
+      "state": "PokemonRed-GBC/splits/09_cinnabar/09_cinnabar.state",
+      "guide_from": "reach_cinnabar",
+      "required": [
+        "CINNABAR_ISLAND",
+        "CINNABAR_GYM",
+        "VOLCANO_BADGE"
+      ],
+      "max_iters": 12000,
+      "save_next": "PokemonRed-GBC/splits/10_viridian/10_viridian.state"
+    },
+    {
+      "name": "10_viridian",
+      "state": "PokemonRed-GBC/splits/10_viridian/10_viridian.state",
+      "guide_from": "eighth_badge",
+      "required": [
+        "VIRIDIAN_GYM",
+        "EARTH_BADGE",
+        "ROUTE_23",
+        "VICTORY_ROAD"
+      ],
+      "max_iters": 12000,
+      "save_next": "PokemonRed-GBC/splits/11_league/11_league.state"
+    },
+    {
+      "name": "11_league",
+      "state": "PokemonRed-GBC/splits/11_league/11_league.state",
+      "guide_from": "boulder_1",
+      "required": [
+        "INDIGO_PLATEAU",
+        "ELITE_FOUR_LORELEI",
+        "ELITE_FOUR_BRUNO",
+        "ELITE_FOUR_AGATHA",
+        "ELITE_FOUR_LANCE",
+        "CHAMPION"
+      ],
+      "max_iters": 25000,
+      "guide_to_end": true
     }
   ]
 }

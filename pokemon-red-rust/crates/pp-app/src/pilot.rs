@@ -7386,17 +7386,23 @@ pub fn save_checkpoints(repo: &Path, cps: &[ObsCheckpoint]) -> Result<()> {
     Ok(())
 }
 
-pub fn run_red_splits(url: &str, repo: &Path, stage_filter: Option<&str>) -> Result<i32> {
+pub fn run_red_splits(
+    url: &str,
+    repo: &Path,
+    stage_filter: Option<&str>,
+    offset_frames: u32,
+    save_next: bool,
+    manifest: Option<std::path::PathBuf>,
+    out: Option<std::path::PathBuf>,
+) -> Result<i32> {
     let client = ContinualHarnessClient::new(url, GameTitle::Red);
     // Fail fast with Err (main exits 2) when the HTTP server is unreachable.
     client
         .health()
         .map_err(|e| anyhow::anyhow!("HTTP server unreachable at {url}: {e}"))?;
 
-    let manifest_path = repo
-        .join("PokemonRed-GBC")
-        .join("splits")
-        .join("red_splits.json");
+    let manifest_path =
+        manifest.unwrap_or_else(|| repo.join("PokemonRed-GBC").join("splits").join("red_splits.json"));
     let manifest_raw = std::fs::read_to_string(&manifest_path)
         .with_context(|| format!("read {}", manifest_path.display()))?;
     let manifest: Value = serde_json::from_str(&manifest_raw)
@@ -7454,9 +7460,23 @@ pub fn run_red_splits(url: &str, repo: &Path, stage_filter: Option<&str>) -> Res
         client.load_state(&state_rel)?;
         std::thread::sleep(std::time::Duration::from_millis(200));
 
-        let mut pilot = crate::red_pilot::RedPilot::new(&client);
+        if offset_frames > 0 {
+            client.post_action_timed(&[Button::Wait], "red_offset", None, Some(0), Some(offset_frames))?;
+            client.wait_queue_empty(45_000)?;
+        }
+
+        let mut pilot = crate::red_pilot::RedPilot::new(&client, repo)?;
         let t0 = Instant::now();
-        let passed = pilot.run_until(&name, &reqs, max_iters)?;
+        if let Some(id) = split["guide_from"].as_str() {
+            pilot.start_guide_at(id)?;
+        }
+        let passed = pilot.run_until(&reqs, split["guide_to_end"].as_bool().unwrap_or(false), max_iters)?;
+        if let Some(next) = split["save_next"].as_str().filter(|_| save_next && passed) {
+            if let Some(dir) = repo.join(next).parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            client.save_state(next)?;
+        }
         let elapsed_s = t0.elapsed().as_secs_f64();
         let in_game_s = pilot.total_frames as f64 / 60.0;
         let done = pilot.completed_set()?;
@@ -7497,6 +7517,7 @@ pub fn run_red_splits(url: &str, repo: &Path, stage_filter: Option<&str>) -> Res
             "passed": passed,
             "required": reqs_owned,
             "missing": missing,
+            "guide_finished": pilot.guide_finished(),
             "steps": pilot.steps,
             "battles_seen": pilot.battles_seen,
             "wall_clock_s": (elapsed_s * 100.0).round() / 100.0,
@@ -7520,12 +7541,12 @@ pub fn run_red_splits(url: &str, repo: &Path, stage_filter: Option<&str>) -> Res
         "stages_passed": passed_count,
         "stages_total": results.len(),
         "all_passed": all_ok,
+        "offset_frames": offset_frames,
         "stages": results,
     });
-    let out_path = repo
-        .join("pokemon-red-rust")
-        .join("reports")
-        .join("red_rom_benchmark_report.json");
+    let out_path = out.unwrap_or_else(|| {
+        repo.join("pokemon-red-rust").join("reports").join("red_rom_benchmark_report.json")
+    });
     if let Some(p) = out_path.parent() {
         std::fs::create_dir_all(p)?;
     }

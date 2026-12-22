@@ -141,3 +141,8 @@ pokemon-red-rust\target\release\raon-pokepilot.exe red-splits --url http://127.0
   after ~250 A presses with `error: queue wait timeout after 45000ms (len=0)`
   (exit 1).  No live report
   `pokemon-red-rust/reports/red_rom_benchmark_report.json` was produced.
+
+## Stage 08 update
+
+**Live status: 11/11 splits passed**, from the bedroom to the Hall of Fame. This supersedes the "NOT completed" status above. See
+[stage_08_live_pass.md](stage_08_live_pass.md).
