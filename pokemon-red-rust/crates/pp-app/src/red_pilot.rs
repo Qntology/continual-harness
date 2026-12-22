@@ -1,480 +1,283 @@
 //! State-only Pokemon Red harness loop.
 //!
 //! The Emerald vision/JEV models are trained on 240x160 GBA frames and are not
-//! valid on 160x144 Red frames, so this loop never loads `PilotModels`. It only
-//! consumes structured state (`/state`), Red map data (`/mcp/get_map_data`) and
-//! the server-side milestone tracker (`/milestones`).
-
-#![allow(dead_code)]
+//! valid on 160x144 Red frames, so this loop never loads `PilotModels`. It
+//! consumes structured state (`/state`, including the on-screen text rows added
+//! by `tools/red_fast_server.py`) and the server-side milestone tracker.
+//!
+//! Layers: battle/menu/dialog guards first, then recovery, training and the
+//! story step from `red_world`. No map, NPC or item name appears in this file.
 
 use crate::red_data::red_location_key;
+use crate::red_world::{delta, load_guide, missing_goods, stock_of, Hop, Live, Node, StoryStep, World, DIRS};
 use anyhow::Result;
 use pp_bridge::ContinualHarnessClient;
 use pp_types::Button;
 use serde_json::Value;
-use std::collections::{HashMap, HashSet, VecDeque};
-
-/// Red ASCII map glyphs the player can stand on / walk through.
-/// `N` (NPC) and `O` (pokeball item) are NOT walkable: the sprite blocks the
-/// tile. They are interaction targets only (stand adjacent, face, press A).
-/// (Live lesson: BFS that walked through `N` looped forever pressing DOWN
-/// into Mom at RedsHouse1f (5,3).)
-pub const RED_WALKABLE_CHARS: &str = ".~DI*";
-
-/// Red ASCII map glyphs that block movement.
-pub const RED_BLOCKED_CHARS: &str = "#tGW!CBU^P=T";
-
-/// Deterministic neighbour order used by BFS and adjacency scans.
-pub const DIRS: [(Button, i32, i32); 4] = [
-    (Button::Up, 0, -1),
-    (Button::Down, 0, 1),
-    (Button::Left, -1, 0),
-    (Button::Right, 1, 0),
-];
-
-/// Red walkability classification for an ASCII map glyph.
-/// Only the documented walkable glyphs are passable; everything else
-/// (including the explicitly blocked glyphs) is blocked.
-pub fn is_red_walkable(ch: char) -> bool {
-    RED_WALKABLE_CHARS.contains(ch)
-}
-
-/// Direction button for a unit delta, or `None` if not orthogonal.
-pub fn button_for_delta(dx: i32, dy: i32) -> Option<Button> {
-    match (dx, dy) {
-        (0, -1) => Some(Button::Up),
-        (0, 1) => Some(Button::Down),
-        (-1, 0) => Some(Button::Left),
-        (1, 0) => Some(Button::Right),
-        _ => None,
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RedObject {
-    pub x: i32,
-    pub y: i32,
-    pub sprite_name: String,
-}
-
-/// Minimal Red map model built from `POST /mcp/get_map_data`.
-#[derive(Debug, Clone, Default)]
-pub struct RedMap {
-    pub location: String,
-    pub grid: Vec<Vec<char>>,
-    pub width: i32,
-    pub height: i32,
-    pub player: (i32, i32),
-    pub warps: Vec<(i32, i32)>,
-    pub objects: Vec<RedObject>,
-}
-
-impl RedMap {
-    /// Parse a `/mcp/get_map_data` response defensively (missing fields never panic).
-    pub fn from_map_data(v: &Value) -> Option<Self> {
-        let grid_arr = v.get("grid")?.as_array()?;
-        if grid_arr.is_empty() {
-            return None;
-        }
-        let mut grid: Vec<Vec<char>> = Vec::with_capacity(grid_arr.len());
-        for row in grid_arr {
-            let Some(s) = row.as_str() else {
-                return None;
-            };
-            grid.push(s.chars().collect());
-        }
-        let height = grid.len() as i32;
-        let width = grid.iter().map(|r| r.len()).max().unwrap_or(0) as i32;
-        if width <= 0 || height <= 0 {
-            return None;
-        }
-        for row in &mut grid {
-            while (row.len() as i32) < width {
-                row.push('#');
-            }
-        }
-
-        let location = v
-            .get("location")
-            .and_then(|s| s.as_str())
-            .unwrap_or("")
-            .trim()
-            .to_string();
-
-        let px = v
-            .pointer("/player/x")
-            .or_else(|| v.pointer("/player_position/x"))
-            .and_then(|x| x.as_i64());
-        let py = v
-            .pointer("/player/y")
-            .or_else(|| v.pointer("/player_position/y"))
-            .and_then(|y| y.as_i64());
-        let mut player = match (px, py) {
-            (Some(x), Some(y)) => (x as i32, y as i32),
-            _ => (0, 0),
-        };
-        let in_bounds = |x: i32, y: i32| x >= 0 && y >= 0 && x < width && y < height;
-        if px.is_none() || py.is_none() || !in_bounds(player.0, player.1) {
-            if let Some(p) = find_player_marker(&grid) {
-                player = p;
-            }
-        }
-
-        let warp_arr = v
-            .get("warps")
-            .and_then(|a| a.as_array())
-            .or_else(|| v.get("warp_events").and_then(|a| a.as_array()));
-        let warps = warp_arr
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|w| {
-                        let x = w.get("x")?.as_i64()? as i32;
-                        let y = w.get("y")?.as_i64()? as i32;
-                        Some((x, y))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-
-        let objects = v
-            .get("objects")
-            .and_then(|a| a.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|o| {
-                        let x = o.get("x")?.as_i64()? as i32;
-                        let y = o.get("y")?.as_i64()? as i32;
-                        let sprite_name = o
-                            .get("sprite_name")
-                            .or_else(|| o.get("sprite"))
-                            .and_then(|s| s.as_str())
-                            .unwrap_or("")
-                            .to_string();
-                        Some(RedObject { x, y, sprite_name })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-
-        Some(Self {
-            location,
-            grid,
-            width,
-            height,
-            player,
-            warps,
-            objects,
-        })
-    }
-
-    pub fn in_bounds(&self, x: i32, y: i32) -> bool {
-        x >= 0 && y >= 0 && x < self.width && y < self.height
-    }
-
-    pub fn cell(&self, x: i32, y: i32) -> Option<char> {
-        if !self.in_bounds(x, y) {
-            return None;
-        }
-        self.grid
-            .get(y as usize)
-            .and_then(|r| r.get(x as usize))
-            .copied()
-    }
-
-    pub fn is_walkable(&self, x: i32, y: i32) -> bool {
-        self.cell(x, y).map(is_red_walkable).unwrap_or(false)
-    }
-
-    pub fn warp_at(&self, pos: (i32, i32)) -> bool {
-        self.warps.contains(&pos)
-    }
-}
-
-fn find_player_marker(grid: &[Vec<char>]) -> Option<(i32, i32)> {
-    for (y, row) in grid.iter().enumerate() {
-        for (x, &ch) in row.iter().enumerate() {
-            if ch == 'I' {
-                return Some((x as i32, y as i32));
-            }
-        }
-    }
-    None
-}
-
-/// BFS result: distance and first direction from the start tile.
-#[derive(Debug, Clone, Default)]
-pub struct BfsReach {
-    pub dist: HashMap<(i32, i32), i32>,
-    pub first: HashMap<(i32, i32), Button>,
-}
-
-/// BFS over walkable tiles from `start` (start tile itself is always allowed).
-pub fn bfs_reachable(map: &RedMap, start: (i32, i32)) -> BfsReach {
-    let mut out = BfsReach::default();
-    if !map.in_bounds(start.0, start.1) {
-        return out;
-    }
-    let mut q: VecDeque<(i32, i32)> = VecDeque::new();
-    out.dist.insert(start, 0);
-    q.push_back(start);
-    while let Some((x, y)) = q.pop_front() {
-        let d = out.dist.get(&(x, y)).copied().unwrap_or(0);
-        for (btn, dx, dy) in DIRS {
-            let nx = x + dx;
-            let ny = y + dy;
-            if !map.is_walkable(nx, ny) {
-                continue;
-            }
-            if out.dist.contains_key(&(nx, ny)) {
-                continue;
-            }
-            out.dist.insert((nx, ny), d + 1);
-            let first = if (x, y) == start {
-                btn
-            } else {
-                out.first.get(&(x, y)).copied().unwrap_or(btn)
-            };
-            out.first.insert((nx, ny), first);
-            q.push_back((nx, ny));
-        }
-    }
-    out
-}
-
-/// First direction button to walk from `start` to `goal`, or `None` when the
-/// goal is unreachable (or equals the start tile).
-pub fn first_direction_to(map: &RedMap, start: (i32, i32), goal: (i32, i32)) -> Option<Button> {
-    if start == goal {
-        return None;
-    }
-    let reach = bfs_reachable(map, start);
-    reach.first.get(&goal).copied()
-}
-
-fn nearest_reachable(
-    map: &RedMap,
-    reach: &BfsReach,
-    candidates: impl Iterator<Item = (i32, i32)>,
-    exclude: &HashSet<(i32, i32)>,
-) -> Option<((i32, i32), Button)> {
-    // (dist, y, x) tie-break keeps goal selection deterministic.
-    let mut best: Option<(i32, i32, i32, (i32, i32), Button)> = None;
-    for pos in candidates {
-        if pos == map.player || exclude.contains(&pos) {
-            continue;
-        }
-        let Some(&dist) = reach.dist.get(&pos) else {
-            continue;
-        };
-        if dist <= 0 {
-            continue;
-        }
-        let Some(&btn) = reach.first.get(&pos) else {
-            continue;
-        };
-        let key = (dist, pos.1, pos.0);
-        let better = match best {
-            None => true,
-            Some((bd, by, bx, _, _)) => key < (bd, by, bx),
-        };
-        if better {
-            best = Some((dist, pos.1, pos.0, pos, btn));
-        }
-    }
-    best.map(|(_, _, _, pos, btn)| (pos, btn))
-}
-
-/// Choose the next movement goal:
-/// 1. nearest unvisited reachable walkable tile (frontier),
-/// 2. nearest reachable unused warp tile,
-/// 3. nearest reachable warp tile,
-/// 4. (when `force_warp`) frontier fallback if no warp is reachable.
-///
-/// `blacklist` holds recently failed goal tiles; `force_warp` is used when the
-/// pilot is stuck. Returns `(goal_tile, first_direction_button)`.
-pub fn pick_goal(
-    map: &RedMap,
-    reach: &BfsReach,
-    visited: &HashSet<(i32, i32)>,
-    blacklist: &HashSet<(i32, i32)>,
-    used_warps: &HashSet<(i32, i32)>,
-    force_warp: bool,
-) -> Option<((i32, i32), Button)> {
-    let frontier = || {
-        (0..map.height).flat_map(|y| (0..map.width).map(move |x| (x, y))).filter(|&(x, y)| {
-            map.is_walkable(x, y) && !visited.contains(&(x, y))
-        })
-    };
-    if !force_warp {
-        if let Some(g) = nearest_reachable(map, reach, frontier(), blacklist) {
-            return Some(g);
-        }
-    }
-    let unused_warps: Vec<(i32, i32)> = map
-        .warps
-        .iter()
-        .copied()
-        .filter(|w| !used_warps.contains(w))
-        .collect();
-    if let Some(g) = nearest_reachable(map, reach, unused_warps.into_iter(), blacklist) {
-        return Some(g);
-    }
-    if let Some(g) = nearest_reachable(map, reach, map.warps.iter().copied(), blacklist) {
-        return Some(g);
-    }
-    if force_warp {
-        return nearest_reachable(map, reach, frontier(), blacklist);
-    }
-    None
-}
-
-/// Gen1 door warps need a collision with the outward-facing direction while
-/// standing on the warp tile (ExtraWarpCheck function 1). Returns that
-/// outward direction when `pos` is on a map border, otherwise `None`.
-pub fn outward_direction(map: &RedMap, pos: (i32, i32)) -> Option<Button> {
-    if pos.1 >= map.height - 1 {
-        Some(Button::Down)
-    } else if pos.1 <= 0 {
-        Some(Button::Up)
-    } else if pos.0 <= 0 {
-        Some(Button::Left)
-    } else if pos.0 >= map.width - 1 {
-        Some(Button::Right)
-    } else {
-        None
-    }
-}
-
-/// Candidate buttons to press while standing on a warp tile: the outward
-/// direction first (Gen1 ExtraWarpCheck function 1), then every blocked
-/// direction (collision -> CheckWarpsCollision for door mats such as
-/// PalletTown (5,5)).
-pub fn warp_retry_directions(map: &RedMap, pos: (i32, i32)) -> Vec<Button> {
-    let mut out: Vec<Button> = Vec::new();
-    if let Some(d) = outward_direction(map, pos) {
-        out.push(d);
-    }
-    for (btn, dx, dy) in DIRS {
-        let nx = pos.0 + dx;
-        let ny = pos.1 + dy;
-        let blocked = !map.in_bounds(nx, ny) || !map.is_walkable(nx, ny);
-        if blocked && !out.contains(&btn) {
-            out.push(btn);
-        }
-    }
-    out
-}
-
-/// Battle signature: (player current_hp, opponent current_hp, sum of player move_pp).
-pub fn battle_signature_from_state(st: &Value) -> (i64, i64, i64) {
-    let bi = &st["game"]["battle_info"];
-    let battle_player = bi.get("player_pokemon").filter(|v| !v.is_null());
-    let party_lead = st["game"]["party"]
-        .as_array()
-        .or_else(|| st["player"]["party"].as_array())
-        .and_then(|a| a.first());
-    let player = battle_player.or(party_lead);
-    let player_hp = player
-        .and_then(|p| p.get("current_hp"))
-        .and_then(|v| v.as_i64())
-        .unwrap_or(0);
-    let pp_sum: i64 = player
-        .and_then(|p| p.get("move_pp"))
-        .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|x| x.as_i64()).sum())
-        .unwrap_or(0);
-    let opp_hp = bi
-        .get("opponent_pokemon")
-        .and_then(|p| p.get("current_hp"))
-        .and_then(|v| v.as_i64())
-        .unwrap_or(0);
-    (player_hp, opp_hp, pp_sum)
-}
-
-/// True when any party member still has HP > 0 (used for switch decisions when
-/// the active Pokemon has fainted).
-pub fn party_has_alive_member(st: &Value) -> bool {
-    st["game"]["party"]
-        .as_array()
-        .or_else(|| st["player"]["party"].as_array())
-        .map(|arr| {
-            arr.iter()
-                .any(|p| p["current_hp"].as_i64().unwrap_or(0) > 0)
-        })
-        .unwrap_or(false)
-}
-
-/// Deterministic state-only battle button policy.
-///
-/// * default: press A
-/// * signature unchanged >= 3 steps: Down then A
-/// * signature unchanged >= 6 steps: Right then A
-/// * active Pokemon fainted with a live bench member: A (or Down+A on odd
-///   unchanged counts) to pick a switch
-pub fn battle_decision(unchanged: u32, player_hp: i64, bench_alive: bool) -> Vec<Button> {
-    if player_hp == 0 && bench_alive {
-        if unchanged % 2 == 1 {
-            return vec![Button::Down, Button::A];
-        }
-        return vec![Button::A];
-    }
-    if unchanged >= 6 {
-        vec![Button::Right, Button::A]
-    } else if unchanged >= 3 {
-        vec![Button::Down, Button::A]
-    } else {
-        vec![Button::A]
-    }
-}
-
-/// Parse `GET /milestones` (`milestones[]` with `completed` bool and `name`/`id`)
-/// into the set of completed milestone names (same shape as `RustPilot::completed_set`).
-pub fn parse_completed_milestones(v: &Value) -> HashSet<String> {
-    let mut out = HashSet::new();
-    if let Some(arr) = v["milestones"].as_array() {
-        for item in arr {
-            if item["completed"].as_bool().unwrap_or(false) {
-                if let Some(name) = item["name"].as_str().or_else(|| item["id"].as_str()) {
-                    out.insert(name.to_string());
-                }
-            }
-        }
-    }
-    out
-}
-
-fn is_champion_from_state(st: &Value) -> bool {
-    if st["game"]["progress_context"]["is_champion"]
-        .as_bool()
-        .unwrap_or(false)
-    {
-        return true;
-    }
-    let flags = &st["game"]["progress_context"]["flags"];
-    if flags["is_champion"].as_bool().unwrap_or(false) {
-        return true;
-    }
-    if let Some(arr) = flags.as_array() {
-        if arr.iter().any(|v| v.as_str() == Some("is_champion")) {
-            return true;
-        }
-    }
-    false
-}
-
-#[derive(Debug, Default)]
-struct MapExploration {
-    visited: HashSet<(i32, i32)>,
-    interacted: HashSet<(i32, i32)>,
-    blacklist: HashSet<(i32, i32)>,
-    used_warps: HashSet<(i32, i32)>,
-}
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
 const MOVE_HOLD: u32 = 16;
 const MOVE_RELEASE: u32 = 12;
 const BTN_HOLD: u32 = 8;
 const BTN_RELEASE: u32 = 12;
 const QUEUE_WAIT_MS: u64 = 45_000;
+/// Consecutive walking tiles queued per decision when nothing can interrupt.
+const MAX_STRIDE: usize = 4;
+/// Refusals before an edge counts as blocked, and for how many steps it does.
+const REFUSALS_TO_BLOCK: u32 = 3;
+const BLOCK_STEPS: u64 = 24;
+/// Overworld HP fraction below which the pilot goes to heal.
+const HEAL_BELOW: f64 = 0.4;
+/// Wild battles are abandoned below this HP fraction.
+const FLEE_BELOW: f64 = 0.25;
+/// Presses queued to run through battle text in one decision.
+const TEXT_BURST: usize = 8;
+/// Waits queued after a map change, while the position still lags the map.
+const SETTLE_WAITS: usize = 5;
+/// Heal below `TOP_UP_BELOW` when a nurse is at most this many tiles away.
+const TOP_UP_BELOW: f64 = 0.8;
+const TOP_UP_REACH: usize = 40;
+/// Opens the locked doors drawn as `G`.
+const DOOR_KEY: &str = "CARD KEY";
+/// Field moves cannot be forgotten in this generation.
+const FIELD_MOVES: [&str; 5] = ["CUT", "FLY", "SURF", "STRENGTH", "FLASH"];
+/// Pushes on one warp tile before it is taken for a dud.
+const WARP_LIMIT: u32 = 12;
+/// Trainer battles: HP fraction below which medicine is used.
+const MEDICINE_BELOW: f64 = 0.35;
+const GRASS_COST: u32 = 6;
+
+/// Text rows of the visible screen (18 rows of 20 glyphs), cursor included.
+#[derive(Debug, Clone, Default)]
+pub struct Screen(Vec<Vec<char>>);
+
+impl Screen {
+    pub fn from_state(st: &Value) -> Self {
+        let rows = st["game"]["screen"].as_array().map(|a| a.as_slice()).unwrap_or(&[]);
+        Self(rows.iter().map(|r| r.as_str().unwrap_or("").chars().collect()).collect())
+    }
+    fn at(&self, row: usize, col: usize) -> char {
+        self.0.get(row).and_then(|r| r.get(col)).copied().unwrap_or(' ')
+    }
+    pub fn has_text_box(&self) -> bool {
+        (self.at(12, 0), self.at(12, 19), self.at(17, 0), self.at(17, 19)) == ('┌', '┐', '└', '┘')
+    }
+    fn text(&self) -> String {
+        self.0.iter().map(|r| r.iter().collect::<String>()).collect::<Vec<_>>().join("\n")
+    }
+    pub fn has(&self, needle: &str) -> bool {
+        self.text().contains(needle)
+    }
+    /// (row, col) of the active menu cursor.
+    pub fn cursor(&self) -> Option<(usize, usize)> {
+        self.0.iter().enumerate().find_map(|(y, r)| r.iter().position(|c| *c == '▶').map(|x| (y, x)))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BattleIntent {
+    Fight,
+    Flee,
+    /// Use this bag item on the active Pokemon.
+    Heal(&'static str),
+}
+
+/// Restoring items worth a turn, best first.
+const MEDICINE: [&str; 4] = ["FULL RESTORE", "MAX POTION", "HYPER POTION", "SUPER POTION"];
+
+fn medicine(st: &Value) -> Option<&'static str> {
+    MEDICINE.into_iter().find(|m| stock_of(st, m) > 0)
+}
+
+fn hp_fraction(mon: &Value) -> f64 {
+    mon["current_hp"].as_f64().unwrap_or(0.0) / mon["max_hp"].as_f64().unwrap_or(1.0).max(1.0)
+}
+
+fn foe_is_out(st: &Value) -> bool {
+    st["game"]["battle_info"]["opponent_pokemon"]["current_hp"].as_i64() == Some(0)
+}
+
+fn party(st: &Value) -> &[Value] {
+    st["game"]["party"].as_array().map(|a| a.as_slice()).unwrap_or(&[])
+}
+
+/// Repeat `minus`/`plus` to move a menu cursor from `from` to `to`.
+fn shift(from: usize, to: usize, minus: Button, plus: Button) -> Vec<Button> {
+    if from > to {
+        vec![minus; from - to]
+    } else {
+        vec![plus; to - from]
+    }
+}
+
+/// Index of the move to use, if any deals damage: the most plentiful one that
+/// surely finishes the foe, else the most damaging.
+pub fn best_move(world: &World, me: &Value, foe: &Value) -> Option<usize> {
+    let pp = |i: usize| me["move_pp"][i].as_i64().unwrap_or(0);
+    let value = |i: usize| world.move_value(me["moves"][i].as_str().unwrap_or(""), me, foe);
+    let hp = foe["current_hp"].as_f64().unwrap_or(f64::MAX);
+    let finishes = |i: &usize| {
+        let mv = me["moves"][*i].as_str().unwrap_or("");
+        pp(*i) > 0 && hp > 0.0 && world.sure_damage(mv, me, foe) >= hp && world.is_reliable(mv)
+    };
+    if let Some(i) = (0..4).filter(finishes).max_by_key(|i| (pp(*i), usize::MAX - i)) {
+        return Some(i);
+    }
+    (0..4).filter(|i| pp(*i) > 0 && value(*i) > 0.0).max_by(|a, b| value(*a).total_cmp(&value(*b)).then(b.cmp(a)))
+}
+
+/// Answer to a YES/NO box, or `None` when no such box is open.
+pub fn yes_no_answer(screen: &Screen) -> Option<Button> {
+    if !(screen.has("YES") && screen.has("NO")) || screen.cursor().is_none() {
+        return None;
+    }
+    // Naming, optional switches and overwriting a move are declined.
+    let declined = ["nickname", "change POK", "older move", "make room"];
+    Some(if declined.iter().any(|t| screen.has(t)) { Button::B } else { Button::A })
+}
+
+/// One press towards the menu entry whose row contains `label`, or A on it.
+/// Looks below when the entry is not visible yet.
+pub fn pick(screen: &Screen, label: &str) -> Vec<Button> {
+    let Some((row, col)) = screen.cursor() else { return vec![Button::A] };
+    let hit = |y: &usize| screen.0[*y].iter().skip(col + 1).collect::<String>().trim_start().starts_with(label);
+    match (0..screen.0.len()).find(hit) {
+        Some(y) if y == row => vec![Button::A],
+        Some(y) if y < row => vec![Button::Up],
+        _ => vec![Button::Down],
+    }
+}
+
+/// Handle the "learn a new move" conversation. `None` when it is not on screen.
+pub fn learn_buttons(world: &World, screen: &Screen, mon: &Value, forced: Option<&str>) -> Option<Vec<Button>> {
+    let moves: Vec<&str> =
+        (0..4).filter_map(|i| mon["moves"][i].as_str()).filter(|m| *m != "NONE").collect();
+    let worth = |m: &str| world.base_value(m, &mon["types"]);
+    let worst = moves
+        .iter()
+        .copied()
+        .filter(|m| !FIELD_MOVES.contains(m))
+        .min_by(|a, b| worth(a).total_cmp(&worth(b)));
+    let victim = forced.filter(|f| moves.contains(f)).or(worst)?;
+    if screen.has("forgotten") || screen.has("Which move") {
+        return Some(pick(screen, victim));
+    }
+    if screen.has("make room") && screen.has("YES") {
+        // "move to make room / for SLASH?"
+        let line = screen.0.get(16)?.iter().filter(|c| **c != '│').collect::<String>();
+        let line = line.trim().trim_end_matches('?');
+        let new = line.strip_prefix("for ").unwrap_or(line);
+        let better = worth(new) > worth(victim);
+        return Some(vec![if forced.is_some() || better { Button::A } else { Button::B }]);
+    }
+    None
+}
+
+/// Buttons for the current battle screen.
+pub fn battle_buttons(world: &World, screen: &Screen, st: &Value, intent: BattleIntent) -> Vec<Button> {
+    let me = &st["game"]["active_mon"];
+    let foe = &st["game"]["battle_info"]["opponent_pokemon"];
+    if let Some(b) = learn_buttons(world, screen, me, None) {
+        return b;
+    }
+    if let Some(b) = yes_no_answer(screen) {
+        return vec![b];
+    }
+    let choice = best_move(world, me, foe);
+    let Some((row, _)) = screen.cursor() else {
+        if screen.has("Use item on") || screen.has("CANCEL") || matches!(intent, BattleIntent::Heal(_)) && !screen.has_text_box() {
+            return vec![Button::Wait; 2]; // a menu is still being drawn
+        }
+        if foe["current_hp"].as_i64() == Some(0) {
+            // Rewards follow, then maybe an evolution, which B would cancel.
+            // Trainers may ask about switching: one press at a time there.
+            let wild = st["game"]["battle_info"]["battle_type"].as_str() == Some("wild");
+            return vec![Button::A; if wild || party(st).len() < 2 { 3 } else { 1 }];
+        }
+        // Plain text. B only advances it: at the battle menu it does nothing.
+        return vec![Button::B; TEXT_BURST];
+    };
+    if screen.has("TYPE/") || screen.has("disabled!") {
+        // Move list: rows 13..=16 hold moves 1..=4.
+        let have = (0..4).find(|i| me["move_pp"][*i].as_i64().unwrap_or(0) > 0).unwrap_or(0);
+        let mut out = shift(row.saturating_sub(13), choice.unwrap_or(have), Button::Up, Button::Down);
+        out.push(Button::A);
+        return out;
+    }
+    if screen.has("FIGHT") && screen.has("RUN") {
+        return match intent {
+            BattleIntent::Fight => vec![Button::Up, Button::Left, Button::A],
+            BattleIntent::Flee => vec![Button::Down, Button::Right, Button::A],
+            BattleIntent::Heal(_) => vec![Button::Down, Button::Left, Button::A],
+        };
+    }
+    if let BattleIntent::Heal(item) = intent {
+        if screen.has("Use item on") {
+            let name = me["species"].as_str().unwrap_or("");
+            let slot = party(st).iter().position(|p| p["species_name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(name)));
+            let mut out = shift(row / 2, slot.unwrap_or(0), Button::Up, Button::Down);
+            out.push(Button::A);
+            return out;
+        }
+        return pick(screen, item);
+    }
+    if screen.has("BAIT") {
+        return vec![Button::Down, Button::Right, Button::A]; // safari: just run
+    }
+    if screen.has("SWITCH") && screen.has("CANCEL") {
+        return vec![Button::A];
+    }
+    if screen.has("Bring out") {
+        // Party list: two rows per member, first HP bar on row 1.
+        let alive = party(st).iter().position(|p| p["current_hp"].as_i64().unwrap_or(0) > 0).unwrap_or(0);
+        let mut out = shift(row / 2, alive, Button::Up, Button::Down);
+        out.push(Button::A);
+        return out;
+    }
+    vec![Button::B]
+}
+
+/// Directions to try while standing on a warp tile that did not fire: out of
+/// the map first, then into every wall. Gen 1 door mats need that push.
+pub fn warp_pushes(world: &World, at: Node) -> Vec<Button> {
+    let m = &world.maps[at.0];
+    let cell = |b: Button| m.cell(at.1 + delta(b).0, at.2 + delta(b).1);
+    let mut out: Vec<Button> = DIRS.into_iter().filter(|b| cell(*b).is_none()).collect();
+    out.extend(DIRS.into_iter().filter(|b| cell(*b).is_some_and(|c| !crate::red_world::walkable(c))));
+    out.extend(DIRS.into_iter().filter(|b| cell(*b).is_some_and(crate::red_world::walkable)));
+    out
+}
+
+/// Parse `GET /milestones` into the set of completed milestone names.
+pub fn parse_completed_milestones(v: &Value) -> HashSet<String> {
+    v["milestones"]
+        .as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or(&[])
+        .iter()
+        .filter(|m| m["completed"].as_bool().unwrap_or(false))
+        .filter_map(|m| m["name"].as_str().or_else(|| m["id"].as_str()).map(str::to_string))
+        .collect()
+}
+
+fn is_champion_from_state(st: &Value) -> bool {
+    st["game"]["progress_context"]["is_champion"].as_bool().unwrap_or(false)
+}
+
+/// A start-menu errand that spans several steps.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum MenuTask {
+    /// Teach the move in this item, forgetting the named move if needed.
+    Teach(String, String),
+    /// Use a field move on the faced tile.
+    Field(String, Node),
+    /// Use an item from the bag.
+    Use(String),
+}
+
+/// Steps after which a menu errand is abandoned.
+const MENU_LIMIT: u32 = 60;
 
 pub struct RedPilot<'a> {
     pub client: &'a ContinualHarnessClient,
@@ -485,23 +288,59 @@ pub struct RedPilot<'a> {
     pub last_badges: Vec<String>,
     pub last_is_champion: bool,
 
-    maps: HashMap<String, MapExploration>,
-    current_map_key: String,
-    last_pos: Option<(i32, i32)>,
-    stuck_steps: u32,
-    last_goal: Option<(i32, i32)>,
+    world: World,
+    guide: Vec<StoryStep>,
+    guide_at: usize,
+    healing: bool,
+    /// The current defeat has been handled.
+    lost: bool,
+    /// A nurse was visited during the current step.
+    rested: bool,
     was_in_battle: bool,
-    last_battle_sig: Option<(i64, i64, i64)>,
-    battle_unchanged: u32,
-    last_epoch: usize,
-    warp_retry_pos: Option<(i32, i32)>,
-    warp_retry_count: u32,
-    just_entered: bool,
+    disabled: Option<usize>,
+    /// Last attempted edge, to notice moves the game refused.
+    tried: Option<(Node, Button)>,
+    refusals: u32,
+    blocked: HashMap<(Node, Button), u64>,
+    warp_tries: usize,
+    last_warp: Option<Node>,
+    warp_fails: u32,
+    dead_warps: HashSet<Node>,
+    /// Map on which STRENGTH is active.
+    strong_on: Option<usize>,
+    last_lever: Option<Node>,
+    levers_used: HashSet<Node>,
+    /// Consecutive looks at which a sprite was missing from its spot.
+    misses: HashMap<usize, u32>,
+    lift: Option<(usize, usize)>,
+    /// Per visited map, where each standing sprite was last known to be;
+    /// `None` once its spot was seen empty.
+    standing: HashMap<usize, HashMap<usize, Option<(i32, i32)>>>,
+    /// Live tile differences per visited map.
+    changed: HashMap<usize, HashMap<(i32, i32), bool>>,
+    /// Trees cleared during the current map visit.
+    cleared: HashSet<Node>,
+    /// The current step's conversation was started / has been seen.
+    asked: bool,
+    talked: bool,
+    seen: bool,
+    /// Search order for the current step's hidden switch, next one first.
+    search: Vec<(i32, i32)>,
+    searched: Option<(i32, i32)>,
+    last_pos: (i64, i64),
+    surfing: bool,
+    facing: Option<Button>,
+    menu: Option<MenuTask>,
+    menu_steps: u32,
+    /// `RED_TRACE=1` prints every decision.
+    trace: bool,
 }
 
 impl<'a> RedPilot<'a> {
-    pub fn new(client: &'a ContinualHarnessClient) -> Self {
-        Self {
+    pub fn new(client: &'a ContinualHarnessClient, repo: &Path) -> Result<Self> {
+        let mut world = World::load(repo)?;
+        let guide = load_guide(repo, &mut world)?;
+        Ok(Self {
             client,
             steps: 0,
             battles_seen: 0,
@@ -509,312 +348,756 @@ impl<'a> RedPilot<'a> {
             last_location: String::new(),
             last_badges: Vec::new(),
             last_is_champion: false,
-            maps: HashMap::new(),
-            current_map_key: String::new(),
-            last_pos: None,
-            stuck_steps: 0,
-            last_goal: None,
+            world,
+            guide,
+            guide_at: 0,
+            healing: false,
+            lost: false,
+            rested: false,
             was_in_battle: false,
-            last_battle_sig: None,
-            battle_unchanged: 0,
-            last_epoch: 0,
-            warp_retry_pos: None,
-            warp_retry_count: 0,
-            just_entered: false,
-        }
+            disabled: None,
+            tried: None,
+            refusals: 0,
+            blocked: HashMap::new(),
+            warp_tries: 0,
+            last_warp: None,
+            warp_fails: 0,
+            dead_warps: HashSet::new(),
+            strong_on: None,
+            last_lever: None,
+            levers_used: HashSet::new(),
+            misses: HashMap::new(),
+            lift: None,
+            standing: HashMap::new(),
+            changed: HashMap::new(),
+            cleared: HashSet::new(),
+            asked: false,
+            talked: false,
+            seen: false,
+            search: Vec::new(),
+            searched: None,
+            last_pos: (0, 0),
+            surfing: false,
+            facing: None,
+            menu: None,
+            menu_steps: 0,
+            trace: std::env::var_os("RED_TRACE").is_some(),
+        })
     }
 
-    pub fn completed_set(&self) -> Result<HashSet<String>> {
-        let m = self.client.get_milestones()?;
-        Ok(parse_completed_milestones(&m))
-    }
-
-    fn send_and_wait(
-        &mut self,
-        buttons: &[Button],
-        source: &str,
-        hold: u32,
-        release: u32,
-    ) -> Result<()> {
-        if buttons.is_empty() {
-            return Ok(());
-        }
-        self.client
-            .post_action_timed(buttons, source, Some("fast"), Some(hold), Some(release))?;
-        let expected_frames = buttons.len() as u64 * (hold as u64 + release as u64);
-        self.client
-            .wait_queue_empty_hint(QUEUE_WAIT_MS, expected_frames)?;
-        self.total_frames += expected_frames;
+    /// Start at guide step `id`: a split that begins mid-story must not redo
+    /// steps whose end conditions no longer hold.
+    pub fn start_guide_at(&mut self, id: &str) -> Result<()> {
+        self.guide_at = self
+            .guide
+            .iter()
+            .position(|s| s.id == id)
+            .ok_or_else(|| anyhow::anyhow!("unknown guide step {id}"))?;
         Ok(())
     }
 
-    fn reset_stuck(&mut self) {
-        self.last_pos = None;
-        self.stuck_steps = 0;
+    pub fn completed_set(&self) -> Result<HashSet<String>> {
+        Ok(parse_completed_milestones(&self.client.get_milestones()?))
+    }
+
+    fn send(&mut self, buttons: &[Button], source: &str) -> Result<()> {
+        if self.trace {
+            println!("[RED] {} {} {:?} {source} {buttons:?}", self.steps, self.last_location, self.last_pos);
+        }
+        let walking = source == "red_pilot_move";
+        let (hold, release) = if walking { (MOVE_HOLD, MOVE_RELEASE) } else { (BTN_HOLD, BTN_RELEASE) };
+        self.client.post_action_timed(buttons, source, Some("fast"), Some(hold), Some(release))?;
+        let frames = buttons.len() as u64 * u64::from(hold + release);
+        self.client.wait_queue_empty_hint(QUEUE_WAIT_MS, frames)?;
+        self.total_frames += frames;
+        Ok(())
+    }
+
+    fn note_state(&mut self, st: &Value) {
+        let xy = |k: &str| st["player"]["position"][k].as_i64().unwrap_or(0);
+        self.last_pos = (xy("x"), xy("y"));
+        self.surfing = st["game"]["surfing"].as_bool().unwrap_or(false);
+        self.facing = match st["player"]["facing"].as_str() {
+            Some("up") => Some(Button::Up),
+            Some("down") => Some(Button::Down),
+            Some("left") => Some(Button::Left),
+            Some("right") => Some(Button::Right),
+            _ => None,
+        };
+        if let Some(loc) = st["player"]["location"].as_str().map(str::trim).filter(|l| !l.is_empty()) {
+            self.last_location = loc.to_string();
+        }
+        if let Some(arr) = st["game"]["badges"].as_array() {
+            self.last_badges = arr.iter().filter_map(|b| b.as_str().map(str::to_string)).collect();
+        }
+        self.last_is_champion = is_champion_from_state(st);
+    }
+
+    /// Level the lead should reach for the current story step.
+    fn train_target(&self) -> i64 {
+        self.guide.get(self.guide_at).map_or(0, |s| s.train_to)
+    }
+
+    fn battle_step(&mut self, st: &Value, screen: &Screen) -> Result<()> {
+        if self.trace && screen.has_text_box() && foe_is_out(st) {
+            println!("[RED] {} text {:?}", self.steps, screen.0[12..18].iter().map(|r| r.iter().collect::<String>()).collect::<Vec<_>>());
+        }
+        if !self.was_in_battle {
+            self.battles_seen += 1;
+        }
+        self.was_in_battle = true;
+        self.tried = None;
+        let me = &st["game"]["active_mon"];
+        let wild = st["game"]["battle_info"]["battle_type"].as_str() == Some("wild");
+        let wants_exp = me["level"].as_i64().unwrap_or(0) < self.train_target();
+        let healthy = hp_fraction(me) >= FLEE_BELOW;
+        let intent = match medicine(st).filter(|_| !wild && hp_fraction(me) < MEDICINE_BELOW && !foe_is_out(st)) {
+            Some(item) if hp_fraction(me) > 0.0 => BattleIntent::Heal(item),
+            _ if wild && !(wants_exp && healthy) => BattleIntent::Flee,
+            _ => BattleIntent::Fight,
+        };
+        // The move list says so when the cursor is on a disabled move.
+        if let Some((row @ 13..=16, _)) = screen.cursor().filter(|_| screen.has("disabled!")) {
+            self.disabled = Some(row - 13);
+        }
+        let mut st = st.clone();
+        if let Some(i) = self.disabled {
+            st["game"]["active_mon"]["move_pp"][i] = Value::from(0);
+        }
+        let buttons = battle_buttons(&self.world, screen, &st, intent);
+        self.send(&buttons, "red_pilot_battle")
+    }
+
+    /// Remember a refused edge; NPCs and scripts move on, so it expires.
+    fn note_refusal(&mut self, at: Node) {
+        self.blocked.retain(|_, until| *until > self.steps);
+        match self.tried.take() {
+            Some((from, dir)) if from == at => {
+                self.refusals += 1;
+                if self.refusals >= REFUSALS_TO_BLOCK {
+                    self.cleared.clear(); // a tree may still stand
+                    self.blocked.insert((from, dir), self.steps + BLOCK_STEPS);
+                    self.refusals = 0;
+                }
+            }
+            _ => self.refusals = 0,
+        }
+    }
+
+    /// Live sprite positions by slot. Positions are derived from screen
+    /// pixels, so anything outside the visible window or the map is stale.
+    fn sprites(&self, st: &Value, at: Node) -> HashMap<usize, (i32, i32)> {
+        let near = |p: (i32, i32)| {
+            (p.0 - at.1).abs() <= 5 && (p.1 - at.2).abs() <= 4 && self.world.maps[at.0].cell(p.0, p.1).is_some()
+        };
+        let coord = |v: &Value| v.as_i64().unwrap_or(-1) as i32;
+        st["map"]["object_events"]
+            .as_array()
+            .map(|a| a.as_slice())
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|o| Some((o["id"].as_u64()? as usize, (coord(&o["current_x"]), coord(&o["current_y"])))))
+            .filter(|(_, p)| near(*p))
+            .collect()
+    }
+
+    fn recall_sprites(&mut self, at: Node, sprites: &HashMap<usize, (i32, i32)>) {
+        let npcs = &self.world.maps[at.0].npcs;
+        let known = self.standing.entry(at.0).or_insert_with(|| {
+            npcs.iter().enumerate().filter(|(_, n)| n.stays).map(|(i, n)| (i + 1, Some(n.pos))).collect()
+        });
+        for (slot, pos) in known.iter_mut() {
+            let in_view = |p: (i32, i32)| (p.0 - at.1).abs() <= 4 && (p.1 - at.2).abs() <= 3;
+            match sprites.get(slot) {
+                Some(p) => {
+                    *pos = Some(*p);
+                    self.misses.remove(slot);
+                }
+                None if pos.is_some_and(in_view) => {
+                    // Sprites blink out for a moment while a menu closes.
+                    let n = self.misses.entry(*slot).or_insert(0);
+                    *n += 1;
+                    if *n >= 4 {
+                        *pos = None;
+                    }
+                }
+                None => {}
+            }
+        }
+    }
+
+    /// Spots and facings that talk to the sprites selected by `pick`.
+    fn talk_goals(
+        &self,
+        here: usize,
+        sprites: &HashMap<usize, (i32, i32)>,
+        pick: impl Fn(usize, &crate::red_world::Npc) -> bool,
+    ) -> HashMap<Node, Button> {
+        let mut out = HashMap::new();
+        for (map, m) in self.world.maps.iter().enumerate() {
+            for (i, npc) in m.npcs.iter().enumerate().filter(|(_, n)| pick(map, n)) {
+                let live = if map == here { sprites.get(&(i + 1)).copied() } else { None };
+                out.extend(self.world.talk_spots(map, live.unwrap_or(npc.pos)));
+            }
+        }
+        out
+    }
+
+    /// Nurses heal only from behind a counter.
+    fn nurse_spots(&self, here: usize, sprites: &HashMap<usize, (i32, i32)>) -> HashMap<Node, Button> {
+        self.talk_goals(here, sprites, |map, n| {
+            let (x, y) = n.pos;
+            n.sprite.ends_with("NURSE") && self.world.maps[map].cell(x, y + 1) == Some('C')
+        })
+    }
+
+    fn travel(&mut self, at: Node, live: &Live, goal: impl Fn(Node) -> bool) -> Result<bool> {
+        let Some(path) = self.world.route(at, live, goal) else { return Ok(false) };
+        if self.trace {
+            let (end, blocked) = (path.last().map(|p| p.0), self.blocked.len());
+            let near: Vec<_> = live.occupied.iter().collect();
+            println!("[RED] {} plan len={} end={end:?} sprites={near:?} refused={blocked}", self.steps, path.len());
+        }
+        if let Hop::Walk(dir) = path[0].1 {
+            let to = path[0].0;
+            let ch = self.world.maps[to.0].cell(to.1, to.2);
+            if to.0 == at.0 && live.items.contains(&(to.1, to.2)) {
+                self.send(&[dir, Button::A], "red_pilot_pick_up")?;
+                return Ok(true);
+            }
+            if ch == Some('G') && live.changed.get(&to.0).and_then(|c| c.get(&(to.1, to.2))) == Some(&false) {
+                self.send(&[dir, Button::A], "red_pilot_unlock")?;
+                return Ok(true);
+            }
+            let mv = match ch {
+                Some('t') if !self.cleared.contains(&to) => "CUT",
+                Some('W') if !self.surfing => "SURF",
+                _ => "",
+            };
+            if !mv.is_empty() {
+                if self.facing != Some(dir) {
+                    self.send(&[dir], "red_pilot_face")?;
+                } else {
+                    self.menu = Some(MenuTask::Field(mv.to_string(), to));
+                }
+                return Ok(true);
+            }
+        }
+        let Hop::Walk(first) = path[0].1 else {
+            let pushes = warp_pushes(&self.world, at);
+            let dir = pushes[self.warp_tries % pushes.len()];
+            self.warp_tries += 1;
+            if self.last_warp != Some(at) {
+                (self.last_warp, self.warp_fails) = (Some(at), 0);
+            }
+            self.warp_fails += 1;
+            if self.warp_fails > WARP_LIMIT {
+                self.dead_warps.insert(at);
+            }
+            self.send(&[dir], "red_pilot_move")?;
+            return Ok(true);
+        };
+        self.warp_tries = 0;
+        let mut run = vec![first];
+        // Queue several tiles only where no encounter, warp or map edge follows.
+        for pair in path.windows(2).take(MAX_STRIDE - 1) {
+            let ((node, _), (next, hop)) = (pair[0], pair[1]);
+            if live.items.contains(&(next.1, next.2)) {
+                break;
+            }
+            let plain = node.0 == at.0 && matches!((self.world.maps[node.0].cell(node.1, node.2), live.grass_cost), (Some('.'), _) | (Some('~'), 0));
+            match hop {
+                Hop::Walk(dir) if plain && self.refusals == 0 => run.push(dir),
+                _ => break,
+            }
+        }
+        self.tried = Some((at, first));
+        // A spinner or ledge carries the player several tiles.
+        let far = path[0].0 .0 == at.0 && (path[0].0 .1 - at.1).abs() + (path[0].0 .2 - at.2).abs() != 1;
+        if far {
+            run.truncate(1);
+        }
+        self.send(&run, "red_pilot_move")?;
+        if far {
+            self.send(&[Button::Wait; 6], "red_pilot_slide")?;
+        }
+        Ok(true)
+    }
+
+    fn talk(&mut self, at: Node, live: &Live, spots: &HashMap<Node, Button>) -> Result<bool> {
+        if let Some(face) = spots.get(&at) {
+            self.asked = true;
+            self.send(&[*face, Button::A], "red_pilot_interact")?;
+            return Ok(true);
+        }
+        self.travel(at, live, |n| spots.contains_key(&n))
+    }
+
+    /// Move the step's boulder towards its tile, one push per call.
+    fn push_boulder(&mut self, st: &Value, at: Node, live: &Live, step: &StoryStep) -> Result<bool> {
+        let slot = self.world.maps[at.0].npcs.iter().position(|n| n.text == step.push).map(|i| i + 1);
+        let Some(Some(from)) = slot.and_then(|s| self.standing[&at.0].get(&s).copied()) else {
+            self.talked = true; // it fell through a hole
+            return Ok(true);
+        };
+        if self.misses.contains_key(&slot.unwrap_or(0)) {
+            return self.send(&[Button::Wait; 2], "red_pilot_look").map(|()| true);
+        }
+        if from == step.onto {
+            self.talked = true;
+            return Ok(true);
+        }
+        if self.strong_on != Some(at.0) {
+            self.strong_on = Some(at.0);
+            self.menu = Some(MenuTask::Field("STRENGTH".to_string(), at));
+            return Ok(self.knower(st, "STRENGTH").is_some());
+        }
+        let Some(plan) = self.world.boulder_plan(at, from, step.onto, live) else { return Ok(false) };
+        let (push, walk) = plan.split_last().map(|(p, w)| (*p, w.to_vec())).unwrap_or((Button::Wait, vec![]));
+        if !walk.is_empty() {
+            self.tried = Some((at, walk[0]));
+            let n = walk.len().min(MAX_STRIDE);
+            self.send(&walk[..n], "red_pilot_move")?;
+        } else {
+            // The first press only leans on the boulder.
+            self.send(&[push, push, Button::Wait, Button::Wait], "red_pilot_push")?;
+        }
+        Ok(true)
+    }
+
+    fn overworld_step(&mut self, st: &Value) -> Result<bool> {
+        let key = red_location_key(&self.last_location);
+        while self.guide.get(self.guide_at).is_some_and(|s| s.is_done(&key, st, self.talked, self.seen)) {
+            (self.asked, self.talked, self.seen) = (false, false, false);
+            self.search.clear();
+            self.levers_used.clear();
+            self.rested = false;
+            println!("[RED] step={} done={} at={key}", self.steps, self.guide[self.guide_at].id);
+            self.guide_at += 1;
+        }
+        let Some(here) = self.world.find(&key) else { return Ok(false) };
+        let xy = |k: &str| st["player"]["position"][k].as_i64().unwrap_or(0) as i32;
+        let at: Node = (here, xy("x"), xy("y"));
+        self.note_refusal(at);
+
+        let sprites = self.sprites(st, at);
+        self.recall_sprites(at, &sprites);
+        let tiles = st["map"]["changed_tiles"].as_array().map(|a| a.as_slice()).unwrap_or(&[]);
+        let tile = |c: &Value| Some(((c[0].as_i64()? as i32, c[1].as_i64()? as i32), c[2].as_bool()?));
+        self.changed.insert(here, tiles.iter().filter_map(tile).collect());
+        let lead = party(st).first().cloned().unwrap_or(Value::Null);
+        let hp = hp_fraction(&lead);
+        let step = self.guide.get(self.guide_at).cloned().unwrap_or_default();
+        let training = step.train_first && lead["level"].as_i64().unwrap_or(0) < step.train_to;
+        let npcs = &self.world.maps[here].npcs;
+        let is_item = |slot: &usize| npcs.get(slot - 1).is_some_and(|n| n.sprite.ends_with("POKE_BALL"));
+        let balls: Vec<usize> = (1..=npcs.len()).filter(is_item).collect();
+        let solid = |pos: &dyn Fn(usize) -> Option<(i32, i32)>| -> HashSet<(i32, i32)> {
+            (1..16).filter(|slot| !balls.contains(slot)).filter_map(pos).collect()
+        };
+        let live = Live {
+            occupied: solid(&|slot| sprites.get(&slot).copied()),
+            remembered: solid(&|slot| self.standing[&here].get(&slot).copied().flatten()),
+            items: balls.iter().filter_map(|slot| sprites.get(slot).copied()).collect(),
+            blocked: self.blocked.keys().copied().collect(),
+            changed: self.changed.clone(),
+            lift: self.lift,
+            dead_warps: self.dead_warps.clone(),
+            avoid: (0..self.world.maps.len())
+                .filter(|m| self.world.maps[*m].lift && self.world.find(&step.goto) != Some(*m))
+                .chain(step.avoid.iter().filter_map(|k| self.world.find(k)))
+                .collect(),
+            can_cut: self.knower(st, "CUT").is_some() && self.last_badges.iter().any(|b| b == "Cascade"),
+            can_unlock: st["game"]["items"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|i| i["name"].as_str() == Some(DOOR_KEY))),
+            can_surf: self.knower(st, "SURF").is_some() && self.last_badges.iter().any(|b| b == "Soul"),
+            grass_cost: if training { 0 } else { GRASS_COST },
+        };
+
+        // Recovery: any nurse in the world will do; the planner finds the nearest.
+        let has_pp = (0..4).any(|i| {
+            lead["move_pp"][i].as_i64().unwrap_or(0) > 0
+                && self.world.move_value(lead["moves"][i].as_str().unwrap_or(""), &lead, &Value::Null) > 0.0
+        });
+        if step.no_nurse {
+            self.healing = false;
+            if let Some(item) = medicine(st).filter(|_| hp < TOP_UP_BELOW - 0.2) {
+                self.menu = Some(MenuTask::Use(item.to_string()));
+                return Ok(true);
+            }
+        } else if !lead.is_null() && (hp < HEAL_BELOW || !has_pp) {
+            self.healing = true;
+        } else if step.rest_first && !self.rested {
+            self.healing = true;
+        } else if hp >= 1.0 {
+            self.healing = false;
+        } else if !self.healing && hp < TOP_UP_BELOW {
+            let nurses = self.nurse_spots(here, &sprites);
+            let way = self.world.route(at, &live, |n| nurses.contains_key(&n));
+            self.healing = way.is_some_and(|p| p.len() <= TOP_UP_REACH);
+        }
+        if self.healing {
+            let nurses = self.nurse_spots(here, &sprites);
+            let asked = self.asked;
+            let going = self.talk(at, &live, &nurses)?;
+            self.asked = asked; // not the story conversation
+            if going || self.pull_lever(at, &live, &step)? {
+                return Ok(true);
+            }
+        }
+        if !step.teach.is_empty() {
+            self.menu = Some(MenuTask::Teach(step.teach.clone(), step.forget.clone()));
+            return Ok(true);
+        }
+        if let Some(cave) = self.world.find(&step.train_in).filter(|_| training) {
+            // Pace four tiles at a time: every cave step can meet something.
+            let far = |n: Node| here != cave || (n.1 - at.1).abs() + (n.2 - at.2).abs() >= MAX_STRIDE as i32;
+            if self.travel(at, &live, |n| n.0 == cave && far(n))? {
+                return Ok(true);
+            }
+        } else if training {
+            let grass: HashSet<Node> = self.world.grass_tiles();
+            let far = |n: Node| n.0 != at.0 || (n.1 - at.1).abs() + (n.2 - at.2).abs() >= 3;
+            if self.travel(at, &live, |n| grass.contains(&n) && far(n))? {
+                return Ok(true);
+            }
+        }
+        let Some(target) = self.world.find(&step.goto) else { return Ok(false) };
+        if here == target && !step.talk.is_empty() {
+            // Someone who left after a scripted meeting has been dealt with.
+            let slot = self.world.maps[here].npcs.iter().position(|n| n.text == step.talk).map(|i| i + 1);
+            if slot.is_some_and(|s| self.standing[&here].get(&s) == Some(&None)) {
+                self.talked = true;
+            }
+        }
+        if !step.push.is_empty() && here == target {
+            return self.push_boulder(st, at, &live, &step);
+        }
+        if let Some(glyph) = step.search.filter(|_| here == target) {
+            if self.search.is_empty() {
+                self.search = self.world.cells(target, glyph);
+            }
+            while let Some(&tile) = self.search.first() {
+                let spots: HashMap<Node, Button> = self.world.talk_spots(target, tile).into_iter().collect();
+                if spots.contains_key(&at) {
+                    self.search.remove(0);
+                    self.searched = Some(tile);
+                }
+                if self.talk(at, &live, &spots)? {
+                    return Ok(true);
+                }
+                self.search.remove(0); // out of reach
+            }
+        }
+        if let Some(spot) = step.at {
+            let goal = (target, spot.0, spot.1);
+            if at == goal && !step.item.is_empty() {
+                self.menu = Some(MenuTask::Use(step.item.clone()));
+                return Ok(true);
+            }
+            if self.travel(at, &live, |n| n == goal)? {
+                return Ok(true);
+            }
+        }
+        if let Some(tile) = step.press {
+            let spots: HashMap<Node, Button> = self.world.talk_spots(target, tile).into_iter().collect();
+            if self.talk(at, &live, &spots)? {
+                return Ok(true);
+            }
+        }
+        if !step.talk.is_empty() {
+            let spots = self.talk_goals(here, &sprites, |m, n| m == target && n.text == step.talk);
+            if self.talk(at, &live, &spots)? {
+                return Ok(true);
+            }
+        }
+        if here == target && self.pull_lever(at, &live, &step)? {
+            return Ok(true);
+        }
+        Ok(self.travel(at, &live, |n| n.0 == target)? || self.pull_lever(at, &live, &step)?)
+    }
+
+    /// Walled off: throw the nearest reachable switch of this step, then look
+    /// at the doors anew.
+    fn pull_lever(&mut self, at: Node, live: &Live, step: &StoryStep) -> Result<bool> {
+        let mut levers: HashMap<Node, Button> = HashMap::new();
+        for (map, x, y) in &step.switches {
+            levers.extend(self.world.find(map).map(|m| self.world.talk_spots(m, (*x, *y))).unwrap_or_default());
+        }
+        levers.retain(|_, face| *face == Button::Up); // statues answer from below only
+        // Another lever than the last one first: they undo each other.
+        let mut others = levers.clone();
+        others.retain(|spot, _| self.last_lever != Some(*spot));
+        let mut untried = levers.clone();
+        untried.retain(|spot, _| !self.levers_used.contains(spot));
+        for choice in [untried, others, levers] {
+            let pulled = choice.contains_key(&at);
+            if !choice.is_empty() && self.talk(at, live, &choice)? {
+                (self.asked, self.talked) = (false, false);
+                if pulled {
+                    self.changed.clear();
+                    self.last_lever = Some(at);
+                    self.levers_used.insert(at);
+                }
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Party slot that knows `mv`.
+    fn knower(&self, st: &Value, mv: &str) -> Option<usize> {
+        party(st).iter().position(|p| (0..4).any(|i| p["moves"][i].as_str() == Some(mv)))
+    }
+
+    /// Drive the start menu for the pending task, one press per step.
+    fn menu_step(&mut self, st: &Value, screen: &Screen) -> Result<()> {
+        let Some(task) = self.menu.clone() else { return Ok(()) };
+        self.menu_steps += 1;
+        if self.menu_steps > MENU_LIMIT {
+            println!("[RED] step={} menu task gave up: {task:?}", self.steps);
+            (self.menu, self.menu_steps) = (None, 0);
+            return self.send(&[Button::B; 4], "red_pilot_close_menu");
+        }
+        let start_menu = screen.has("SAVE") && screen.has("EXIT");
+        let buttons = match &task {
+            MenuTask::Teach(item, forget) => {
+                let lead = party(st).first().cloned().unwrap_or(Value::Null);
+                if self.guide.get(self.guide_at).is_some_and(|s| s.is_done("", st, false, false)) {
+                    (self.menu, self.menu_steps) = (None, 0);
+                    vec![Button::B; 4]
+                } else if let Some(b) = learn_buttons(&self.world, screen, &lead, Some(forget)) {
+                    b
+                } else if yes_no_answer(screen).is_some() {
+                    vec![Button::A]
+                } else if screen.has("TOSS") {
+                    pick(screen, "USE")
+                } else if screen.has("ABLE") {
+                    let row = (0..18).find(|y| {
+                        let r: String = screen.0[*y].iter().collect();
+                        r.contains("ABLE") && !r.contains("NOT ABLE")
+                    });
+                    match (screen.cursor(), row) {
+                        (Some((at, _)), Some(to)) if to / 2 > at / 2 => vec![Button::Down],
+                        _ => vec![Button::A],
+                    }
+                } else if start_menu {
+                    pick(screen, "ITEM")
+                } else if screen.cursor().is_some() {
+                    pick(screen, item)
+                } else if screen.has_text_box() {
+                    vec![Button::A]
+                } else {
+                    vec![Button::Start]
+                }
+            }
+            MenuTask::Use(item) => {
+                if start_menu {
+                    pick(screen, "ITEM")
+                } else if screen.has("TOSS") {
+                    let b = pick(screen, "USE");
+                    if b == [Button::A] {
+                        (self.menu, self.menu_steps) = (None, 0);
+                    }
+                    b
+                } else if screen.cursor().is_some() {
+                    pick(screen, item)
+                } else {
+                    vec![Button::Start]
+                }
+            }
+            MenuTask::Field(mv, tile) => {
+                let slot = self.knower(st, mv).unwrap_or(0);
+                if start_menu {
+                    pick(screen, "POKéMON")
+                } else if screen.has(mv) && screen.has("STATS") {
+                    let b = pick(screen, mv);
+                    if b == [Button::A] {
+                        self.cleared.insert(*tile);
+                        (self.menu, self.menu_steps) = (None, 0);
+                    }
+                    b
+                } else if let Some((row, _)) = screen.cursor() {
+                    let mut b = shift(row / 2, slot, Button::Up, Button::Down);
+                    b.push(Button::A);
+                    b
+                } else {
+                    vec![Button::Start]
+                }
+            }
+        };
+        self.send(&buttons, "red_pilot_menu")
+    }
+
+    /// Go back to where the story should resume after a defeat.
+    fn note_loss(&mut self) {
+        self.lost = true;
+        let back = self.guide.get(self.guide_at).map(|s| s.on_loss.clone()).unwrap_or_default();
+        if let Some(i) = self.guide.iter().position(|s| s.id == back) {
+            self.guide_at = i;
+        }
+        println!("[RED] step={} lost, back to {}", self.steps, self.guide.get(self.guide_at).map_or("", |s| &s.id));
+        (self.asked, self.talked, self.rested) = (false, false, false);
     }
 
     /// Execute one state-only control step.
-    pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
-        let _ = stage;
+    pub fn step_once(&mut self) -> Result<()> {
         self.steps += 1;
-
-        if milestone_epoch > self.last_epoch {
-            self.last_epoch = milestone_epoch;
-            self.stuck_steps = 0;
-            if let Some(m) = self.maps.get_mut(&self.current_map_key) {
-                m.blacklist.clear();
+        let mut st = self.client.get_state()?;
+        let came_from = self.last_location.clone();
+        self.note_state(&st);
+        if !came_from.is_empty() && came_from != self.last_location {
+            // The map id changes a few frames before the coordinates do.
+            self.cleared.clear();
+            self.last_warp = None;
+            self.strong_on = None;
+            self.misses.clear();
+            if let Some(map) = self.world.find(&red_location_key(&self.last_location)) {
+                self.standing.remove(&map); // sprites are set up anew
             }
+            self.send(&[Button::Wait; SETTLE_WAITS], "red_pilot_settle")?;
+            st = self.client.get_state()?;
+            self.note_state(&st);
         }
-
-        let st = self.client.get_state()?;
-
-        if let Some(loc) = st["player"]["location"].as_str() {
-            let loc = loc.trim();
-            if !loc.is_empty() {
-                self.last_location = loc.to_string();
-            }
+        let screen = Screen::from_state(&st);
+        // A battle only ends on another map when every Pokemon fainted.
+        let moved = !came_from.is_empty() && came_from != self.last_location;
+        if (screen.has("blacked out") || moved && self.was_in_battle) && !self.lost {
+            self.note_loss();
         }
-        let badges_val = st
-            .pointer("/game/badges")
-            .or_else(|| st.pointer("/game/progress_context/badge_names"));
-        if let Some(arr) = badges_val.and_then(|v| v.as_array()) {
-            self.last_badges = arr
-                .iter()
-                .filter_map(|b| b.as_str().map(|s| s.to_string()))
-                .collect();
+        self.lost &= screen.has("blacked out") || st["game"]["is_in_battle"].as_bool().unwrap_or(false);
+        if st["game"]["is_in_battle"].as_bool().unwrap_or(false) {
+            return self.battle_step(&st, &screen);
         }
-        self.last_is_champion = is_champion_from_state(&st);
-
-        let in_battle = st["game"]["is_in_battle"].as_bool().unwrap_or(false);
-
-        // ---- Battle: deterministic state-only button policy ----
-        if in_battle {
-            if !self.was_in_battle {
-                self.battles_seen += 1;
-                self.last_battle_sig = None;
-                self.battle_unchanged = 0;
-            }
-            self.was_in_battle = true;
-            self.reset_stuck();
-
-            let sig = battle_signature_from_state(&st);
-            if self.last_battle_sig == Some(sig) {
-                self.battle_unchanged = self.battle_unchanged.saturating_add(1);
-            } else {
-                self.last_battle_sig = Some(sig);
-                self.battle_unchanged = 0;
-            }
-            let bench_alive = party_has_alive_member(&st);
-            let buttons = battle_decision(self.battle_unchanged, sig.0, bench_alive);
-            self.send_and_wait(&buttons, "red_pilot_battle", BTN_HOLD, BTN_RELEASE)?;
-            return Ok(());
+        self.was_in_battle = false;
+        self.disabled = None;
+        if screen.has("Use item on") {
+            // The list of Pokemon follows the question by a few frames.
+            let b = if screen.cursor().is_some() { Button::A } else { Button::Wait };
+            return self.send(&[b], "red_pilot_use_on");
         }
-        if self.was_in_battle {
-            self.was_in_battle = false;
-            self.last_battle_sig = None;
-            self.battle_unchanged = 0;
+        if screen.has("evolving") {
+            return self.send(&[Button::Wait; SETTLE_WAITS], "red_pilot_evolve");
         }
-
-        // ---- Dialog: advance text / confirm YES ----
-        let dlg = st["game"]["dialog_text"].as_str().unwrap_or("").trim();
-        // `dialogue_detected` is forced false by --no-ocr; `game.game_state`
-        // is always computed from RAM (is_in_dialog) and is "dialog" for the
-        // Mom/NPC text boxes. (Live lesson: with only dialogue_detected the
-        // pilot sat in Mom's dialog pressing movement buttons forever.)
-        let has_dialogue = st["game"]["dialogue_detected"]["has_dialogue"]
-            .as_bool()
-            .unwrap_or(false)
-            || st["game"]["game_state"].as_str() == Some("dialog");
-        if has_dialogue || !dlg.is_empty() {
-            self.reset_stuck();
-            self.send_and_wait(&[Button::A], "red_pilot_dialog", BTN_HOLD, BTN_RELEASE)?;
-            return Ok(());
+        if self.menu.is_some() {
+            return self.menu_step(&st, &screen);
         }
-
-        // ---- Overworld: state + map-data exploration ----
-        let md = self.client.mcp_get_map_data()?;
-        let Some(mut map) = RedMap::from_map_data(&md) else {
-            self.reset_stuck();
-            self.send_and_wait(&[Button::A], "red_pilot_no_map", BTN_HOLD, BTN_RELEASE)?;
-            return Ok(());
-        };
-        if map.location.is_empty() {
-            map.location = self.last_location.clone();
+        let in_box = screen.has_text_box();
+        self.rested |= in_box && screen.has("fighting fit");
+        if self.trace && in_box {
+            let line = |y: usize| screen.0[y][1..19].iter().collect::<String>();
+            println!("[RED] {} text {:?} {:?}", self.steps, line(14), line(16));
         }
-        let loc_key = {
-            let k = red_location_key(&map.location);
-            if k.is_empty() {
-                red_location_key(&self.last_location)
-            } else {
-                k
-            }
-        };
-        if loc_key != self.current_map_key {
-            self.current_map_key = loc_key.clone();
-            self.last_pos = None;
-            self.stuck_steps = 0;
-            self.last_goal = None;
-            self.warp_retry_pos = None;
-            self.warp_retry_count = 0;
-            self.just_entered = true;
-        }
-        let player = if map.in_bounds(map.player.0, map.player.1) {
-            map.player
-        } else {
-            find_player_marker(&map.grid).unwrap_or(map.player)
-        };
-        map.player = player;
-
-        // Record exploration state before the exit-try block can return early:
-        // a warp tile the pilot has stood on must count as used, otherwise
-        // pick_goal keeps choosing the same door and the pilot loops between
-        // PalletTown and RedsHouse1f.
-        {
-            let exp = self.maps.entry(loc_key.clone()).or_default();
-            exp.visited.insert(player);
-            if map.warp_at(player) {
-                exp.used_warps.insert(player);
-            }
-        }
-
-        // Gen1 warps and map connections need an extra push: a walk onto a
-        // door tile finishes with the button released, so ExtraWarpCheck is
-        // skipped and the player just stands on the warp. Pressing a blocked
-        // direction while on the warp collides -> CheckWarpsCollision -> warp.
-        // Border tiles (map connections) are left by pressing outward.
-        // (Verified live: RedsHouse1f (2,7) + DOWN -> PalletTown; the same
-        // push is how PalletTown's (5,5) door mat enters the house.)
-        // Skip this for the one step right after a map change: the player is
-        // still in the door-exit animation on the arrival warp tile and a
-        // push there would immediately re-enter the map we just left.
-        let allow_exit_try = !self.just_entered;
-        self.just_entered = false;
-        if allow_exit_try {
-            let on_warp = map.warp_at(player);
-            let outward = outward_direction(&map, player);
-            if on_warp || outward.is_some() {
-                let dirs: Vec<Button> = if on_warp {
-                    warp_retry_directions(&map, player)
-                } else {
-                    outward.into_iter().collect()
+        let menu_step = self.guide.get(self.guide_at).is_some_and(|s| !s.choose.is_empty());
+        self.talked |= self.asked && in_box && !menu_step;
+        if let Some(step) = self.guide.get(self.guide_at) {
+            self.seen |= step.awaited_text().is_some_and(|t| screen.has(t));
+            let wanted = step.buy.iter().map(|g| ("BUY", &g.0, missing_goods(&st, g))).find(|t| t.2 > 0);
+            let unwanted = Some(("SELL", &step.sell, 1)).filter(|t| stock_of(&st, t.1) > 0);
+            if let Some((deal, item, count)) = wanted.or(unwanted).filter(|_| self.asked) {
+                let b = match screen.cursor() {
+                    Some(_) if screen.has("YES") => vec![Button::A],
+                    Some(_) if screen.has("QUIT") && !screen.has(item) && !screen.has("CANCEL") => pick(&screen, deal),
+                    // End of a list without the goods: the wrong list.
+                    Some(_) if !screen.has(item) && screen.has("▶CANCEL") => vec![Button::B],
+                    Some(_) => pick(&screen, item),
+                    // The hollow cursor marks what the quantity box is for.
+                    None if screen.has(&format!("▷{item}")) && screen.has("·01 ") => {
+                        let mut b = vec![Button::Up; (count - 1).clamp(0, 20) as usize];
+                        b.push(Button::A);
+                        b
+                    }
+                    // Two hollow cursors: the quantity box of other goods.
+                    None if screen.text().matches('▷').count() > 1 && !screen.has(&format!("▷{item}")) => vec![Button::B],
+                    // A shop menu still being drawn; B would close it.
+                    None if screen.has("BUY") && screen.at(16, 18) != '▼' => vec![Button::Wait; 2],
+                    None if in_box => vec![Button::B],
+                    None => vec![],
                 };
-                if !dirs.is_empty() {
-                    if self.warp_retry_pos != Some(player) {
-                        self.warp_retry_pos = Some(player);
-                        self.warp_retry_count = 0;
-                    }
-                    let limit = if on_warp { (dirs.len() * 2).min(8) as u32 } else { 1 };
-                    if self.warp_retry_count < limit {
-                        let dir = dirs[(self.warp_retry_count as usize) % dirs.len()];
-                        self.warp_retry_count += 1;
-                        self.send_and_wait(&[dir], "red_pilot_warp_exit", BTN_HOLD, BTN_RELEASE)?;
-                        return Ok(());
-                    }
+                if !b.is_empty() {
+                    return self.send(&b, "red_pilot_buy");
                 }
             }
-        }
-
-        if self.last_pos == Some(player) {
-            self.stuck_steps = self.stuck_steps.saturating_add(1);
-        } else {
-            self.stuck_steps = 0;
-            self.last_pos = Some(player);
-        }
-
-        // Update per-map exploration memory and look for an adjacent interactable.
-        let interact_target = {
-            let exp = self.maps.entry(loc_key.clone()).or_default();
-            let object_tiles: HashSet<(i32, i32)> =
-                map.objects.iter().map(|o| (o.x, o.y)).collect();
-            DIRS.iter().find_map(|&(btn, dx, dy)| {
-                let nx = player.0 + dx;
-                let ny = player.1 + dy;
-                let grid_interactable = matches!(map.cell(nx, ny), Some('N' | 'O' | '!'));
-                if (grid_interactable || object_tiles.contains(&(nx, ny)))
-                    && !exp.interacted.contains(&(nx, ny))
+            if !step.choose.is_empty() && self.asked && screen.cursor().is_some() {
+                let b = pick(&screen, &step.choose);
+                self.talked |= b == [Button::A];
+                if let (true, Some(from), Some(to)) =
+                    (self.talked, self.world.find(&step.goto), self.world.find(&step.lift_to))
                 {
-                    Some(((nx, ny), btn))
-                } else {
-                    None
+                    self.lift = Some((from, to));
                 }
-            })
-        };
-        if let Some((target, face)) = interact_target {
-            if let Some(exp) = self.maps.get_mut(&loc_key) {
-                exp.interacted.insert(target);
+                return self.send(&b, "red_pilot_choose");
             }
-            self.reset_stuck();
-            self.send_and_wait(&[face], "red_pilot_face", BTN_HOLD, BTN_RELEASE)?;
-            self.send_and_wait(&[Button::A], "red_pilot_interact", BTN_HOLD, BTN_RELEASE)?;
-            return Ok(());
+            if let (Some(glyph), Some(last), true) =
+                (step.search, self.searched, in_box && !step.near_after.is_empty() && screen.has(&step.near_after))
+            {
+                let map = self.world.find(&step.goto).unwrap_or(0);
+                let mut next = self.world.cells(map, glyph);
+                next.retain(|c| (c.0 - last.0).abs() + (c.1 - last.1).abs() == 2);
+                // Vary the guess: a wrong one resets the puzzle.
+                let turn = self.steps as usize % next.len().max(1);
+                next.rotate_left(turn);
+                self.search = next;
+            }
         }
-
-        let reach = bfs_reachable(&map, player);
-        let picked = {
-            let exp = self.maps.entry(loc_key.clone()).or_default();
-            if self.stuck_steps >= 3 {
-                if let Some(g) = self.last_goal.take() {
-                    exp.blacklist.insert(g);
-                }
-            }
-            let force_warp = self.stuck_steps >= 5;
-            let mut picked =
-                pick_goal(&map, &reach, &exp.visited, &exp.blacklist, &exp.used_warps, force_warp);
-            if picked.is_none() && self.stuck_steps >= 6 {
-                picked = pick_goal(
-                    &map,
-                    &reach,
-                    &exp.visited,
-                    &HashSet::new(),
-                    &exp.used_warps,
-                    true,
-                );
-            }
-            if picked.is_none() && self.stuck_steps >= 8 {
-                // Escape hatch: forget exploration memory for this map and re-explore.
-                exp.blacklist.clear();
-                exp.visited.clear();
-                exp.visited.insert(player);
-                exp.used_warps.clear();
-                picked =
-                    pick_goal(&map, &reach, &exp.visited, &exp.blacklist, &exp.used_warps, false);
-            }
-            picked
-        };
-
-        if let Some((goal, dir)) = picked {
-            self.last_goal = Some(goal);
-            self.send_and_wait(&[dir], "red_pilot_move", MOVE_HOLD, MOVE_RELEASE)?;
-        } else {
-            // Nothing reachable to explore: wait a beat; the next state read re-evaluates.
-            self.last_goal = None;
-            self.send_and_wait(&[Button::Wait], "red_pilot_wait", 4, 12)?;
+        let lead = party(&st).first().cloned().unwrap_or(Value::Null);
+        if let Some(b) = learn_buttons(&self.world, &screen, &lead, None) {
+            return self.send(&b, "red_pilot_learn");
+        }
+        if let Some(b) = yes_no_answer(&screen) {
+            return self.send(&[b], "red_pilot_dialog");
+        }
+        if screen.has_text_box() {
+            self.tried = None;
+            // A menu inside the box (service counters) needs A; plain text takes B,
+            // which cannot start the same conversation again.
+            let b = if screen.cursor().is_some() { Button::A } else { Button::B };
+            // Switch hunting repeats the same prompt-free message many times.
+            // So do nurses, once the treatment is over.
+            let hunting = if self.healing {
+                // `rested` hangs on her closing words: do not rush past them.
+                let waiting = self.guide.get(self.guide_at).is_some_and(|s| s.rest_first) && !self.rested;
+                hp_fraction(&lead) >= 1.0 && !waiting
+            } else {
+                self.guide.get(self.guide_at).is_some_and(|s| s.search.is_some())
+            };
+            let n = if hunting && b == Button::B { TEXT_BURST / 2 } else { 1 };
+            return self.send(&vec![b; n], "red_pilot_dialog");
+        }
+        if screen.cursor().is_some() {
+            return self.send(&[Button::B], "red_pilot_close_menu");
+        }
+        if self.refusals % 2 == 1 {
+            // A refused move may be a full-screen picture waiting for a button.
+            self.send(&[Button::B], "red_pilot_dismiss")?;
+        }
+        if !self.overworld_step(&st)? {
+            self.send(&[Button::B, Button::Wait], "red_pilot_wait")?;
         }
         Ok(())
     }
 
     /// Run `step_once` until all `targets` are completed (verified through
     /// `completed_set`) or `max_iters` is reached.
-    pub fn run_until(&mut self, stage: &str, targets: &[&str], max_iters: usize) -> Result<bool> {
-        if targets.is_empty() {
-            return Ok(true);
-        }
-        let mut done = self.completed_set()?;
+    pub fn guide_finished(&self) -> bool {
+        self.guide_at >= self.guide.len()
+    }
+
+    ///
+    /// With `to_the_end` the story guide must be finished as well.
+    pub fn run_until(&mut self, targets: &[&str], to_the_end: bool, max_iters: usize) -> Result<bool> {
         for i in 0..max_iters {
-            if targets.iter().all(|t| done.contains(*t)) {
-                let confirmed = self.completed_set()?;
-                if targets.iter().all(|t| confirmed.contains(*t)) {
+            if i % 16 == 0 {
+                let done = self.completed_set()?;
+                if targets.iter().all(|t| done.contains(*t)) && (!to_the_end || self.guide_finished()) {
                     return Ok(true);
                 }
-                done = confirmed;
             }
-            self.step_once(stage, done.len())?;
-            if i % 16 == 15 {
-                done = self.completed_set()?;
-            }
+            self.step_once()?;
         }
         let done = self.completed_set()?;
-        Ok(targets.iter().all(|t| done.contains(*t)))
+        Ok(targets.iter().all(|t| done.contains(*t)) && (!to_the_end || self.guide_finished()))
     }
 }
 
@@ -823,259 +1106,95 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn grid_map(rows: &[&str], player: (i32, i32)) -> RedMap {
-        let grid: Vec<Vec<char>> = rows.iter().map(|r| r.chars().collect()).collect();
-        let height = grid.len() as i32;
-        let width = grid.first().map(|r| r.len()).unwrap_or(0) as i32;
-        RedMap {
-            location: "TestTown".into(),
-            grid,
-            width,
-            height,
-            player,
-            warps: vec![],
-            objects: vec![],
+    fn screen(lines: &[(usize, &str)]) -> Screen {
+        let mut rows = vec![" ".repeat(20); 18];
+        for (y, l) in lines {
+            rows[*y] = format!("{l:<20}");
         }
+        Screen::from_state(&json!({"game": {"screen": rows}}))
+    }
+
+    fn world() -> World {
+        World::from_json(&json!({
+            "maps": {"A": {"tileset": 0, "grid": ["...", ".D."], "tiles": [[1,1,1],[1,1,1]], "warps": [],
+                           "npcs": [], "connections": []}},
+            "moves": {"SCRATCH": {"power": 40, "acc": 1.0, "type": "Normal"},
+                      "GROWL": {"power": 0, "acc": 1.0, "type": "Normal"},
+                      "EMBER": {"power": 40, "acc": 1.0, "type": "Fire"}},
+            "type_chart": [["Normal", "Rock", 0.5], ["Fire", "Rock", 0.5]]
+        }))
+    }
+
+    fn battle(pp: [i64; 4]) -> Value {
+        json!({"game": {
+            "active_mon": {"moves": ["SCRATCH", "GROWL", "EMBER", "NONE"], "move_pp": pp, "types": ["Fire", "Fire"],
+                           "attack": 20, "special": 20, "current_hp": 9, "max_hp": 20},
+            "battle_info": {"opponent_pokemon": {"types": ["Rock"], "stats": {"defense": 60, "special": 15}}},
+            "party": [{"current_hp": 0}, {"current_hp": 14}]
+        }})
     }
 
     #[test]
-    fn red_pilot_walkability_classifies_red_glyphs() {
-        for ch in ['.', '~', 'D', 'I', '*'] {
-            assert!(is_red_walkable(ch), "expected walkable: {ch:?}");
-        }
-        for ch in [
-            '#', 't', 'G', 'W', '!', 'C', 'B', 'U', '^', 'P', '=', 'T', 'N', 'O',
-        ] {
-            assert!(!is_red_walkable(ch), "expected blocked: {ch:?}");
-        }
-        assert!(!is_red_walkable('?'));
-        assert!(!is_red_walkable('X'));
-        assert_eq!(button_for_delta(0, -1), Some(Button::Up));
-        assert_eq!(button_for_delta(0, 1), Some(Button::Down));
-        assert_eq!(button_for_delta(-1, 0), Some(Button::Left));
-        assert_eq!(button_for_delta(1, 0), Some(Button::Right));
-        assert_eq!(button_for_delta(1, 1), None);
+    fn red_pilot_reads_text_box_and_cursor() {
+        let s = screen(&[(12, "┌──────────────────┐"), (14, "│▶FIGHT PM        │"), (17, "└──────────────────┘")]);
+        assert!(s.has_text_box());
+        assert_eq!(s.cursor(), Some((14, 1)));
+        assert!(!screen(&[(3, "FIGHT")]).has_text_box());
+        assert!(!Screen::from_state(&json!({})).has_text_box());
     }
 
     #[test]
-    fn red_pilot_bfs_and_goal_selection_handles_unreachable_goal() {
-        // Player at (1,0); (1,1) is blocked, so reaching (3,2) starts Right.
-        let map = grid_map(
-            &[
-                ".I..",
-                ".#..",
-                "....",
-            ],
-            (1, 0),
-        );
-        assert_eq!(first_direction_to(&map, (1, 0), (3, 2)), Some(Button::Right));
-        assert_eq!(first_direction_to(&map, (1, 0), (0, 0)), Some(Button::Left));
-        assert_eq!(first_direction_to(&map, (1, 0), (1, 0)), None);
-        // Build an explicitly isolated pocket behind a full wall column.
-        let isolated = grid_map(
-            &[
-                ".I.#.",
-                "...#.",
-                "#####",
-            ],
-            (1, 0),
-        );
-        assert_eq!(first_direction_to(&isolated, (1, 0), (4, 0)), None);
-        let reach = bfs_reachable(&isolated, (1, 0));
-        assert!(!reach.dist.contains_key(&(4, 0)));
-        assert!(reach.dist.contains_key(&(2, 0)));
-
-        // Frontier selection picks the nearest unvisited reachable tile.
-        let mut visited = HashSet::new();
-        visited.insert((1, 0));
-        let picked = pick_goal(
-            &isolated,
-            &reach,
-            &visited,
-            &HashSet::new(),
-            &HashSet::new(),
-            false,
-        )
-        .expect("frontier goal");
-        // Nearest tiles are (0,0), (2,0), (1,1): deterministic tie-break picks (0,0) (lowest x at y=0).
-        assert_eq!(picked.0, (0, 0));
-        assert_eq!(picked.1, Button::Left);
-
-        // All reachable tiles visited -> falls back to a reachable warp.
-        let mut warp_map = isolated.clone();
-        warp_map.warps = vec![(2, 0), (4, 0)];
-        let reach_w = bfs_reachable(&warp_map, (1, 0));
-        let all_visited: HashSet<(i32, i32)> = reach_w.dist.keys().copied().collect();
-        let warp_goal = pick_goal(
-            &warp_map,
-            &reach_w,
-            &all_visited,
-            &HashSet::new(),
-            &HashSet::new(),
-            false,
-        )
-        .expect("warp goal");
-        assert_eq!(warp_goal.0, (2, 0));
-        assert_eq!(warp_goal.1, Button::Right);
-
-        // Blacklisted goal is skipped in favour of the next candidate.
-        let mut blacklist = HashSet::new();
-        blacklist.insert((0, 0));
-        let alt = pick_goal(
-            &isolated,
-            &reach,
-            &visited,
-            &blacklist,
-            &HashSet::new(),
-            false,
-        )
-        .expect("alternate frontier goal");
-        assert_ne!(alt.0, (0, 0));
-        assert!(reach.dist.contains_key(&alt.0));
+    fn red_pilot_battle_menus() {
+        let w = world();
+        let st = battle([35, 40, 25, 0]);
+        let main = screen(&[(14, "        │▶FIGHT PM  │"), (16, "        │ ITEM  RUN │")]);
+        assert_eq!(battle_buttons(&w, &main, &st, BattleIntent::Fight), vec![Button::Up, Button::Left, Button::A]);
+        assert_eq!(battle_buttons(&w, &main, &st, BattleIntent::Flee), vec![Button::Down, Button::Right, Button::A]);
+        // Ember (index 2) hits the weak special stat, cursor starts on move 1.
+        let moves = screen(&[(9, "│TYPE/"), (13, "    │▶SCRATCH"), (15, "    │ EMBER")]);
+        assert_eq!(battle_buttons(&w, &moves, &st, BattleIntent::Fight), vec![Button::Down, Button::Down, Button::A]);
+        assert_eq!(best_move(&w, &battle([35, 40, 0, 0])["game"]["active_mon"], &st["game"]["battle_info"]["opponent_pokemon"]), Some(0));
+        let list = screen(&[(1, "▶CHARMANDER"), (14, "│Bring out which")]);
+        assert_eq!(battle_buttons(&w, &list, &st, BattleIntent::Fight), vec![Button::Down, Button::A]);
+        assert_eq!(battle_buttons(&w, &screen(&[(14, "│Foe fainted!")]), &st, BattleIntent::Fight), vec![Button::B; TEXT_BURST]);
     }
 
     #[test]
-    fn red_pilot_battle_decision_tracks_unchanged_signature() {
-        assert_eq!(battle_decision(0, 20, false), vec![Button::A]);
-        assert_eq!(battle_decision(2, 20, false), vec![Button::A]);
-        assert_eq!(battle_decision(3, 20, false), vec![Button::Down, Button::A]);
-        assert_eq!(battle_decision(5, 20, false), vec![Button::Down, Button::A]);
-        assert_eq!(battle_decision(6, 20, false), vec![Button::Right, Button::A]);
-        assert_eq!(battle_decision(9, 20, false), vec![Button::Right, Button::A]);
+    fn red_pilot_learns_only_better_moves() {
+        let w = world();
+        let st = battle([35, 40, 25, 0]);
+        let mon = &st["game"]["active_mon"];
+        let ask = |mv: &str| {
+            let q = format!("│for {mv}?");
+            let s = screen(&[(8, "              │▶YES│"), (10, "              │ NO │"), (14, "│move to make room"), (16, &q)]);
+            learn_buttons(&w, &s, mon, None)
+        };
+        assert_eq!(ask("EMBER"), Some(vec![Button::A])); // GROWL makes way
+        assert_eq!(ask("GROWL"), Some(vec![Button::B]));
+        let list = screen(&[(8, "▶SCRATCH"), (9, " GROWL"), (10, " EMBER"), (14, "│Which move should")]);
+        assert_eq!(learn_buttons(&w, &list, mon, None), Some(vec![Button::Down]));
+    }
 
-        // Fainted active Pokemon with a live bench member -> switch attempt.
-        assert_eq!(battle_decision(0, 0, true), vec![Button::A]);
-        assert_eq!(battle_decision(1, 0, true), vec![Button::Down, Button::A]);
-        // Fainted with no bench -> falls through to the normal stall policy.
-        assert_eq!(battle_decision(6, 0, false), vec![Button::Right, Button::A]);
+    #[test]
+    fn red_pilot_answers_prompts() {
+        let ask = |q: &str| yes_no_answer(&screen(&[(8, "              │▶YES│"), (10, "              │ NO │"), (14, q)]));
+        assert_eq!(ask("│give a nickname"), Some(Button::B));
+        assert_eq!(ask("│So! You want the"), Some(Button::A));
+        assert_eq!(yes_no_answer(&screen(&[(14, "│NOTHING here")])), None);
+    }
 
-        let st = json!({
-            "game": {
-                "battle_info": {
-                    "player_pokemon": {"current_hp": 12, "move_pp": [5, 10, 0, 0]},
-                    "opponent_pokemon": {"current_hp": 30}
-                },
-                "party": [
-                    {"current_hp": 12},
-                    {"current_hp": 0}
-                ]
-            }
-        });
-        assert_eq!(battle_signature_from_state(&st), (12, 30, 15));
-        assert!(party_has_alive_member(&st));
-
-        let st_changed = json!({
-            "game": {
-                "battle_info": {
-                    "player_pokemon": {"current_hp": 12, "move_pp": [5, 9, 0, 0]},
-                    "opponent_pokemon": {"current_hp": 30}
-                }
-            }
-        });
-        assert_ne!(
-            battle_signature_from_state(&st),
-            battle_signature_from_state(&st_changed)
-        );
-        let st_fainted = json!({
-            "game": {
-                "battle_info": {
-                    "player_pokemon": {"current_hp": 0, "move_pp": [5, 9, 0, 0]},
-                    "opponent_pokemon": {"current_hp": 30}
-                },
-                "party": [{"current_hp": 0}, {"current_hp": 14}]
-            }
-        });
-        assert_eq!(battle_signature_from_state(&st_fainted).0, 0);
-        assert!(party_has_alive_member(&st_fainted));
+    #[test]
+    fn red_pilot_pushes_out_of_the_map_first_on_a_warp() {
+        assert_eq!(warp_pushes(&world(), (0, 1, 1))[0], Button::Down);
     }
 
     #[test]
     fn red_pilot_parses_completed_milestones() {
-        let sample = json!({
-            "success": true,
-            "milestones": [
-                {"name": "GAME_RUNNING", "completed": true},
-                {"id": "PALLET_TOWN", "completed": true},
-                {"name": "OAKS_LAB", "completed": false},
-                {"id": "STARTER_OBTAINED", "completed": false},
-                {"name": "ROUTE_1"}
-            ]
-        });
-        let done = parse_completed_milestones(&sample);
+        let v = json!({"milestones": [{"name": "A", "completed": true}, {"id": "B", "completed": true},
+                                      {"name": "C", "completed": false}, {}]});
+        let done = parse_completed_milestones(&v);
         assert_eq!(done.len(), 2);
-        assert!(done.contains("GAME_RUNNING"));
-        assert!(done.contains("PALLET_TOWN"));
-        assert!(!done.contains("OAKS_LAB"));
-        assert!(!done.contains("ROUTE_1"));
-
-        // Missing / malformed payloads are empty, never a panic.
-        assert!(parse_completed_milestones(&json!({})).is_empty());
+        assert!(done.contains("A") && done.contains("B"));
         assert!(parse_completed_milestones(&json!({"milestones": null})).is_empty());
-        assert!(parse_completed_milestones(&json!({"milestones": [{}]})).is_empty());
-    }
-
-    #[test]
-    fn red_pilot_parses_map_data_and_ignores_missing_fields() {
-        let md = json!({
-            "success": true,
-            "location": "PalletTown",
-            "player": {"x": 1, "y": 1},
-            "grid": [
-                "#####",
-                "#I.O#",
-                "#N~.#",
-                "##D##"
-            ],
-            "warps": [{"x": 2, "y": 3, "dest_map": "RedsHouse1f"}],
-            "objects": [
-                {"x": 2, "y": 2, "sprite_name": "SPRITE_NPC"},
-                {"x": 3, "y": 1, "sprite_name": "SPRITE_POKE_BALL"}
-            ]
-        });
-        let map = RedMap::from_map_data(&md).expect("valid map");
-        assert_eq!(map.location, "PalletTown");
-        assert_eq!((map.width, map.height), (5, 4));
-        assert_eq!(map.player, (1, 1));
-        assert_eq!(map.warps, vec![(2, 3)]);
-        assert_eq!(map.objects.len(), 2);
-        assert_eq!(map.objects[0].sprite_name, "SPRITE_NPC");
-        assert_eq!(map.cell(1, 1), Some('I'));
-        assert!(map.is_walkable(1, 1));
-        assert!(map.is_walkable(2, 1));
-        assert!(!map.is_walkable(3, 1)); // 'O' pokeball tile is an interaction target, not passable
-        assert!(map.is_walkable(2, 3));
-        assert!(!map.is_walkable(0, 0));
-        assert!(!map.is_walkable(1, 2)); // 'N' NPC tile blocks movement (face + A instead)
-        assert!(map.is_walkable(2, 2)); // '~' grass is walkable
-        assert!(!map.is_walkable(0, 2)); // '#' wall is blocked
-        assert!(map.warp_at((2, 3)));
-        assert!(!map.warp_at((1, 1)));
-
-        // Missing grid -> None, never panic.
-        assert!(RedMap::from_map_data(&json!({"success": false})).is_none());
-        assert!(RedMap::from_map_data(&json!({"grid": []})).is_none());
-    }
-
-    #[test]
-    fn red_pilot_door_warp_outward_direction() {
-        let map = grid_map(
-            &[
-                "#####",
-                "#...#",
-                "#...#",
-                "##D##",
-            ],
-            (2, 3),
-        );
-        assert_eq!(outward_direction(&map, (2, 3)), Some(Button::Down));
-        assert_eq!(outward_direction(&map, (2, 0)), Some(Button::Up));
-        assert_eq!(outward_direction(&map, (0, 2)), Some(Button::Left));
-        assert_eq!(outward_direction(&map, (4, 2)), Some(Button::Right));
-        assert_eq!(outward_direction(&map, (2, 2)), None);
-        // outward first, then the remaining blocked directions
-        assert_eq!(
-            warp_retry_directions(&map, (2, 3)),
-            vec![Button::Down, Button::Left, Button::Right]
-        );
     }
 }

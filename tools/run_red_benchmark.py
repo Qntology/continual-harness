@@ -34,7 +34,7 @@ ROM = REPO / "PokemonRed-GBC" / "pokered.gbc"
 MANIFEST = REPO / "PokemonRed-GBC" / "splits" / "red_splits.json"
 EXE = REPO / "pokemon-red-rust" / "target" / "release" / "raon-pokepilot.exe"
 REPORT = REPO / "pokemon-red-rust" / "reports" / "red_rom_benchmark_report.json"
-SERVER_LOG = REPO / "pokemon-rust-benchmark" / "red_server.log"
+SERVER_LOG = REPO / "pokemon-red-rust" / "reports" / "red_server.log"
 
 
 def _health(url: str, timeout: float = 1.5) -> bool:
@@ -83,6 +83,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--server-url", default=None, help="use an already-running Red server")
     ap.add_argument("--stage", default=None, help="run only this split (e.g. 01_starter)")
     ap.add_argument("--max-iters", type=int, default=None, help="override manifest max_iters")
+    ap.add_argument("--save-next", action="store_true",
+                    help="refresh the next split's start state after each pass")
     ap.add_argument("--check", action="store_true", help="prerequisites only, do not run")
     ap.add_argument("--timeout", type=float, default=180.0, help="server readiness timeout (s)")
     args = ap.parse_args(argv)
@@ -124,8 +126,7 @@ def main(argv: list[str] | None = None) -> int:
                 env["PYTHONIOENCODING"] = "utf-8"
                 cmd = [
                     sys.executable,
-                    "-m",
-                    "server.app",
+                    str(REPO / "tools" / "red_fast_server.py"),
                     "--game",
                     "red",
                     "--port",
@@ -166,6 +167,8 @@ def main(argv: list[str] | None = None) -> int:
             "--repo",
             str(REPO),
         ]
+        if args.save_next:
+            cmd.append("--save-next")
         if args.stage:
             cmd += ["--stage", args.stage]
         print("[bench] " + " ".join(cmd))

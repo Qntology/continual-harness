@@ -1,0 +1,195 @@
+{
+  "milestones": {
+    "GAME_RUNNING": {
+      "completed": true,
+      "timestamp": 1797979218.3358088,
+      "first_completed": 1797979218.3358088,
+      "split_time": 0.0,
+      "split_formatted": "00:00:00",
+      "total_time": 0.0,
+      "total_formatted": "00:00:00"
+    },
+    "OAKS_LAB": {
+      "completed": true,
+      "timestamp": 1797979218.336341,
+      "first_completed": 1797979218.336341,
+      "split_time": 0.0005321502685546875,
+      "split_formatted": "00:00:00",
+      "total_time": 0.0005321502685546875,
+      "total_formatted": "00:00:00"
+    },
+    "STARTER_OBTAINED": {
+      "completed": true,
+      "timestamp": 1797979218.3369186,
+      "first_completed": 1797979218.3369186,
+      "split_time": 0.0005776882171630859,
+      "split_formatted": "00:00:00",
+      "total_time": 0.0011098384857177734,
+      "total_formatted": "00:00:00"
+    },
+    "PALLET_TOWN": {
+      "completed": true,
+      "timestamp": 1797979219.7886417,
+      "first_completed": 1797979219.7886417,
+      "split_time": 1.4517230987548828,
+      "split_formatted": "00:00:01",
+      "total_time": 1.4528329372406006,
+      "total_formatted": "00:00:01"
+    },
+    "ROUTE_1": {
+      "completed": true,
+      "timestamp": 1797979219.9382832,
+      "first_completed": 1797979219.9382832,
+      "split_time": 0.1496415138244629,
+      "split_formatted": "00:00:00",
+      "total_time": 1.6024744510650635,
+      "total_formatted": "00:00:01"
+    },
+    "VIRIDIAN_CITY": {
+      "completed": true,
+      "timestamp": 1797979220.774336,
+      "first_completed": 1797979220.774336,
+      "split_time": 2.4385273456573486,
+      "split_formatted": "00:00:02",
+      "total_time": 2.4385273456573486,
+      "total_formatted": "00:00:02"
+    },
+    "ROUTE_2": {
+      "completed": true,
+      "timestamp": 1797979225.20642,
+      "first_completed": 1797979225.20642,
+      "split_time": 4.43208384513855,
+      "split_formatted": "00:00:04",
+      "total_time": 6.870611190795898,
+      "total_formatted": "00:00:06"
+    },
+    "VIRIDIAN_FOREST": {
+      "completed": true,
+      "timestamp": 1797979225.7413538,
+      "first_completed": 1797979225.7413538,
+      "split_time": 0.5349338054656982,
+      "split_formatted": "00:00:00",
+      "total_time": 7.405544996261597,
+      "total_formatted": "00:00:07"
+    },
+    "PEWTER_CITY": {
+      "completed": true,
+      "timestamp": 1797979237.336646,
+      "first_completed": 1797979237.336646,
+      "split_time": 16.562309980392456,
+      "split_formatted": "00:00:16",
+      "total_time": 19.000837326049805,
+      "total_formatted": "00:00:19"
+    },
+    "PEWTER_GYM": {
+      "completed": true,
+      "timestamp": 1797979278.0226092,
+      "first_completed": 1797979278.0226092,
+      "split_time": 40.68596315383911,
+      "split_formatted": "00:00:40",
+      "total_time": 59.686800479888916,
+      "total_formatted": "00:00:59"
+    },
+    "BOULDER_BADGE": {
+      "completed": true,
+      "timestamp": 1797979286.6526005,
+      "first_completed": 1797979286.6526005,
+      "split_time": 8.629991292953491,
+      "split_formatted": "00:00:08",
+      "total_time": 68.31679177284241,
+      "total_formatted": "00:01:08"
+    },
+    "ROUTE_3": {
+      "completed": true,
+      "timestamp": 1797979288.0967138,
+      "first_completed": 1797979288.0967138,
+      "split_time": 1.4441132545471191,
+      "split_formatted": "00:00:01",
+      "total_time": 69.76090502738953,
+      "total_formatted": "00:01:09"
+    },
+    "MT_MOON": {
+      "completed": true,
+      "timestamp": 1797979297.992114,
+      "first_completed": 1797979297.992114,
+      "split_time": 9.895400285720825,
+      "split_formatted": "00:00:09",
+      "total_time": 79.65630531311035,
+      "total_formatted": "00:01:19"
+    },
+    "CERULEAN_CITY": {
+      "completed": true,
+      "timestamp": 1797979313.8241472,
+      "first_completed": 1797979313.8241472,
+      "split_time": 76.48750114440918,
+      "split_formatted": "00:01:16",
+      "total_time": 95.48833847045898,
+      "total_formatted": "00:01:35"
+    },
+    "CERULEAN_GYM": {
+      "completed": true,
+      "timestamp": 1797979396.315655,
+      "first_completed": 1797979396.315655,
+      "split_time": 82.49150776863098,
+      "split_formatted": "00:01:22",
+      "total_time": 177.97984623908997,
+      "total_formatted": "00:02:57"
+    },
+    "CASCADE_BADGE": {
+      "completed": true,
+      "timestamp": 1797979399.742968,
+      "first_completed": 1797979399.742968,
+      "split_time": 3.4273130893707275,
+      "split_formatted": "00:00:03",
+      "total_time": 181.4071593284607,
+      "total_formatted": "00:03:01"
+    },
+    "ROUTE_5": {
+      "completed": true,
+      "timestamp": 1797979401.4932375,
+      "first_completed": 1797979401.4932375,
+      "split_time": 1.7502694129943848,
+      "split_formatted": "00:00:01",
+      "total_time": 183.15742874145508,
+      "total_formatted": "00:03:03"
+    },
+    "VERMILION_CITY": {
+      "completed": true,
+      "timestamp": 1797979405.786089,
+      "first_completed": 1797979405.786089,
+      "split_time": 4.292851448059082,
+      "split_formatted": "00:00:04",
+      "total_time": 187.45028018951416,
+      "total_formatted": "00:03:07"
+    },
+    "SS_ANNE": {
+      "completed": true,
+      "timestamp": 1797979406.7466898,
+      "first_completed": 1797979406.7466898,
+      "split_time": 92.92254257202148,
+      "split_formatted": "00:01:32",
+      "total_time": 188.41088104248047,
+      "total_formatted": "00:03:08"
+    },
+    "VERMILION_GYM": {
+      "completed": true,
+      "timestamp": 1797979416.6211216,
+      "first_completed": 1797979416.6211216,
+      "split_time": 9.874431848526001,
+      "split_formatted": "00:00:09",
+      "total_time": 198.28531289100647,
+      "total_formatted": "00:03:18"
+    },
+    "THUNDER_BADGE": {
+      "completed": true,
+      "timestamp": 1797979426.3474536,
+      "first_completed": 1797979426.3474536,
+      "split_time": 9.726331949234009,
+      "split_formatted": "00:00:09",
+      "total_time": 208.01164484024048,
+      "total_formatted": "00:03:28"
+    }
+  },
+  "last_updated": 1797979426.6015491,
+  "version": "1.0"
+}
