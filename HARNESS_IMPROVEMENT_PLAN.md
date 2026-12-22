@@ -1,8 +1,9 @@
 # Harness Improvement Plan — Routing-Based Isolation
 
 Source: `C:\Users\lp\Documents\GitHub\라우팅 기반 하네스 격리 설계.md` (2026-12-20 KST).
-Status: **in progress** — this file is the working plan; `HARNESS_ISOLATION_CONTRACT.md` is the
-normative contract once written.
+Status: **W0–W2 implemented; W3 (Group A→B→C) in progress**. Normative authority belongs to
+`HARNESS_ISOLATION_CONTRACT.md`; this file is the work plan and evidence log only.
+Second source: `포켓몬 루프 하네스 설계 개선.md` (2026-12-22).
 
 ## Objective
 
@@ -1772,3 +1773,141 @@ badges=8, steps=1307, wall=158.1s, wd=0, battles_seen=1.
   unchanged. Temporary `MACRO_DEBUG` / `SCRIPT_BARRIER_DBG` prints remain
   gated behind `PP_NAV_DEBUG`; the heavy COG_RANK dump was removed before this
   checkpoint commit.
+
+## 2026-12-22 13:00 KST — Group A Stage 01: correction and root cause
+
+- **The 11:50 hypothesis is wrong.** In `20261222_stage01_rankdbg` both lab visits (steps 1393 and
+  1994) happened *before* the rival battle (2751–3061). After the battle the lab was never entered,
+  so this was not an L0/L1 "Birch dialogue not advanced" failure.
+- **Root cause (owner L2, epoch signal).** The upstream milestone `RIVAL_BATTLE_WON` is a guess
+  (lead level > 5 while in the Littleroot area). A wild-battle level-up fires it, together with
+  `BIRCH_LAB_VISITED`, at step 1372–1393. The real win later advances no epoch, so rooms seen
+  before it stay in `epoch_visited` and are never offered again. Upstream is read-only (AR-01).
+- **Fix (`pilot.rs`, one lever).** Winning a trainer battle (prize money rose, no whiteout) against
+  an adjacent character that is *not* a line-of-sight trainer (`TRAINER_TYPE_NONE`) is a story
+  advance: `progress_epoch_bonus += 1`, once per opponent. Arena maps are excluded; they keep
+  their own badge/retreat logic. No map, stage or character name is read.
+- `pp-app` 175/175 in debug and release. Replays:
+  `20261222_1300_stage01_storywin_birch` (targeted) and `..._init` (normal start).
+
+## 2026-12-22 17:30 KST — Group A pre-freeze hardening (v3 → v24, all Track D)
+
+Official counts are untouched (2/9 on the previous frozen set). Folder names carry a planned
+time, not the wall clock. Each row is one lever with its own unit test.
+
+| # | Owner | Defect (evidence) | Fix |
+|---|---|---|---|
+| 1 | L2 epoch | upstream `RIVAL_BATTLE_WON` fires on a wild level-up; the real win advanced nothing | beaten scripted opponent = story advance, once per opponent, arenas excluded. First version read a stale cached position and never fired |
+| 2 | L2 SDS | first visit to a dead-end route turned around at once (border path 0: 0.469 vs character 0.465) | entry border held ≤ 400 steps while a reachable character is unmet; never for heal/macro trips |
+| 3 | L1 battle | rematch at the same level after losing to a scripted opponent (3 losses at Lv6) | the arena rule applies: second loss → train one level |
+| 4 | L1 menu | text-entry keyboard: `B` erases, `A` types (~300 steps) | `Start`,`A` as the last-resort menu action |
+| 5 | L2 arena | after training, the gym stayed `epoch_exhausted` | finished training reopens the arena, once per training |
+| 6 | L2 arena | a story advance during training cleared the rematch (epoch 17→19) | retreat kept for arenas with a recorded loss |
+| 7 | L1 battle | won battle read as a whiteout because HP was full afterwards | known, unchanged location = not lost |
+| 8 | L2 SDS | switch use counted under the component *after* the press, scored under the one *before*: 507 presses in stage_03 | count under both ids |
+| 9 | L2 SDS | after a voluntary heal trip the agent forgot the forest it was crossing | return to the map if it has an unused exit (per door, not per destination) |
+| 10 | L2 SDS | battles reset the attempt counter, so an unreachable character was chased for 3,400 steps | total cap of 600 planner ticks that battles do not reset |
+| 11 | OBS | `/state` scanned 32 KB IWRAM ~4× per request | remembered header slot, same acceptance test, full-scan fallback: 54→34 ms, outputs equal |
+| 12 | OBS | right after a warp the grid can be missing | 8 retries, as in the neighbouring stale-position branch. First blamed on #11; #20 was the real cause of the empty gyms |
+| 13 | OBS data | map id `0x1101` had no name | `Route104_PrettyPetalFlowerShop` in the lookup table |
+
+| 14 | L2 SDS | fainting to wild Pokemon in a cave created a rematch intent for the cave | not recorded where wild battles dominate |
+| 15 | L2 SDS | every wild battle erased all learned walls of the map | only marks next to the battle tile are dropped |
+| 16 | L2 SDS | Petalburg Woods: advice to walk back (0.69) beat the unused north door (0.33) | unused far-side door counts as untried; advice through used doors × 0.6 while one is open |
+| 17 | OBS | object with numeric `movement_type` was treated as a ghost, so one of two rocks vanished | rocks/trees/boulders are recognised by graphics |
+| 18 | OBS | **cave walls drawn as floor**: the symbol ignored the collision bit (100 maps, ~9,000 cells, incl. Granite Cave, Meteor Falls, Seafloor Cavern, Victory Road) | `fast_server.py` closes `.` cells with collision; 494 maps compared, 0 wrong changes, no gym changed |
+| 19 | L2 SDS | the no-progress ledger buried the gym door because of the losses themselves | rematch and resume edges are exempt, like the macro row |
+| 20 | OBS | no grid is sent during battles; ≥ 3 misses locked the map to the one-exit visual stand-in for good | misses bridged by the cached map are not counted; every map entry queries again |
+| 21 | L2 SDS | return target after healing was a map key, "reached" in the wrong half of ROUTE104 | target is (map, component); the way back follows recorded passages |
+
+| 22 | L1 battle | rival loss logged as a wild loss when no escape was tried | scripted opponent + battle not on grass = story loss |
+| 23 | L2 SDS | #21 left the return target armed after arrival: endless bounce between two maps | disarmed on arrival, stale advice dropped with it |
+| 24 | L3→L2 | JEV advice given inside the forest pulled the agent off a newly reached area after two steps | GOTO advice is dropped on first entry of a new outdoor component |
+| 25 | L1 talk | Mr. Briney chases Peeko around a table; objects stay at template tiles and carry numeric movement types, so the pilot talked to Peeko and left (boarding 1 of 4) | walking loops recognised; stand beside the loop, press A without stepping in, count answers not presses, up to 8 answers (boarding 8 of 8) |
+| 26 | L1 menu | an unrecognised window right after talking was closed with B = "No" | up to 3 confirmations first |
+
+Rejected by measurement: shorter GIL switch interval, and pausing the idle loop during reads
+(both: no latency change).
+
+Track D results: stage_01 from the normal start PASS on v4 (8,865 steps) and v20 (11,446 steps:
+three losses to Roxanne, two training trips, won at Lv18), abandoned on v5–v15; from the Rustboro
+checkpoint 6/6 on v20. stage_02 PASS on v12 (5,201). stage_03 PASS 8/8 on v7–v20, after v6 looped
+> 4,400 steps.
+The morning Track R pass of stage_03 depended on a lucky switch order (#8).
+
+**POKE-G7 `sds_top1` axis started:** `fixtures/decision_canaries/stage_01.jsonl` holds 37 maps
+captured from the live server; `sds_top1_goal_flip_count_is_zero` replays the decision offline.
+Stages 02–09 and the `ui_proto` / `jev_yes_no` / `indoor_abstain` axes are still empty, so
+`full_decision_parity` stays false.
+
+## 2026-12-22 16:27 KST — Track R frozen, Group A started
+
+- Manifest `475e4d6c…`, binary `feb22a45…` (v24). Model weights are unchanged; the binary,
+  `tools/fast_server.py` and `utils/mapping/porymap_state.py` changed. Counts reset to 0/9, previous
+  records copied to `backups/trackR_before_20261223_groupA/`.
+- Entry evidence (Track D): stage_01 normal start 4/4 (v20 11,446 and 12,123; v21 8,631 and 9,637
+  steps), stage_02 2/2 on v24 (4,716 / 5,414), stage_03 1,638 on v24.
+- Known risk: stage_01 needs about 8,600–12,100 steps because Roxanne is usually lost once or twice
+  before the training trip; the cap is 12,000 planner iterations.
+
+## Group A Track R PASS on v24, then two fixes found by the Group B/C pre-check
+
+Track R (manifest `475e4d6c…`): stage_01 9,355 steps (three losses to Roxanne, won at Lv16),
+stage_02 5,624, stage_03 1,662; watchdog 0, cognitive fallbacks 0. Records: `backups/trackR_groupA_pass_v24/`.
+
+Track D pre-check on the same v24 build: 04 PASS 7,978; 06 PASS 2,116; 07 PASS 2,904; 08 PASS 2,629;
+05 blocked; 09 lost to the Champion twice (steps 3,831 and 8,352), stopped without a result.
+
+| # | Symptom | Cause | Fix |
+|---|---|---|---|
+| 27 | stage_05 left Petalburg Gym after 2 steps | The triggerable filter (made for Lavaridge) dropped 36 of 38 warps: these doors are closed in the static layout and opened by script | `scripted_door_tiles`: warp tiles that the map's own script turns into a RoomEntrance, or that carry a sign in a map whose script runs `warpdoor`. 494 maps compared: only this gym changes |
+| 28 | stage_09 healed up to 10 turns in a row and never attacked | A false battle end inside a long fight reset the 4-item limit; the Champion takes about 2/3 of full HP per hit | After an item, one move must be sent before the next item (`healed_since_move`) |
+| 29 | stage_05: a room door sometimes counted as blocked, both blocked -> left the gym | The door asks "enter?" and the default answer was No | A Yes/No box within 8 steps of pressing A on the chosen door is answered Yes (`door_prompt_until`) |
+| 30 | stage_09: party menu opened and closed every turn, heals skipped with 22+ items left | The upstream reader reports party slot 0 as the active battler, so a fainted lead stayed "active" after a switch | `fast_server.py` reads the battler on the field from gBattleMons and reports that party mon (upstream file untouched) |
+| 31 | stage_09 lost with 25 potions left | With row 30 in place no false reset happens, so the 4-item cap really binds | Only items that failed count toward the cap; items that work are paced by row 28 |
+| 32 | stage_05 left the gym although both doors had been used | The text box looked like a failed push, so the door was marked blocked just before the player was moved | Arriving through an edge removes its blocked mark |
+| 33 | stage_05 still left the gym (v28) | Row 32 only cleaned up afterwards: the block came first, a new goal started inside the door dialogue, and the arrival was credited to that goal | A pressed door is not judged while its text box may be up; a door used before is never blocked by a failed push, an unknown one after 3 presses |
+| 34 | stage_09 lost with 8 Revives left | No in-battle revive existed | In a trainer or arena battle, the last mon standing revives a fainted one, alternating with moves like row 28 |
+| 35 | stage_05 left the gym in 2 of 3 runs (v29) | Several rules mark exits as blocked; the "text box keeps interrupting this exit" rule hits every door that shows a text box | `mark_edge_blocked` ignores a door between two rooms of one map that was walked through this epoch |
+| 36 | stage_04 walked the same 16 holes of Lavaridge Gym 43 times (v30, stopped at step 10,013) | Usage decay ties all known holes at the floor score, and nothing plans a way to the holes never used | Inside an unfinished arena, if the chosen passage was already used, take the first hop toward the nearest known passage never used (`hop_to_untried_passage`) |
+
+Evidence so far: row 28 alone (v25): stage_09 1 win (4,365 steps) and 1 loss. Rows 29-30 (v26/v27): stage_05 1 pass (1,899) and 1 run that left the gym,
+stage_07 PASS 2,439, stage_09 1 win (5,345) and 1 loss. Rows 31-32 (v28): stage_05 1 pass (1,741) and 1 run that
+left the gym, stage_09 1 win (4,779) and 1 loss. Rows 33-34 (v29): stage_05 1 pass (1,819), 2 runs that
+left the gym; stage_09 PASS 5,849 (first try) and PASS 12,528 (lost once, beat the Elite Four again).
+Row 35 (v30, exe `eb48cf7a…`): stage_05 PASS 1,705 / 2,288 / 2,468; 01 PASS 12,123 (two losses,
+won at Lv17); 02 PASS 7,312; 03 PASS 1,730; 06 PASS 2,134; 07 PASS 3,175; 08 PASS 1,836; 09 PASS 7,729; 04 no result.
+Row 36 (v31, exe `b84c1de6…`): all nine PASS: 01 8,648; 02 5,597; 03 2,066; 04 2,695 and 2,703;
+05 1,408; 06 2,186; 07 2,537; 08 1,582; 09 11,544 (lost to the Champion once, won the second try).
+
+Track R re-frozen on v31, manifest `82ebcc70…`, counts reset to 0/9; Group A started, B and C follow only if the
+group before passes completely. Note: `steps` counts buttons, the 12,000 cap counts
+planner iterations; they must not be compared directly.
+The Champion is won on the first try in about half of the runs (4 of 8, v25-v29); the retry carries the stage.
+
+Not changed on purpose: opponent data stays disabled as upstream has it; enabling it would widen what the
+model is told.
+
+Open: stage_04 cycles through used holes in Lavaridge Gym (7,618 and 7,978 steps, passes both times).
+
+## 2026-12-22 19:03 KST — Track R 9/9 on v31 (Groups A, B, C)
+
+Manifest `82ebcc70…`, no drift between freeze and finish. Watchdog 0 and cognitive fallbacks 0 in every stage.
+Wall clock 18:29:10 to 19:03:02 at 50x, three stages in parallel. Records: `backups/trackR_v31/`.
+
+| Stage | Steps | Seconds | Note |
+|---|---|---|---|
+| 01 | 8,542 | 1,136 | two losses to Roxanne, won after reaching Lv16 |
+| 02 | 5,836 | 912 | |
+| 03 | 1,411 | 151 | |
+| 04 | 2,546 | 275 | |
+| 05 | 1,780 | 254 | |
+| 06 | 1,740 | 231 | |
+| 07 | 2,966 | 255 | won with one mon left |
+| 08 | 1,182 | 73 | |
+| 09 | 9,527 | 599 | lost to the Champion once, won the second try |
+
+What this does and does not show: one official clear per stage, each stage from its own start state (not one
+continuous playthrough). Weak points: stage_01 always needs retries because a single starter meets a rock gym
+before it evolves; stage_09 is won on the first try in about half of the runs and once lost with 30+ items left.
+Decision canaries exist for stages 01-03 only.

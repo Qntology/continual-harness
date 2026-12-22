@@ -118,11 +118,7 @@ impl LiveMapData {
                                 .and_then(|g| g.as_str())
                                 .unwrap_or("")
                                 .to_string(),
-                            movement_type: o
-                                .get("movement_type")
-                                .and_then(|m| m.as_str())
-                                .unwrap_or("")
-                                .to_string(),
+                            movement_type: movement_type_name(o.get("movement_type")),
                             trainer_type: o
                                 .get("trainer_type")
                                 .and_then(|t| t.as_str())
@@ -344,6 +340,15 @@ impl LiveMapData {
             || o.movement_type.contains("JOG")
     }
 
+    /// The character behind `key` walks a fixed loop, so whoever stands at its
+    /// template tile right now may be someone else.
+    pub fn is_patrolling_key(&self, key: &str) -> bool {
+        self.objects.iter().any(|o| {
+            o.movement_type.contains("WALK_SEQUENCE")
+                && DynamicWorldGraph::obj_key(&self.map_key, o) == key
+        })
+    }
+
     /// True if `(x, y)` lies inside any wandering/patrolling NPC's patrol bounding box.
     pub fn is_inside_wandering_npc_box(&self, x: i32, y: i32) -> bool {
         self.objects.iter().any(|o| {
@@ -366,7 +371,11 @@ impl LiveMapData {
             // Runtime save-block scans can leave ghost objects with numeric
             // (non-Porymap) movement types. They are not reliable collision
             // geometry; treating them as solid can seal a whole corridor.
-            .filter(|o| !o.movement_type.trim().is_empty())
+            // A rock, tree or boulder is identified by its graphics, so it is
+            // solid even when its movement type arrives as a number.
+            .filter(|o| {
+                !o.movement_type.trim().is_empty() || Self::is_hm_or_static_blocker(o)
+            })
             .filter(|o| !(var_count >= 4 && o.graphics_id.contains("VAR_")))
             .filter(|o| Self::is_hm_or_static_blocker(o) || !Self::is_wandering_npc(o))
             .collect()
@@ -798,6 +807,19 @@ pub fn astar_exact_field(
     }
 }
 
+/// Movement types reach us as names or, for objects rebuilt from RAM, as raw
+/// numbers. Only the fixed walking loops (0x1D..=0x34) are named here: their
+/// owner is never where the template says, which matters for talking to them.
+fn movement_type_name(v: Option<&Value>) -> String {
+    match v {
+        Some(Value::String(s)) => s.clone(),
+        Some(n) if n.as_u64().is_some_and(|n| (0x1D..=0x34).contains(&n)) => {
+            "MOVEMENT_TYPE_WALK_SEQUENCE".into()
+        }
+        _ => String::new(),
+    }
+}
+
 /// General Porymap warp geometry: if `(wx, wy)` is walkable, walk there; else walk to adjacent walkable tile + step toward warp.
 pub fn resolve_warp_tile(map: &LiveMapData, wx: i32, wy: i32) -> ((i32, i32), Option<Button>) {
     if map.cell(wx, wy + 1) == Some('S') {
@@ -1088,6 +1110,18 @@ pub enum ExploreGoal {
 /// steps.
 pub const ENTRY_WARP_COOLDOWN_STEPS: u64 = 12;
 
+/// On a first visit the entry border stays held back this long while reachable
+/// characters are unmet. A wild battle drops the active goal, so the 12-step
+/// arrival cooldown alone let the agent turn around right after the battle.
+pub const FIRST_VISIT_BORDER_HOLD_STEPS: u64 = 400;
+
+/// A return trip after healing is dropped after this many steps.
+pub const RESUME_MAX_STEPS: u64 = 1500;
+
+/// Planner ticks spent on one character, battles included, before giving up.
+/// A tile takes about four ticks, so this covers a walk of 150 tiles.
+pub const INTERACT_TOTAL_STEP_CAP: u32 = 600;
+
 /// Online-discovered Hoenn world graph (starts empty; builds purely from Visual SLAM).
 pub struct DynamicWorldGraph {
     pub edges: HashMap<String, Vec<DynamicEdge>>,
@@ -1128,6 +1162,15 @@ pub struct DynamicWorldGraph {
     pub prev_map: String,
     pub current_step: u64,
     pub entry_warp_cooldown_until: u64,
+    pub entry_border_hold_until: u64,
+    /// Place to get back to after a detour, as (map, component), with the step
+    /// at which the attempt is dropped. A map key alone is not enough: a forest
+    /// can cut one route into halves that share the key.
+    pub resume_comp: Option<((String, u32), u64)>,
+    /// Set once on arrival; the pilot then drops advice given during the detour.
+    pub resume_arrived: bool,
+    /// Like `goal_attempt_steps`, but not cleared by battles.
+    pub goal_total_steps: HashMap<String, u32>,
     /// Exact warp-event tile we arrived on for the current map entry (not a
     /// proximity guess). The entry cooldown must suppress only this warp; a
     /// different warp 3 tiles away (Lavaridge B1F warp17 at (8,6) vs entry
@@ -1154,6 +1197,8 @@ pub struct DynamicWorldGraph {
     pub last_comp_id: HashMap<String, u32>,
     pub last_selected_edge: HashMap<String, (String, String)>,
     pub last_portal_edge: Option<(String, u32, String)>,
+    /// Edge the player really came through to the current room, if known.
+    pub arrived_by: Option<String>,
     pub last_player_tile: Option<(String, i32, i32)>,
     pub edge_last_dest_comp: HashMap<(String, String), (String, u32)>,
     pub edge_last_dest_tile: HashMap<(String, String), (String, i32, i32)>,
@@ -1232,6 +1277,10 @@ impl DynamicWorldGraph {
             prev_map: String::new(),
             current_step: 0,
             entry_warp_cooldown_until: 0,
+            entry_border_hold_until: 0,
+            resume_comp: None,
+            resume_arrived: false,
+            goal_total_steps: HashMap::new(),
             entry_warp_tile: None,
             grass_maps: HashSet::new(),
             arena_whiteouts: HashMap::new(),
@@ -1254,6 +1303,7 @@ impl DynamicWorldGraph {
             last_comp_id: HashMap::new(),
             last_selected_edge: HashMap::new(),
             last_portal_edge: None,
+            arrived_by: None,
             last_player_tile: None,
             edge_last_dest_comp: HashMap::new(),
             edge_last_dest_tile: HashMap::new(),
@@ -1268,19 +1318,88 @@ impl DynamicWorldGraph {
     }
 
     /// Record walkable sub-component transitions (switch-opened corridors, teleport pads, intra-map doors).
+    /// Go back to `place` once the detour is over (bounded in time).
+    pub fn set_resume(&mut self, place: Option<(String, u32)>) {
+        self.resume_comp = place.map(|p| (p, self.current_step + RESUME_MAX_STEPS));
+    }
+
+    /// Exit to take now to get back to `resume_comp`, following only passages
+    /// that were really walked. `None` when already there or no way is known.
+    pub fn resume_first_hop(&self, map_key: &str, comp: u32) -> Option<String> {
+        let (target, until) = self.resume_comp.as_ref()?;
+        let start = (map_key.to_string(), comp);
+        if self.current_step >= *until || *target == start {
+            return None;
+        }
+        let mut first: HashMap<(String, u32), String> = HashMap::new();
+        let mut q = VecDeque::from([start.clone()]);
+        while let Some(cur) = q.pop_front() {
+            let mut out: Vec<_> = self
+                .portal_dest_comp
+                .iter()
+                .filter(|((m, c, e), _)| {
+                    *m == cur.0 && *c == cur.1 && !self.blocked_edges.contains(e)
+                })
+                .collect();
+            out.sort_by(|a, b| a.0 .2.cmp(&b.0 .2));
+            for ((_, _, edge), dest) in out {
+                if *dest == start || first.contains_key(dest) {
+                    continue;
+                }
+                let hop = first.get(&cur).unwrap_or(edge).clone();
+                if dest == target {
+                    return Some(hop);
+                }
+                first.insert(dest.clone(), hop);
+                q.push_back(dest.clone());
+            }
+        }
+        None
+    }
+
+    /// True if `map` still has an exit that was never used.
+    /// Asked per exit, not per destination: a route cut in two by a forest is
+    /// one destination key, so "destination already visited" hides the far half.
+    pub fn has_untried_exit(&self, map: &LiveMapData) -> bool {
+        self.edges.get(&map.map_key).is_some_and(|es| {
+            es.iter().any(|e| match e.kind {
+                _ if self.service_maps.contains(&e.dest_key) => false,
+                DynamicEdgeKind::Warp { x, y } => {
+                    self.warp_doorway_visits(&map.map_key, &e.dest_key, x, y) == 0
+                }
+                DynamicEdgeKind::Border { .. } => {
+                    self.visit_counts.get(&e.dest_key).copied().unwrap_or(0) == 0
+                }
+            })
+        })
+    }
+
     /// Returns `(component_id, is_newly_visited_component)`.
     pub fn observe_component(&mut self, map: &LiveMapData) -> (u32, bool) {
         let (comp_id, comp_mask) = crate::sds_nav::compute_component_id_and_mask(map);
         let comp = (map.map_key.clone(), comp_id);
         let is_new_comp = self.visited_components.insert(comp.clone());
+        if self.resume_comp.as_ref().is_some_and(|(t, _)| *t == comp) {
+            // Back where the detour started. Left armed, the return pulled
+            // against any later goal and the agent bounced between two maps.
+            self.resume_comp = None;
+            self.resume_arrived = true;
+        }
+        let comp_before = self.last_comp.clone();
         if let Some(last) = self.last_comp.clone() {
             if last != comp {
                 if last.0 != comp.0 {
                     self.prev_comp = Some(last.clone());
                 }
+                self.arrived_by = None;
                 if let Some(edge) = self.last_portal_edge.take() {
                     let cross_map = last.0 != comp.0;
                     if edge.0 == last.0 && (edge.1 == last.1 || cross_map) {
+                        // We came through it, so it is open. A door that first
+                        // shows a text box looks like a failed push and is
+                        // marked blocked before the player is moved.
+                        self.blocked_edges.remove(&edge.2);
+                        self.arrived_by = Some(edge.2.clone());
                         if edge.1 == last.1 {
                             self.portal_dest_comp.insert(edge.clone(), comp.clone());
                             *self.edge_comp_uses.entry(edge.clone()).or_insert(0) += 1;
@@ -1322,6 +1441,19 @@ impl DynamicWorldGraph {
                     .trigger_comp_uses
                     .entry((map.map_key.clone(), comp_id, map.player.0, map.player.1))
                     .or_insert(0) += 1;
+                // A switch rebuilds the walls, so the component id read here is
+                // the one AFTER the press, while the candidate was scored under
+                // the id BEFORE it. Counting only the new id left the score of
+                // the pressed switch untouched (stage_03: two switches pressed
+                // 280 times each at uses=0 for the scorer).
+                if let Some((m, before)) = &comp_before {
+                    if m == &map.map_key && *before != comp_id {
+                        *self
+                            .trigger_comp_uses
+                            .entry((m.clone(), *before, map.player.0, map.player.1))
+                            .or_insert(0) += 1;
+                    }
+                }
                 if std::env::var_os("PP_NAV_DEBUG").is_some() {
                     eprintln!(
                         "[TRIG_USE map={} pos={:?} cell={:?} comp={} uses={}]",
@@ -1435,6 +1567,16 @@ impl DynamicWorldGraph {
         self.blocked_obj_tiles.insert((map_key.to_string(), x, y));
     }
 
+    /// Drop learned walls of `map_key` after a battle. With `near`, only marks
+    /// within one tile of it (the interrupted step) are dropped.
+    pub fn forget_blocks_after_battle(&mut self, map_key: &str, near: Option<(i32, i32)>) {
+        let far = |x: i32, y: i32| near.is_some_and(|(bx, by)| (x - bx).abs() + (y - by).abs() > 1);
+        self.virtual_obstacles
+            .retain(|(m, x, y)| m != map_key || far(*x, *y));
+        self.blocked_moves
+            .retain(|(m, x, y, _, _)| m != map_key || far(*x, *y));
+    }
+
     pub fn record_arena_whiteout(&mut self, arena_key: &str, party_lv: u32) -> u32 {
         let entry = self
             .arena_whiteouts
@@ -1456,6 +1598,23 @@ impl DynamicWorldGraph {
             self.epoch_visited.remove(k);
             self.used_warp_entries.retain(|(_, dst), _| dst != k);
             self.goal_attempt_steps.retain(|gk, _| !gk.contains(k));
+            // Training demanded by a repeated loss is done: go back and retry.
+            // The second loss marked the place exhausted for the epoch, and
+            // nothing else lifts that mark, so the agent trained and then
+            // wandered instead of retrying. Dropping the count to 1 makes this
+            // fire once per training and asks for training again on a new loss.
+            if let Some(entry) = self.arena_whiteouts.get_mut(k) {
+                if entry.0 >= 2 {
+                    entry.0 = 1;
+                    self.epoch_exhausted_rooms.remove(k);
+                    self.arena_retreat_maps.insert(k.clone());
+                    let obj_prefix = format!("obj:{k}:");
+                    let wander_prefix = format!("obj:wander:{k}:");
+                    self.interacted_keys.retain(|key| {
+                        !key.starts_with(&obj_prefix) && !key.starts_with(&wander_prefix)
+                    });
+                }
+            }
         }
         unlocked
     }
@@ -1623,12 +1782,14 @@ impl DynamicWorldGraph {
             self.active_goal = None;
             self.goal_timeouts.clear();
             self.goal_attempt_steps.clear();
+            self.goal_total_steps.clear();
             self.transitions_since_new_map = 0;
             if !crate::macro_planner::MacroPlanner::is_map_looping(self) {
                 self.sds.reset_on_epoch();
             }
             self.visited_components.clear();
             self.portal_dest_comp.clear();
+            self.resume_comp = None;
             self.edge_comp_uses.clear();
             self.trigger_comp_uses.clear();
             self.last_comp = None;
@@ -1647,7 +1808,13 @@ impl DynamicWorldGraph {
             // Rusturf Tunnel battles the retreat to the tunnel survived the
             // epoch 32->33 advance; at the Briney house the exit warp 0.899
             // beat Briney Interact 0.800).
-            self.arena_retreat_maps.clear();
+            // Exception: an arena that actually beat us still has to be won.
+            // Training for the rematch often advances the story, and clearing
+            // the intent there made the agent forget the arena.
+            let lost = &self.arena_whiteouts;
+            let done = &self.completed_map_keys;
+            self.arena_retreat_maps
+                .retain(|k| lost.contains_key(k) && !done.contains(k));
             self.edge_last_dest_comp.clear();
         }
         self.epoch_visited.insert(map.map_key.clone());
@@ -1819,6 +1986,12 @@ impl DynamicWorldGraph {
             self.current_map = map.map_key.clone();
             self.entry_warp_cooldown_until = if self.current_step > 0 {
                 self.current_step.saturating_add(ENTRY_WARP_COOLDOWN_STEPS)
+            } else {
+                0
+            };
+            self.entry_border_hold_until = if self.current_step > 0 {
+                self.current_step
+                    .saturating_add(FIRST_VISIT_BORDER_HOLD_STEPS)
             } else {
                 0
             };
@@ -2072,7 +2245,19 @@ impl DynamicWorldGraph {
         self.interacted_keys.insert(key);
     }
 
+    /// True if `edge_id` joins two rooms of the same map and was walked through
+    /// this epoch. Such a door may show a text box each time, which every
+    /// "blocked exit" rule mistakes for a refusal.
+    pub fn is_proven_room_door(&self, edge_id: &str) -> bool {
+        self.portal_dest_comp
+            .iter()
+            .any(|((from, _, e), (to, _))| e == edge_id && from == to)
+    }
+
     pub fn mark_edge_blocked(&mut self, edge_id: String) {
+        if self.is_proven_room_door(&edge_id) {
+            return;
+        }
         if std::env::var_os("PP_NAV_DEBUG").is_some() {
             eprintln!("[EDGE_BLOCKED {edge_id}]");
         }
@@ -2586,7 +2771,14 @@ impl DynamicWorldGraph {
                         {
                             let c = self.goal_attempt_steps.entry(key.clone()).or_insert(0);
                             *c += 1;
-                            if *c >= 140 {
+                            let short_cap = *c >= 140;
+                            // Every battle clears the counter above, so in a cave
+                            // an unreachable character was chased forever. This
+                            // total survives battles and restarts once used up.
+                            let total = self.goal_total_steps.entry(key.clone()).or_insert(0);
+                            *total += 1;
+                            if short_cap || *total >= INTERACT_TOTAL_STEP_CAP {
+                                *total = 0;
                                 self.interacted_keys.insert(key.clone());
                                 self.sds.observe_outcome(false, &map.map_key, &map.map_key);
                                 true
@@ -4302,6 +4494,192 @@ mod warp_tests_2 {
     }
 
     #[test]
+    fn untried_exit_is_judged_per_door_even_when_both_lead_to_the_same_route() {
+        let mut m = mk_map(&["#D###", "#...#", "#...#", "#...#", "#...#", "#...#", "###D#"]);
+        m.map_key = "FOREST".into();
+        m.player = (3, 5);
+        m.warps = vec![
+            WarpInfo { x: 1, y: 0, dest_map: "ROUTE".into() },
+            WarpInfo { x: 3, y: 6, dest_map: "ROUTE".into() },
+        ];
+        let mut g = DynamicWorldGraph::new();
+        g.current_map = "ROUTE".into();
+        g.visit_counts.insert("ROUTE".into(), 3);
+        g.observe_map(&m, 1);
+        assert!(g.has_untried_exit(&m), "the far door was never used");
+        g.record_warp_departure("FOREST", "ROUTE", None, Some((1, 1)));
+        assert!(!g.has_untried_exit(&m));
+    }
+
+    #[test]
+    fn unreachable_character_is_given_up_even_when_battles_reset_the_attempt_count() {
+        let mut m = mk_map(&["#######", "#.....#", "#.....#", "#######"]);
+        m.map_key = "CAVE".into();
+        m.player = (1, 1);
+        m.objects = vec![ObjInfo {
+            x: 5,
+            y: 1,
+            graphics_id: "GFX_WOMAN".into(),
+            movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(),
+            trainer_type: "TRAINER_TYPE_NONE".into(),
+            range_x: 0,
+            range_y: 0,
+        }];
+        let mut g = DynamicWorldGraph::new();
+        g.observe_map(&m, 1);
+        let mut ticks = 0;
+        while !g.interacted_keys.contains("obj:CAVE:5,1") {
+            g.plan_next_goal(&m, false, false, false, None, false, false, 20);
+            ticks += 1;
+            if ticks % 20 == 0 {
+                // What a battle exit does to the planner.
+                g.active_goal = None;
+                g.goal_attempt_steps.clear();
+            }
+            assert!(ticks < 2 * INTERACT_TOTAL_STEP_CAP, "never gave up");
+        }
+        assert!(ticks > 140, "a normal walk with battles must not be cut short");
+    }
+
+    #[test]
+    fn numeric_walking_loop_is_recognised_as_a_patrol() {
+        // Mr. Briney (50) chasing Peeko (51) around the table.
+        let v = serde_json::json!({
+            "success": true, "location": "HOUSE", "player": {"x": 1, "y": 1},
+            "grid": ["#####", "#P..#", "#...#", "#####"], "warps": [], "connections": [],
+            "objects": [
+                {"x": 2, "y": 2, "graphics_id": 21, "movement_type": 50},
+                {"x": 3, "y": 2, "graphics_id": 9, "movement_type": 8}
+            ]
+        });
+        let m = LiveMapData::from_json(&v).unwrap();
+        assert!(m.is_patrolling_key("obj:HOUSE:2,2"));
+        assert!(!m.is_patrolling_key("obj:HOUSE:3,2"));
+        assert!(m.solid_obstacles().is_empty(), "a patrol is not a wall");
+    }
+
+    #[test]
+    fn rock_with_numeric_movement_type_still_closes_the_corridor() {
+        // Rusturf Tunnel as sent by the server: one of the two rocks carries
+        // movement_type 8 instead of a name.
+        let v = serde_json::json!({
+            "success": true, "location": "CAVE", "player": {"x": 1, "y": 1},
+            "grid": ["#######", "#P....#", "#.....#", "#######"],
+            "warps": [], "connections": [],
+            "objects": [
+                {"x": 3, "y": 1, "graphics_id": "OBJ_EVENT_GFX_BREAKABLE_ROCK", "movement_type": 8, "trainer_type": "TRAINER_TYPE_NONE"},
+                {"x": 3, "y": 2, "graphics_id": "OBJ_EVENT_GFX_BREAKABLE_ROCK", "movement_type": "MOVEMENT_TYPE_LOOK_AROUND", "trainer_type": "TRAINER_TYPE_NONE"},
+                {"x": 2, "y": 2, "graphics_id": 77, "movement_type": 8}
+            ]
+        });
+        let m = LiveMapData::from_json(&v).unwrap();
+        assert_eq!(m.solid_obstacles().len(), 2, "both rocks, not the ghost");
+        assert!(astar_exact(&m, (5, 1), &HashSet::new(), false).is_none());
+        assert!(astar_exact(&m, (2, 2), &HashSet::new(), false).is_some());
+    }
+
+    #[test]
+    fn arriving_through_a_door_clears_its_blocked_mark() {
+        let mut g = DynamicWorldGraph::new();
+        let rows = ["#######", "#..#..#", "#######"];
+        let mut m = mk_map(&rows);
+        m.player = (1, 1);
+        let (room_a, _) = g.observe_component(&m);
+        g.note_portal_attempt(&m.map_key, room_a, "door");
+        g.mark_edge_blocked("door".into());
+        g.mark_edge_blocked("other".into());
+        // The text box closes late and the player appears in the next room.
+        m.player = (4, 1);
+        g.observe_component(&m);
+        assert!(!g.blocked_edges.contains("door"));
+        assert!(g.blocked_edges.contains("other"));
+        // From now on no rule may block it; doors to other maps still can be.
+        g.mark_edge_blocked("door".into());
+        assert!(!g.blocked_edges.contains("door"));
+        g.portal_dest_comp
+            .insert((m.map_key.clone(), room_a, "exit".into()), ("TOWN".into(), 1));
+        g.mark_edge_blocked("exit".into());
+        assert!(g.blocked_edges.contains("exit"));
+    }
+
+    #[test]
+    fn resume_goes_to_the_right_half_of_a_route_cut_by_a_forest() {
+        let mut g = DynamicWorldGraph::new();
+        let mut walked = |m: &str, c: u32, e: &str, dm: &str, dc: u32| {
+            g.portal_dest_comp
+                .insert((m.into(), c, e.into()), (dm.into(), dc));
+        };
+        walked("TOWN", 1, "west", "ROUTE", 20);
+        walked("ROUTE", 20, "south_door", "FOREST", 5);
+        walked("ROUTE", 20, "east", "TOWN", 1);
+        walked("FOREST", 5, "side_door", "ROUTE", 20);
+        walked("FOREST", 5, "north_door", "ROUTE", 10);
+        g.current_step = 100;
+        g.set_resume(Some(("ROUTE".into(), 10)));
+        assert_eq!(g.resume_first_hop("TOWN", 1).as_deref(), Some("west"));
+        // Same map key as the target, but the wrong half: keep going.
+        assert_eq!(g.resume_first_hop("ROUTE", 20).as_deref(), Some("south_door"));
+        assert_eq!(g.resume_first_hop("FOREST", 5).as_deref(), Some("north_door"));
+        assert_eq!(g.resume_first_hop("ROUTE", 10), None);
+        // Arriving disarms the return trip.
+        let m = mk_map(&["#####", "#...#", "#####"]);
+        let here = (m.map_key.clone(), crate::sds_nav::compute_component_id(&m));
+        g.set_resume(Some(here));
+        g.observe_component(&m);
+        assert!(g.resume_comp.is_none() && g.resume_arrived);
+        g.set_resume(Some(("ROUTE".into(), 10)));
+        g.current_step = 100 + RESUME_MAX_STEPS;
+        assert_eq!(g.resume_first_hop("TOWN", 1), None);
+    }
+
+    #[test]
+    fn wild_battle_forgets_only_the_step_it_interrupted() {
+        let mut g = DynamicWorldGraph::new();
+        for (m, x, y) in [("CAVE", 24, 5), ("CAVE", 11, 5), ("ROUTE", 1, 1)] {
+            g.virtual_obstacles.insert((m.into(), x, y));
+        }
+        g.forget_blocks_after_battle("CAVE", Some((10, 5)));
+        assert!(g.virtual_obstacles.contains(&("CAVE".into(), 24, 5)));
+        assert!(!g.virtual_obstacles.contains(&("CAVE".into(), 11, 5)));
+        // Trainer battle or whiteout: the whole map is learned again.
+        g.forget_blocks_after_battle("CAVE", None);
+        assert!(!g.virtual_obstacles.contains(&("CAVE".into(), 24, 5)));
+        assert!(g.virtual_obstacles.contains(&("ROUTE".into(), 1, 1)));
+    }
+
+    #[test]
+    fn finished_training_reopens_the_arena_that_was_lost_twice() {
+        let mut g = DynamicWorldGraph::new();
+        g.arena_maps.insert("GYM".into());
+        g.interacted_keys.insert("obj:GYM:5,2".into());
+        g.interacted_keys.insert("obj:TOWN:1,1".into());
+        g.record_arena_whiteout("GYM", 15);
+        // One loss: retry is handled by the retreat logic, no training needed.
+        g.epoch_exhausted_rooms.insert("GYM".into());
+        g.on_party_level_up(16);
+        assert!(g.epoch_exhausted_rooms.contains("GYM"));
+        // Second loss: training is required, then the arena must come back.
+        g.record_arena_whiteout("GYM", 16);
+        assert!(g.arena_needs_grind("GYM", 16));
+        g.on_party_level_up(17);
+        assert!(!g.arena_needs_grind("GYM", 17));
+        assert!(g.arena_retreat_maps.contains("GYM"));
+        assert!(!g.epoch_exhausted_rooms.contains("GYM"));
+        assert!(!g.interacted_keys.contains("obj:GYM:5,2"));
+        assert!(g.interacted_keys.contains("obj:TOWN:1,1"));
+        // A story advance during training keeps the rematch, but still drops a
+        // retreat to a place that never beat us.
+        g.arena_retreat_maps.insert("CAVE".into());
+        g.observe_map(&mk_map(&["#####", "#...#", "#####"]), 5);
+        assert!(g.arena_retreat_maps.contains("GYM"));
+        assert!(!g.arena_retreat_maps.contains("CAVE"));
+        // Fires once per training: a later level-up does not pull back again.
+        g.arena_retreat_maps.clear();
+        g.on_party_level_up(18);
+        assert!(!g.arena_retreat_maps.contains("GYM"));
+    }
+
+    #[test]
     fn milestone_epoch_reopens_previously_visited_story_room_for_cognitive_planning() {
         let warp = |to: &str| DynamicEdge {
             edge_id: format!("w->{to}"),
@@ -4960,6 +5338,11 @@ mod axis1_live_ram_tests {
         );
         assert_eq!(
             g.trigger_comp_uses.get(&("TEST".to_string(), cb, 3, 1)),
+            Some(&1)
+        );
+        // The scorer looks the switch up under the component it was chosen in.
+        assert_eq!(
+            g.trigger_comp_uses.get(&("TEST".to_string(), ca, 3, 1)),
             Some(&1)
         );
     }
@@ -7344,5 +7727,78 @@ mod connection_offset_tests {
             .expect("negative offset border");
         assert_eq!(tile, (99, 0));
         assert_eq!(btn, Button::Right);
+    }
+}
+
+/// POKE-G7 `sds_top1` axis: the navigation decision on real captured maps must
+/// not flip unless the golden file is updated on purpose.
+#[cfg(test)]
+mod decision_canary_tests {
+    use super::*;
+
+    fn decide(map: &LiveMapData, need_heal: bool) -> String {
+        let mut g = DynamicWorldGraph::new();
+        g.observe_map(map, 0);
+        g.observe_component(map);
+        match g.plan_next_goal(map, false, need_heal, false, None, false, false, 30) {
+            None => "none".into(),
+            Some(ExploreGoal::Interact { key, target, .. }) => {
+                format!("interact|{key}|{},{}", target.0, target.1)
+            }
+            Some(ExploreGoal::TraverseEdge { edge_id, tile, .. }) => {
+                format!("edge|{edge_id}|{},{}", tile.0, tile.1)
+            }
+            Some(ExploreGoal::WalkTile { target }) => format!("walk|{},{}", target.0, target.1),
+        }
+    }
+
+    #[test]
+    fn sds_top1_goal_flip_count_is_zero() {
+        // PP_CANARY_DIR points at a scratch capture for offline diagnosis.
+        let dir = std::env::var_os("PP_CANARY_DIR").map_or_else(
+            || {
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../fixtures/decision_canaries")
+            },
+            std::path::PathBuf::from,
+        );
+        let bless = std::env::var_os("PP_CANARY_BLESS").is_some();
+        let mut files: Vec<_> = std::fs::read_dir(&dir)
+            .expect("decision canary directory")
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
+            .collect();
+        files.sort();
+        assert!(!files.is_empty(), "no decision canary fixtures");
+        let mut flips = Vec::new();
+        for path in files {
+            let text = std::fs::read_to_string(&path).unwrap();
+            let mut out = String::new();
+            for line in text.lines().filter(|l| !l.trim().is_empty()) {
+                let mut row: Value = serde_json::from_str(line).expect("canary row");
+                let map = LiveMapData::from_json(&row["map"]).expect("canary map");
+                let got = serde_json::json!({
+                    "healthy": decide(&map, false),
+                    "need_heal": decide(&map, true),
+                });
+                // The decision itself must be reproducible, or a flip is noise.
+                assert_eq!(got["healthy"], decide(&map, false).as_str(), "{}", map.map_key);
+                if bless {
+                    row["expected"] = got;
+                    out.push_str(&serde_json::to_string(&row).unwrap());
+                    out.push('\n');
+                } else if row["expected"] != got {
+                    flips.push(format!(
+                        "{} {}: expected {} got {got}",
+                        row["stage"], map.map_key, row["expected"]
+                    ));
+                }
+            }
+            if bless {
+                std::fs::write(&path, out).unwrap();
+            }
+        }
+        assert!(flips.is_empty(), "{} sds_top1 flips:\n{}", flips.len(), flips.join("\n"));
     }
 }

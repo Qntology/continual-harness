@@ -1091,6 +1091,9 @@ pub struct MapHazardStats {
     pub trainer_max_lv: u32,
 }
 
+/// A door's text box can take a few planner steps to reach its Yes/No question.
+const DOOR_PROMPT_STEPS: u64 = 8;
+
 // ------------------------------------------------------------------ Live Genuine Rust Pilot
 pub struct RustPilot<'a> {
     pub client: &'a ContinualHarnessClient,
@@ -1150,6 +1153,8 @@ pub struct RustPilot<'a> {
     bag_cursor_remembered: bool,
     bag_fail_streak: u8,
     interact_attempts: HashMap<String, u8>,
+    /// Dialogs opened so far with a patrolling character.
+    patrol_answers: HashMap<String, u32>,
     last_edge_goal: Option<(String, String)>,
     edge_ui_interrupts: HashMap<String, u32>,
     last_milestone_epoch: usize,
@@ -1160,10 +1165,23 @@ pub struct RustPilot<'a> {
     map_hazards: HashMap<String, MapHazardStats>,
     pre_battle_is_trainer: bool,
     pre_battle_money: u32,
+    pre_battle_xy: Option<(i32, i32)>,
+    /// The battle began on tall grass, where a wild Pokemon is possible even
+    /// next to a scripted character.
+    pre_battle_on_grass: bool,
+    pre_battle_story_opponent: Option<String>,
+    beaten_story_opponents: HashSet<String>,
     pre_battle_foe_lv: u32,
     prev_model_wants_heal: bool,
     prev_model_wants_shop: bool,
     heal_committed: bool,
+    /// Map left unfinished to go and heal; revisited once healed.
+    heal_resume_map: Option<String>,
+    heal_resume_comp: Option<(String, u32)>,
+    /// Step of the last A press on a character, and how often a hidden window
+    /// that followed it was confirmed.
+    talk_step: u64,
+    talk_confirms: u8,
     use_visual_slam: bool,
     cached_map: Option<LiveMapData>,
     map_cache_age: u32,
@@ -1186,6 +1204,12 @@ pub struct RustPilot<'a> {
     shop_buys_this_visit: u32,
     overworld_potion_cooldown_until: u64,
     battle_potion_tries: u32,
+    /// Set by a battle heal, cleared only by sending a move. It must survive a
+    /// false battle end: a line of dialogue inside a long fight looked like one
+    /// and refilled `battle_potion_tries`, so the pilot healed ten turns in a row.
+    healed_since_move: bool,
+    /// Last step at which a Yes/No box belongs to a door the pilot pressed A on.
+    door_prompt_until: Option<u64>,
     dump_counts: HashMap<String, usize>,
     dump_total: usize,
     same_map_iters: u32,
@@ -1284,6 +1308,7 @@ impl<'a> RustPilot<'a> {
             bag_cursor_remembered: false,
             bag_fail_streak: 0,
             interact_attempts: HashMap::new(),
+            patrol_answers: HashMap::new(),
             last_edge_goal: None,
             edge_ui_interrupts: HashMap::new(),
             last_milestone_epoch: 0,
@@ -1294,10 +1319,18 @@ impl<'a> RustPilot<'a> {
             map_hazards: HashMap::new(),
             pre_battle_is_trainer: false,
             pre_battle_money: 0,
+            pre_battle_xy: None,
+            pre_battle_on_grass: false,
+            pre_battle_story_opponent: None,
+            beaten_story_opponents: HashSet::new(),
             pre_battle_foe_lv: 0,
             prev_model_wants_heal: false,
             prev_model_wants_shop: false,
             heal_committed: false,
+            heal_resume_map: None,
+            heal_resume_comp: None,
+            talk_step: 0,
+            talk_confirms: 0,
             use_visual_slam: std::env::var("PP_USE_SLAM")
                 .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true")),
             cached_map: None,
@@ -1321,6 +1354,8 @@ impl<'a> RustPilot<'a> {
             shop_buys_this_visit: 0,
             overworld_potion_cooldown_until: 0,
             battle_potion_tries: 0,
+            healed_since_move: false,
+            door_prompt_until: None,
             dump_counts: HashMap::new(),
             dump_total: 0,
             same_map_iters: 0,
@@ -1432,6 +1467,12 @@ impl<'a> RustPilot<'a> {
                 Some(10),
                 &format!("{tag_prefix}_wrap_up"),
             ),
+            crate::sds_nav::MenuAction::SubmitStart => self.send_and_wait(
+                &[Button::Start, Button::A],
+                Some(4),
+                Some(10),
+                &format!("{tag_prefix}_submit_start"),
+            ),
             crate::sds_nav::MenuAction::Slot(k) => {
                 let mut seq = vec![Button::Down; k];
                 seq.push(Button::A);
@@ -1469,6 +1510,17 @@ impl<'a> RustPilot<'a> {
             && bottom_left_luma >= 0.80
             && bottom_right_luma >= 0.80
             && (score >= 0.80 || (score >= 0.60 && bottom_arena_family == "dialog"))
+    }
+
+    /// The pilot chose this door as its goal, so "enter?" is answered with Yes.
+    /// The default No sent it away and the door was then recorded as blocked.
+    fn door_prompt_needs_yes(step: u64, until: Option<u64>) -> bool {
+        until.is_some_and(|u| step <= u)
+    }
+
+    /// A door that was used before is open. An unknown one gets three presses.
+    fn door_keeps_waiting(used_before: bool, presses: u32) -> bool {
+        used_before || presses < 3
     }
 
     fn yes_no_repeat_needs_yes(stationary_turns: u32) -> bool {
@@ -1671,6 +1723,62 @@ impl<'a> RustPilot<'a> {
         } else {
             self.send_and_wait(&[Button::B; 8], Some(3), Some(3), "model_battle_advance")
         }
+    }
+
+    fn hidden_window_is_a_question(step: u64, talk_step: u64, confirms: u8) -> bool {
+        talk_step > 0 && step.saturating_sub(talk_step) <= 4 && confirms < 3
+    }
+
+    /// The server sends no grid during battles. While the cached map of the same
+    /// place bridges the gap this is not a map without a grid; counting it
+    /// locked a gym to the visual stand-in after one long leader battle.
+    fn note_missing_grid(counts: &mut HashMap<String, u8>, loc: &str, bridged_by_cache: bool) {
+        if !loc.is_empty() && !bridged_by_cache {
+            let c = counts.entry(loc.to_string()).or_insert(0);
+            *c = c.saturating_add(1);
+        }
+    }
+
+    /// Did the battle end in a whiteout? Losing always moves the player to a
+    /// healing place, so when the location is known and unchanged, a refilled
+    /// HP bar (level-up, story heal) is not a loss.
+    fn battle_was_lost(
+        from: &str,
+        now: &str,
+        min_hp_ratio: f32,
+        hp_before: f32,
+        hp_after: f32,
+    ) -> bool {
+        if min_hp_ratio <= 0.01 {
+            return true;
+        }
+        if from.is_empty() || now.is_empty() {
+            return hp_before < 0.95 && hp_after >= 0.99;
+        }
+        // A scripted battle can also end somewhere else (the first battle, a
+        // catching tutorial), but then the party is still in good shape.
+        from != now && min_hp_ratio < 0.5
+    }
+
+    /// Key of the scripted (non line-of-sight) character standing next to the
+    /// player when a battle starts. Ordinary route/gym trainers carry a trainer
+    /// type; story opponents do not. An adjacent ordinary trainer makes the
+    /// opponent ambiguous, so it yields `None`.
+    fn adjacent_story_opponent(map: &LiveMapData, at: (i32, i32)) -> Option<String> {
+        let adjacent: Vec<_> = map
+            .real_objects()
+            .into_iter()
+            .filter(|o| (o.x - at.0).abs() + (o.y - at.1).abs() == 1)
+            .filter(|o| !o.graphics_id.contains("ITEM_BALL"))
+            .collect();
+        let scripted =
+            |t: &str| t.is_empty() || t == "TRAINER_TYPE_NONE";
+        if adjacent.iter().any(|o| !scripted(&o.trainer_type)) {
+            return None;
+        }
+        adjacent
+            .first()
+            .map(|o| DynamicWorldGraph::obj_key(&map.map_key, o))
     }
 
     pub fn completed_from_state(state: &Value) -> Option<HashSet<String>> {
@@ -2009,6 +2117,7 @@ impl<'a> RustPilot<'a> {
             };
             self.reflex.observe(&rk, &[d1, d2, Button::A], true, true);
         }
+        self.healed_since_move = false;
         self.send_and_wait(
             &[d1, d2, Button::A, Button::A],
             Some(4),
@@ -2217,8 +2326,22 @@ impl<'a> RustPilot<'a> {
         // MSGBOX_YESNO). The pilot may sample the gap and walk away, so do not
         // permanently mark the object interacted after the first dialog — allow
         // one more talk. The second dialog (or the third failed try) marks it.
-        let dialog_done = opened && *tries >= 2;
-        let failed_done = !opened && *tries >= 3;
+        // Two characters on a loop pass the same tile: the first answers may
+        // all come from the other one (Peeko instead of Mr. Briney).
+        let patrol = indoor_room
+            && self
+                .cached_map
+                .as_ref()
+                .is_some_and(|m| m.map_key == map_key && m.is_patrolling_key(&obj_key));
+        let (dialog_done, failed_done) = if patrol {
+            // Presses into the empty tile are waiting, not talking: count the
+            // answers alone, or one word from Peeko ends the wait.
+            let answers = self.patrol_answers.entry(obj_key.clone()).or_insert(0);
+            *answers += opened as u32;
+            (opened && *answers >= 8, !opened && *tries >= 60)
+        } else {
+            (opened && *tries >= 2, !opened && *tries >= 3)
+        };
         if dialog_done || failed_done {
             self.graph.mark_interacted(obj_key, indoor_room);
             self.graph.sds.observe_outcome(opened, map_key, map_key);
@@ -2256,6 +2379,8 @@ impl<'a> RustPilot<'a> {
         self.last_dir = face_btn;
         self.send_and_wait(&[face_btn], Some(6), Some(10), "model_face")?;
         self.send_and_wait(&[Button::A], Some(6), Some(16), "model_interact")?;
+        self.talk_step = self.steps;
+        self.talk_confirms = 0;
         self.stuck = 0;
         let opened = self.finish_obj_interact(
             &map.map_key,
@@ -2399,12 +2524,47 @@ impl<'a> RustPilot<'a> {
         m.player.0 < 0 || m.player.0 >= m.width || m.player.1 < 0 || m.player.1 >= m.height
     }
 
-    fn execute_battle_bag_heal(&mut self, potion_slot: usize) -> Result<bool> {
-        let (pre_pot, _, _, _, _, _) = self
+    /// Low again right after a heal means the opponent takes back what an item
+    /// gives, so another item only burns the turn: attack once in between.
+    fn battle_heal_allowed(active_hp_ratio: f32, tries: u32, healed_since_move: bool) -> bool {
+        active_hp_ratio <= 0.45 && tries < 4 && !healed_since_move
+    }
+
+    /// Bring a fainted mon back while the last one standing is healthy. Never two
+    /// items in a row, for the same reason as `battle_heal_allowed`.
+    fn battle_revive_allowed(
+        alive: usize,
+        fainted: usize,
+        active_hp_ratio: f32,
+        tries: u32,
+        healed_since_move: bool,
+    ) -> bool {
+        alive == 1 && fainted > 0 && active_hp_ratio > 0.45 && tries < 4 && !healed_since_move
+    }
+
+    /// `(alive, fainted, first fainted slot)` in the order the state lists the party.
+    fn party_alive_fainted(state: &Value) -> (usize, usize, Option<usize>) {
+        let hp: Vec<u64> = state["player"]["party"]
+            .as_array()
+            .or_else(|| state["game"]["party"].as_array())
+            .map(|p| p.iter().map(|m| m["current_hp"].as_u64().unwrap_or(0)).collect())
+            .unwrap_or_default();
+        let fainted = hp.iter().filter(|h| **h == 0).count();
+        (hp.len() - fainted, fainted, hp.iter().position(|h| *h == 0))
+    }
+
+    /// Use the item in bag slot `potion_slot`: a potion on the active mon, or with
+    /// `revive` a revive on the first fainted one.
+    fn execute_battle_bag_item(&mut self, potion_slot: usize, revive: bool) -> Result<bool> {
+        let count = |s: &Value, dex: &Gen3DexDb| {
+            let inv = Self::inventory_summary(s, dex);
+            if revive { inv.2 } else { inv.0 }
+        };
+        let pre_pot = self
             .client
             .get_state()
-            .map(|s| Self::inventory_summary(&s, &self.models.dex))
-            .unwrap_or((1, None, 0, None, 0, false));
+            .map(|s| count(&s, &self.models.dex))
+            .unwrap_or(1);
         self.send_and_wait(
             &[Button::Up, Button::Right],
             Some(4),
@@ -2431,11 +2591,29 @@ impl<'a> RustPilot<'a> {
             Some(10),
             "model_battle_bag_party_reset",
         )?;
+        if revive {
+            // While the party screen is open the game keeps the party in screen
+            // order, so the slot must be read now and not before.
+            let slot = self
+                .client
+                .get_state()
+                .ok()
+                .and_then(|s| Self::party_alive_fainted(&s).2)
+                .unwrap_or(0);
+            for _ in 0..slot.min(5) {
+                self.send_and_wait(
+                    &[Button::Down],
+                    Some(4),
+                    Some(10),
+                    "model_battle_bag_party_scroll",
+                )?;
+            }
+        }
         self.send_and_wait(&[Button::A], Some(6), Some(55), "model_battle_bag_party")?;
         let post_pot = self
             .client
             .get_state()
-            .map(|s| Self::inventory_summary(&s, &self.models.dex).0)
+            .map(|s| count(&s, &self.models.dex))
             .unwrap_or(pre_pot);
         if post_pot < pre_pot {
             return Ok(true);
@@ -3069,6 +3247,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
             self.last_milestone_epoch = milestone_epoch;
             self.steps_since_progress = 0;
             self.interact_attempts.clear();
+        self.patrol_answers.clear();
             self.edge_ui_interrupts.clear();
             self.last_edge_goal = None;
             self.edge_moved_since_ui = false;
@@ -3512,11 +3691,24 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
             if self.was_in_battle {
                 let cur_loc =
                     LiveMapData::canonical_key(st["player"]["location"].as_str().unwrap_or(""));
-                let whited_out = self.min_battle_hp <= 0.01
-                    || (!self.pre_battle_map.is_empty()
-                        && !cur_loc.is_empty()
-                        && cur_loc != self.pre_battle_map)
-                    || (self.pre_battle_hp < 0.95 && hp_ratio >= 0.99);
+                let whited_out = Self::battle_was_lost(
+                    &self.pre_battle_map,
+                    &cur_loc,
+                    self.min_battle_hp,
+                    self.pre_battle_hp,
+                    hp_ratio,
+                );
+                if std::env::var_os("PP_NAV_DEBUG").is_some() {
+                    eprintln!(
+                        "[BATTLE_END step={} lost={whited_out} from={} now={cur_loc} graph_map={} trainer={} story={:?} min_hp={:.2} hp={hp_ratio:.2}]",
+                        self.steps,
+                        self.pre_battle_map,
+                        self.graph.current_map,
+                        self.pre_battle_is_trainer,
+                        self.pre_battle_story_opponent,
+                        self.min_battle_hp
+                    );
+                }
                 if whited_out {
                     if !self.pre_battle_map.is_empty()
                         && !self.graph.heal_hubs.contains(&self.pre_battle_map)
@@ -3532,9 +3724,22 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                     self.graph.blocked_moves.clear();
                     self.menu_sds.reset();
                     self.interact_attempts.clear();
+        self.patrol_answers.clear();
                     self.edge_ui_interrupts.clear();
                     self.edge_moved_since_ui = false;
                     self.heal_committed = false;
+                    self.heal_resume_map = None;
+                    // Fainting on the way to heal must not lose the place the
+                    // trip started from; otherwise resume where we fainted.
+                    // Arenas have their own rematch logic.
+                    let place = self.heal_resume_comp.take().or_else(|| {
+                        self.graph.last_comp.clone().filter(|(m, _)| {
+                            m == &self.pre_battle_map && !self.graph.arena_maps.contains(m)
+                        })
+                    });
+                    if place.is_some() {
+                        self.graph.set_resume(place);
+                    }
                     self.cached_map = None;
                     self.map_cache_age = 0;
                     self.visit_objects.0.clear();
@@ -3545,7 +3750,29 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                         self.slam.last_pos = None;
                         self.slam.clear_pre_obs_ring();
                     }
-                    if self.graph.arena_maps.contains(&self.pre_battle_map) {
+                    // Losing to a scripted opponent needs the same answer as
+                    // losing in an arena: retry once, then train a level first.
+                    let lost_to_story = self.pre_battle_story_opponent.is_some()
+                        && (self.pre_battle_is_trainer || !self.pre_battle_on_grass);
+                    if lost_to_story {
+                        eprintln!(
+                            "[STORY_LOSS {stage} step={} map={} lv={party_lv}]",
+                            self.steps, self.pre_battle_map
+                        );
+                    }
+                    // A cave with trainers counts as an arena, but fainting to
+                    // its wild Pokemon is not a match to win: no rematch intent.
+                    let wild_habitat = self.pre_battle_story_opponent.is_none()
+                        && self
+                            .map_hazards
+                            .get(&self.pre_battle_map)
+                            .is_some_and(|h| {
+                                h.wild_battles >= 3 && h.wild_battles > h.trainer_battles
+                            });
+                    if lost_to_story
+                        || (!wild_habitat
+                            && self.graph.arena_maps.contains(&self.pre_battle_map))
+                    {
                         self.journal
                             .push_event(format!("wo:{}", self.pre_battle_map));
                         self.graph
@@ -3566,13 +3793,24 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                     }
                 }
         if !self.pre_battle_map.is_empty() {
+            // A battle that starts mid-step makes that step look blocked, so marks
+            // next to the battle tile are dropped. Everything learned further
+            // away stays after a wild battle: dropping it all sent the agent
+            // back to the same rocks after every encounter. A trainer may open
+            // a gate, so any other battle still clears the whole map.
+            // No battle-type flag is read: prize money, a blocked escape, an arena
+            // or a scripted opponent each mark a battle as not wild.
+            let looks_wild = !whited_out
+                && !self.pre_battle_is_trainer
+                && money <= self.pre_battle_money
+                && self.pre_battle_story_opponent.is_none()
+                && !self.graph.arena_maps.contains(&self.pre_battle_map);
+            let keep_far = looks_wild
+                .then_some(self.pre_battle_xy)
+                .flatten();
             self.graph
-                .virtual_obstacles
-                .retain(|(m, _, _)| m != &self.pre_battle_map);
+                .forget_blocks_after_battle(&self.pre_battle_map, keep_far);
             self.graph.reapply_script_barriers();
-            self.graph
-                .blocked_moves
-                        .retain(|(m, _, _, _, _)| m != &self.pre_battle_map);
                     let drain = if whited_out {
                         1.0
                     } else {
@@ -3649,7 +3887,24 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                     self.edge_ui_interrupts
                         .retain(|k, _| !k.starts_with(&prefix));
                     self.room_exit_blocked = false;
+                    // A won scripted battle is a story advance even when no
+                    // badge, HM or key item changes hands: re-open rooms seen
+                    // before it. Arena maps keep their own badge/retreat logic.
+                    if let Some(key) = self.pre_battle_story_opponent.take() {
+                        if money > self.pre_battle_money
+                            && !self.graph.arena_maps.contains(&self.pre_battle_map)
+                            && self.beaten_story_opponents.insert(key.clone())
+                        {
+                            self.progress_epoch_bonus += 1;
+                            self.steps_since_progress = 0;
+                            key_state_changed = true;
+                            self.graph.arena_whiteouts.remove(&self.pre_battle_map);
+                            self.graph.arena_retreat_maps.remove(&self.pre_battle_map);
+                            eprintln!("[STORY_WIN {stage} step={} opponent={key}]", self.steps);
+                        }
+                    }
                 }
+                self.pre_battle_story_opponent = None;
                 self.pre_battle_is_trainer = false;
                 self.pre_battle_foe_lv = 0;
                 self.graph.active_goal = None;
@@ -3679,6 +3934,24 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                 self.pre_battle_hp = hp_ratio;
                 self.pre_battle_map = self.graph.current_map.clone();
                 self.pre_battle_money = money;
+                self.pre_battle_xy = xy_pre;
+                self.pre_battle_on_grass = self
+                    .cached_map
+                    .as_ref()
+                    .filter(|m| m.map_key == self.pre_battle_map)
+                    .zip(xy_pre)
+                    .is_some_and(|(m, (x, y))| m.cell(x, y) == Some('~'));
+                // The cached map keeps the position of its last refresh, which can
+                // be many tiles old; the opponent is next to the live position.
+                self.pre_battle_story_opponent = self
+                    .cached_map
+                    .as_ref()
+                    .filter(|m| m.map_key == self.pre_battle_map)
+                    .and_then(|m| {
+                        let p = &st["player"]["position"];
+                        let at = (p["x"].as_i64()? as i32, p["y"].as_i64()? as i32);
+                        Self::adjacent_story_opponent(m, at)
+                    });
                 self.min_battle_hp = hp_ratio;
                 self.pre_battle_is_trainer = is_trainer;
                 self.pre_battle_foe_lv = 0;
@@ -3838,7 +4111,10 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                     }
                 }
                 if let Some((em, eid)) = edge_cand {
-                    if !cur_loc.is_empty() && cur_loc == em {
+                    if !cur_loc.is_empty()
+                        && cur_loc == em
+                        && !self.graph.is_proven_room_door(&eid)
+                    {
                         if self.edge_moved_since_ui {
                             self.edge_moved_since_ui = false;
                             if let Some(xy) = cur_rebased_xy {
@@ -3883,6 +4159,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                                     !k.starts_with(&obj_prefix) && !k.starts_with(&wander_prefix)
                                 });
                                 self.interact_attempts.clear();
+        self.patrol_answers.clear();
                             }
                         }
                     } else {
@@ -4274,6 +4551,12 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                     m.player = (rx, ry);
                     is_valid_map_pos(&m).then_some(m)
                 };
+                if is_transition {
+                    // Every entry deserves a fresh query: the visual stand-in has
+                    // one exit and no characters, and once forced it was never
+                    // questioned again.
+                    self.gridless_fail_counts.remove(&cur_loc_key);
+                }
                 let force_visual = !cur_loc_key.is_empty()
                     && self
                         .gridless_fail_counts
@@ -4376,12 +4659,21 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                                 }
                             }
                         } else {
-                            std::thread::sleep(std::time::Duration::from_millis(20));
-                            m_raw = self
-                                .client
-                                .mcp_get_map_data()
-                                .ok()
-                                .and_then(|raw| LiveMapData::from_json(&raw));
+                            // Right after a warp the grid may not be loaded yet.
+                            // One retry was enough only while requests were slow;
+                            // a miss here builds a one-exit stand-in room and the
+                            // agent walks straight back out of a real arena.
+                            for _ in 0..8 {
+                                std::thread::sleep(std::time::Duration::from_millis(20));
+                                m_raw = self
+                                    .client
+                                    .mcp_get_map_data()
+                                    .ok()
+                                    .and_then(|raw| LiveMapData::from_json(&raw));
+                                if m_raw.is_some() {
+                                    break;
+                                }
+                            }
                             if let Some(ref mut m2) = m_raw {
                                 rebase_subgrid(m2, &mut self.subgrid_origin);
                             }
@@ -4433,12 +4725,11 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                             )
                         }
                         None => {
-                            if !cur_loc_key.is_empty() {
-                                *self
-                                    .gridless_fail_counts
-                                    .entry(cur_loc_key.clone())
-                                    .or_insert(0) += 1;
-                            }
+                            Self::note_missing_grid(
+                                &mut self.gridless_fail_counts,
+                                &cur_loc_key,
+                                cached_recover().is_some(),
+                            );
                             fallback_map("no_porymap_grid", String::new())
                         }
                     }
@@ -4527,6 +4818,20 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                     let pre_obs_epoch = self.graph.epoch;
                     self.graph.observe_map(&map, eff_epoch);
                     let (_comp_id, comp_is_new) = self.graph.observe_component(&map);
+                    // First steps in a new outdoor area are progress. Advice given
+                    // before it was reached can only lead back: in stage_01 it
+                    // pulled the agent off the far side of the forest after two
+                    // steps. The planner is asked again on the next stall.
+                    let reached_new_area = comp_is_new && !map.connections.is_empty();
+                    if (std::mem::take(&mut self.graph.resume_arrived) || reached_new_area)
+                        && self
+                            .cognitive
+                            .active
+                            .as_ref()
+                            .is_some_and(|sg| sg.goal_type != "YES_OR_NO")
+                    {
+                        self.cognitive.active = None;
+                    }
                     self.graph
                         .record_visit(&map.map_key, map.player.0, map.player.1);
                     if Self::is_indoor_policy_room(&map) {
@@ -4557,6 +4862,22 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                                 "[TRACE {stage} step={}] {} -> {} pos=({},{}) slam={} vm={} lv={party_lv} hp={hp_pct}% epoch={eff_epoch}",
                                 self.steps, prev_map, map.map_key, map.player.0, map.player.1, self.use_visual_slam as u8, from_vm as u8
                             );
+                        if std::env::var_os("PP_NAV_DEBUG").is_some()
+                            && !(self.graph.arena_whiteouts.is_empty()
+                                && self.graph.arena_retreat_maps.is_empty()
+                                && self.graph.resume_comp.is_none()
+                                && self.whiteout_target_map.is_none())
+                        {
+                            eprintln!(
+                                "[ARENA_STATE step={} retreat={:?} whiteouts={:?} target={:?} resume={:?}/{:?}]",
+                                self.steps,
+                                self.graph.arena_retreat_maps,
+                                self.graph.arena_whiteouts,
+                                self.whiteout_target_map,
+                                self.heal_resume_map,
+                                self.graph.resume_comp
+                            );
+                        }
                         self.journal.clear_blocked_hint(&map.map_key);
                         self.last_dlg_text.clear();
                         let cur_badges = Self::badges_from_state(&st);
@@ -4867,8 +5188,32 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                         || (hp_ratio >= 0.95 && atk_pp > 3 && !pp_low_stab_relevant)
                         || !can_heal_somewhere
                     {
+                        // A heal trip is a detour: once healed, go back to the
+                        // place that still had an unused way out. A whiteout
+                        // already does this; a voluntary trip did not, and the
+                        // agent restarted exploring from the first town.
+                        let resume = self.heal_resume_map.take();
+                        if self.heal_committed
+                            && self.whiteout_target_map.is_none()
+                            && !grind_mode
+                        {
+                            self.whiteout_target_map =
+                                resume.filter(|m| m != &map.map_key);
+                            let place = self.heal_resume_comp.take();
+                            if place.is_some() {
+                                self.graph.set_resume(place);
+                            }
+                        }
                         self.heal_committed = false;
                     } else if raw_heal_urgency >= 0.40 || atk_pp <= 3 || pp_low_stab_relevant {
+                        if !self.heal_committed
+                            && !in_arena
+                            && !self.graph.service_maps.contains(&map.map_key)
+                            && self.graph.has_untried_exit(&map)
+                        {
+                            self.heal_resume_map = Some(map.map_key.clone());
+                            self.heal_resume_comp = Some((map.map_key.clone(), _comp_id));
+                        }
                         self.heal_committed = true;
                     }
                     let inside_heal_urgency = if inside_heal && hp_ratio < 0.90 {
@@ -5381,6 +5726,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                     || atk_pp <= 3);
             let choose_yes = (heal_context && needs_heal_now)
                 || (jev_yes && !jev_no)
+                || Self::door_prompt_needs_yes(self.steps, self.door_prompt_until)
                 || Self::yes_no_repeat_needs_yes(self.stationary_turns);
             if jev_yes || jev_no {
                 self.cognitive.active = None;
@@ -5574,6 +5920,29 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                 return Ok(());
             }
         }
+        let (alive, fainted, _) = Self::party_alive_fainted(&st);
+        if is_battle_action_menu
+            && in_arena_fight
+            && revives > 0
+            && Self::battle_revive_allowed(
+                alive,
+                fainted,
+                active_hp_ratio,
+                self.battle_potion_tries,
+                self.healed_since_move,
+            )
+        {
+            if let Some(slot) = first_revive_slot {
+                self.battle_potion_tries += 1;
+                let ok = self.execute_battle_bag_item(slot, true)?;
+                if ok {
+                    self.healed_since_move = true;
+                    self.battle_potion_tries = 0;
+                }
+                eprintln!("[BATTLE_REVIVE step={} ok={ok} left={revives}]", self.steps);
+                return Ok(());
+            }
+        }
         if is_forced_party_switch {
             if self.switch_phase == 0 {
                 self.switch_phase = 1;
@@ -5648,12 +6017,20 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                 if in_battle
                     && is_battle_action_menu
                     && potions > 0
-                    && active_hp_ratio <= 0.45
-                    && self.battle_potion_tries < 4 =>
+                    && Self::battle_heal_allowed(
+                        active_hp_ratio,
+                        self.battle_potion_tries,
+                        self.healed_since_move,
+                    ) =>
             {
                 self.battle_potion_tries += 1;
                 if let Some(slot) = first_potion_slot {
-                    let _ = self.execute_battle_bag_heal(slot)?;
+                    if self.execute_battle_bag_item(slot, false)? {
+                        self.healed_since_move = true;
+                        // The cap stops a menu that never yields an item. Items
+                        // that work are paced by `healed_since_move` instead.
+                        self.battle_potion_tries = 0;
+                    }
                     return Ok(());
                 }
             }
@@ -6073,6 +6450,15 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
             && self.stationary_turns >= 6
             && self.stationary_turns % 3 == 0
         {
+            // A window nobody recognised right after talking to someone is that
+            // character's question. Closing it with B answers "No" for good: in
+            // stage_02 that turned down the boat ride the story depends on.
+            if Self::hidden_window_is_a_question(self.steps, self.talk_step, self.talk_confirms) {
+                self.talk_confirms += 1;
+                self.send_and_wait(&[Button::A], Some(6), Some(24), "sds_hidden_ui_talk_a")?;
+                self.talk_step = self.steps;
+                return Ok(());
+            }
             let hidden_scope = format!("{cur_loc_key}@{rx},{ry}#hidden_ui#l{luma_bin}");
             if let Some(act) = self.menu_sds.select_action(&hidden_scope, 6) {
                 self.exec_menu_action(act, "sds_hidden_ui")?;
@@ -6201,9 +6587,23 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                 self.near_edge = None;
                 self.last_edge_goal = None;
                 if map.player == target {
+                    let already_facing = self.last_dir == face;
                     self.last_dir = face;
-                    self.send_and_wait(&[face], Some(6), Some(10), "model_face")?;
+                    // Pressing a direction we already face walks into an empty
+                    // tile. In front of a patrol that puts us on its path, where
+                    // whoever leads stops forever; stay beside the path instead.
+                    let patrol = map.connections.is_empty() && map.is_patrolling_key(&key);
+                    if !(patrol && already_facing) {
+                        self.send_and_wait(&[face], Some(6), Some(10), "model_face")?;
+                    }
                     self.send_and_wait(&[Button::A], Some(6), Some(16), "model_interact")?;
+                    if patrol {
+                        // Waiting here is the plan, not being stuck; the number
+                        // of tries is bounded in `finish_obj_interact`.
+                        self.stationary_turns = 0;
+                    }
+                    self.talk_step = self.steps;
+                    self.talk_confirms = 0;
                     self.stuck = 0;
                     if key.starts_with("shop:") {
                         let pre_pot = potions;
@@ -6427,17 +6827,20 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                                 .unwrap_or(map.player.1 as i64) as i32
                                 - oy2,
                         );
+                        let mut pressed_door = false;
                         if dest_key == map.map_key
                             && !st2_battle
                             && loc2 == map.map_key
                             && st2_pos == map.player
                         {
+                            pressed_door = true;
                             self.send_and_wait(
                                 &[Button::A],
                                 Some(6),
                                 Some(14),
                                 "model_warp_interact",
                             )?;
+                            self.door_prompt_until = Some(self.steps + DOOR_PROMPT_STEPS);
                             st2 = self.client.get_state()?;
                             let (b2, _) = vis_check(&st2);
                             st2_battle = b2;
@@ -6460,6 +6863,21 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                         let jumped2 = (st2_pos.0 - map.player.0).abs()
                             + (st2_pos.1 - map.player.1).abs()
                             >= 2;
+                        // The door may be showing its text box: the player moves
+                        // only after it closes. Judging now marked good doors as
+                        // blocked and started a new goal in the middle of one.
+                        if pressed_door
+                            && !st2_battle
+                            && loc2 == map.map_key
+                            && st2_pos == map.player
+                        {
+                            let used = self.graph.is_proven_room_door(&edge_id);
+                            let tries = self.edge_ui_interrupts.entry(edge_id.clone()).or_insert(0);
+                            *tries += 1;
+                            if Self::door_keeps_waiting(used, u32::from(*tries)) {
+                                return Ok(());
+                            }
+                        }
                         // A bright floor can satisfy the visual white-box
                         // heuristic. Only RAM dialog text (or a real battle)
                         // is hard evidence that a warp was legitimately
@@ -7853,6 +8271,44 @@ mod battle_tests {
     }
 
     #[test]
+    fn door_prompt_is_accepted_only_right_after_pressing_the_door() {
+        assert!(!RustPilot::door_prompt_needs_yes(10, None));
+        assert!(RustPilot::door_prompt_needs_yes(559, Some(555 + DOOR_PROMPT_STEPS)));
+        assert!(!RustPilot::door_prompt_needs_yes(600, Some(555 + DOOR_PROMPT_STEPS)));
+    }
+
+    #[test]
+    fn door_is_not_judged_while_its_text_box_is_up() {
+        assert!(RustPilot::door_keeps_waiting(false, 1));
+        assert!(RustPilot::door_keeps_waiting(false, 2));
+        assert!(!RustPilot::door_keeps_waiting(false, 3));
+        assert!(RustPilot::door_keeps_waiting(true, 50));
+    }
+
+    #[test]
+    fn revive_is_for_the_last_mon_standing() {
+        assert!(RustPilot::battle_revive_allowed(1, 3, 0.9, 0, false));
+        assert!(!RustPilot::battle_revive_allowed(2, 2, 0.9, 0, false));
+        assert!(!RustPilot::battle_revive_allowed(1, 0, 0.9, 0, false));
+        assert!(!RustPilot::battle_revive_allowed(1, 3, 0.3, 0, false));
+        assert!(!RustPilot::battle_revive_allowed(1, 3, 0.9, 0, true));
+        let st = json!({"player": {"party": [
+            {"current_hp": 20}, {"current_hp": 0}, {"current_hp": 0}
+        ]}});
+        assert_eq!(RustPilot::party_alive_fainted(&st), (1, 2, Some(1)));
+    }
+
+    #[test]
+    fn battle_heal_needs_a_move_in_between() {
+        assert!(RustPilot::battle_heal_allowed(0.34, 0, false));
+        // Hit for two thirds of full HP every turn: the second item is refused
+        // even when a false battle end has reset the counter.
+        assert!(!RustPilot::battle_heal_allowed(0.34, 0, true));
+        assert!(!RustPilot::battle_heal_allowed(0.34, 4, false));
+        assert!(!RustPilot::battle_heal_allowed(0.80, 0, false));
+    }
+
+    #[test]
     fn proto_family_maps_battle_bag_heal_to_bag_menu() {
         assert_eq!(PilotModels::proto_family("battle_bag_heal"), "bag_menu");
         assert_eq!(PilotModels::proto_family("bag_use_potion"), "bag_menu");
@@ -8533,6 +8989,78 @@ mod battle_tests {
             false,
         );
         assert!(in_bat && ent_true);
+    }
+
+    #[test]
+    fn hidden_window_after_talking_is_confirmed_a_bounded_number_of_times() {
+        assert!(RustPilot::hidden_window_is_a_question(4471, 4470, 0));
+        assert!(!RustPilot::hidden_window_is_a_question(4471, 4470, 3));
+        assert!(!RustPilot::hidden_window_is_a_question(4490, 4470, 0));
+        assert!(!RustPilot::hidden_window_is_a_question(3, 0, 0), "never talked");
+    }
+
+    #[test]
+    fn missing_grid_during_a_battle_does_not_mark_the_map_as_gridless() {
+        let mut counts = HashMap::new();
+        for _ in 0..7 {
+            RustPilot::note_missing_grid(&mut counts, "GYM", true);
+        }
+        assert!(counts.is_empty());
+        for _ in 0..3 {
+            RustPilot::note_missing_grid(&mut counts, "UNMAPPED", false);
+        }
+        assert_eq!(counts.get("UNMAPPED"), Some(&3));
+    }
+
+    #[test]
+    fn refilled_hp_on_the_same_map_is_not_a_lost_battle() {
+        assert!(!RustPilot::battle_was_lost("WOODS", "WOODS", 0.93, 0.93, 1.0));
+        assert!(RustPilot::battle_was_lost("GYM", "TOWN", 0.20, 1.0, 1.0));
+        assert!(!RustPilot::battle_was_lost("ROUTE", "GYM", 1.0, 1.0, 1.0));
+        assert!(RustPilot::battle_was_lost("GYM", "GYM", 0.0, 1.0, 1.0));
+        // Unknown location: the HP refill is the only evidence left.
+        assert!(RustPilot::battle_was_lost("GYM", "", 0.20, 0.8, 1.0));
+        assert!(!RustPilot::battle_was_lost("GYM", "", 0.20, 0.8, 0.5));
+    }
+
+    #[test]
+    fn story_opponent_is_adjacent_scripted_character_not_route_trainer() {
+        let obj = |x, y, gfx: &str, tt: &str| crate::world_nav::ObjInfo {
+            x,
+            y,
+            graphics_id: gfx.into(),
+            movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(),
+            trainer_type: tt.into(),
+            range_x: 0,
+            range_y: 0,
+        };
+        let mut map = LiveMapData {
+            location: "FIELD".into(),
+            map_key: "FIELD".into(),
+            // Stale on purpose: only the live position passed in may count.
+            player: (0, 4),
+            grid: vec![".....".chars().collect(); 5],
+            width: 5,
+            height: 5,
+            warps: vec![],
+            objects: vec![obj(2, 1, "GFX_VAR_0", "TRAINER_TYPE_NONE")],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        assert_eq!(
+            RustPilot::adjacent_story_opponent(&map, (2, 2)).as_deref(),
+            Some("obj:FIELD:2,1")
+        );
+        // An ordinary line-of-sight trainer next to the player is the opponent.
+        map.objects.push(obj(1, 2, "GFX_TWIN", "TRAINER_TYPE_NORMAL"));
+        assert_eq!(RustPilot::adjacent_story_opponent(&map, (2, 2)), None);
+        // Items, plants and distant characters are never opponents.
+        map.objects = vec![
+            obj(2, 1, "GFX_ITEM_BALL", "TRAINER_TYPE_NONE"),
+            obj(3, 2, "GFX_BERRY_TREE", "TRAINER_TYPE_NONE"),
+            obj(4, 4, "GFX_MAN_3", "TRAINER_TYPE_NONE"),
+        ];
+        assert_eq!(RustPilot::adjacent_story_opponent(&map, (2, 2)), None);
     }
 
     #[test]

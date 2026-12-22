@@ -1,5 +1,7 @@
 # Raon-PokePilot 제품 요구사항 문서 (PRD)
 
+> **Historical Proposal (v0.2)** — 현재 벤치마크 런타임의 규범이 아니다. `HARNESS_ISOLATION_CONTRACT.md` 와 `custom-rust/SPEC_FREEZE.md` 가 이 문서를 대체한다.
+
 > 문서 버전: 0.2  
 > 작성일: 2026-12-15  
 > 상태: Proposed  

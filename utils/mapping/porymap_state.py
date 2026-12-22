@@ -454,6 +454,9 @@ ROM_TO_PORYMAP_MAP = {
     # (falls back to "Map_1A_3C"). Its 19x17 layout, warps and the NPCs at
     # (11,6),(4,9),(14,9),(5,14),(14,15) match TrainerHill_Entrance exactly.
     "Map_1A_3C": "TrainerHill_Entrance",
+    # 0x1100 is read for Mr. Briney's house (same map group); 0x1101 is the next
+    # map of that group and is also missing from the enum.
+    "Map_11_01": "Route104_PrettyPetalFlowerShop",
 }
 
 def _get_porymap_map_name(location_name: Optional[str]) -> Optional[str]:
