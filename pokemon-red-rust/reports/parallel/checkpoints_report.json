@@ -1,0 +1,434 @@
+[
+  {
+    "stage": "stage_03",
+    "loc": "MAUVILLE CITY",
+    "pos": {
+      "x": 22,
+      "y": 6
+    },
+    "luma": 0.7178,
+    "badges": [
+      "Stone",
+      "Knuckle"
+    ],
+    "party": [
+      [
+        "Combusken",
+        29,
+        86,
+        [
+          "FLAMETHROWER",
+          "DOUBLE_KICK",
+          "BRICK_BREAK",
+          "AERIAL_ACE"
+        ]
+      ],
+      [
+        "Marshtomp",
+        28,
+        89,
+        [
+          "SURF",
+          "EARTHQUAKE",
+          "ROCK_SMASH",
+          "BITE"
+        ]
+      ]
+    ],
+    "items_count": 4,
+    "key_items": [
+      "Mach Bike"
+    ],
+    "hms": [
+      "HM01",
+      "HM05",
+      "HM06"
+    ],
+    "probe": "moved (22, 6)->(21, 6)"
+  },
+  {
+    "stage": "stage_04",
+    "loc": "LAVARIDGE TOWN",
+    "pos": {
+      "x": 9,
+      "y": 7
+    },
+    "luma": 0.6452,
+    "badges": [
+      "Stone",
+      "Knuckle",
+      "Dynamo"
+    ],
+    "party": [
+      [
+        "Marshtomp",
+        35,
+        109,
+        [
+          "SURF",
+          "EARTHQUAKE",
+          "ICE_BEAM",
+          "ROCK_SMASH"
+        ]
+      ],
+      [
+        "Combusken",
+        34,
+        99,
+        [
+          "FLAMETHROWER",
+          "BRICK_BREAK",
+          "SKY_UPPERCUT",
+          "AERIAL_ACE"
+        ]
+      ]
+    ],
+    "items_count": 4,
+    "key_items": [
+      "Mach Bike"
+    ],
+    "hms": [
+      "HM01",
+      "HM04",
+      "HM05",
+      "HM06"
+    ],
+    "probe": "moved (9, 7)->(10, 7)"
+  },
+  {
+    "stage": "stage_05",
+    "loc": "PETALBURG CITY",
+    "pos": {
+      "x": 20,
+      "y": 17
+    },
+    "luma": 0.6634,
+    "badges": [
+      "Stone",
+      "Knuckle",
+      "Dynamo",
+      "Heat"
+    ],
+    "party": [
+      [
+        "Blaziken",
+        40,
+        131,
+        [
+          "BLAZE_KICK",
+          "BRICK_BREAK",
+          "SKY_UPPERCUT",
+          "FLAMETHROWER"
+        ]
+      ],
+      [
+        "Swampert",
+        39,
+        143,
+        [
+          "SURF",
+          "EARTHQUAKE",
+          "ICE_BEAM",
+          "STRENGTH"
+        ]
+      ]
+    ],
+    "items_count": 4,
+    "key_items": [
+      "Go-Goggles",
+      "Mach Bike"
+    ],
+    "hms": [
+      "HM01",
+      "HM04",
+      "HM05",
+      "HM06"
+    ],
+    "probe": "VAR_PETALBURG_GYM_STATE=6; moved (20, 17)->(19, 17)"
+  },
+  {
+    "stage": "stage_06",
+    "loc": "FORTREE CITY",
+    "pos": {
+      "x": 5,
+      "y": 7
+    },
+    "luma": 0.5721,
+    "badges": [
+      "Stone",
+      "Knuckle",
+      "Dynamo",
+      "Heat",
+      "Balance"
+    ],
+    "party": [
+      [
+        "Manectric",
+        45,
+        137,
+        [
+          "THUNDERBOLT",
+          "SPARK",
+          "CRUNCH",
+          "BITE"
+        ]
+      ],
+      [
+        "Swampert",
+        44,
+        160,
+        [
+          "ICE_BEAM",
+          "SURF",
+          "EARTHQUAKE",
+          "STRENGTH"
+        ]
+      ],
+      [
+        "Blaziken",
+        44,
+        143,
+        [
+          "FLAMETHROWER",
+          "BRICK_BREAK",
+          "SKY_UPPERCUT",
+          "AERIAL_ACE"
+        ]
+      ]
+    ],
+    "items_count": 4,
+    "key_items": [
+      "Devon Scope",
+      "Go-Goggles",
+      "Mach Bike"
+    ],
+    "hms": [
+      "HM01",
+      "HM02",
+      "HM03",
+      "HM04",
+      "HM05",
+      "HM06"
+    ],
+    "probe": "Kecleon cleared; moved (5, 7)->(4, 7)"
+  },
+  {
+    "stage": "stage_07",
+    "loc": "MOSSDEEP CITY",
+    "pos": {
+      "x": 28,
+      "y": 17
+    },
+    "luma": 0.6684,
+    "badges": [
+      "Stone",
+      "Knuckle",
+      "Dynamo",
+      "Heat",
+      "Balance",
+      "Feather"
+    ],
+    "party": [
+      [
+        "Swampert",
+        51,
+        184,
+        [
+          "SURF",
+          "ICE_BEAM",
+          "EARTHQUAKE",
+          "CRUNCH"
+        ]
+      ],
+      [
+        "Gardevoir",
+        50,
+        149,
+        [
+          "PSYCHIC",
+          "THUNDERBOLT",
+          "SHADOW_BALL",
+          "CALM_MIND"
+        ]
+      ],
+      [
+        "Blaziken",
+        49,
+        158,
+        [
+          "FLAMETHROWER",
+          "BRICK_BREAK",
+          "SKY_UPPERCUT",
+          "BLAZE_KICK"
+        ]
+      ]
+    ],
+    "items_count": 4,
+    "key_items": [
+      "Devon Scope",
+      "Go-Goggles",
+      "Mach Bike"
+    ],
+    "hms": [
+      "HM01",
+      "HM02",
+      "HM03",
+      "HM04",
+      "HM05",
+      "HM06"
+    ],
+    "probe": "moved (28, 17)->(27, 17)"
+  },
+  {
+    "stage": "stage_08",
+    "loc": "SOOTOPOLIS CITY",
+    "pos": {
+      "x": 31,
+      "y": 33
+    },
+    "luma": 0.6439,
+    "badges": [
+      "Stone",
+      "Knuckle",
+      "Dynamo",
+      "Heat",
+      "Balance",
+      "Feather",
+      "Mind"
+    ],
+    "party": [
+      [
+        "Manectric",
+        55,
+        165,
+        [
+          "THUNDERBOLT",
+          "CRUNCH",
+          "SPARK",
+          "BITE"
+        ]
+      ],
+      [
+        "Gardevoir",
+        54,
+        160,
+        [
+          "PSYCHIC",
+          "THUNDERBOLT",
+          "SHADOW_BALL",
+          "CALM_MIND"
+        ]
+      ],
+      [
+        "Swampert",
+        54,
+        195,
+        [
+          "SURF",
+          "EARTHQUAKE",
+          "ICE_BEAM",
+          "WATERFALL"
+        ]
+      ]
+    ],
+    "items_count": 4,
+    "key_items": [
+      "Devon Scope",
+      "Go-Goggles",
+      "Mach Bike"
+    ],
+    "hms": [
+      "HM01",
+      "HM02",
+      "HM03",
+      "HM04",
+      "HM05",
+      "HM06",
+      "HM07",
+      "HM08"
+    ],
+    "probe": "Gym door open -> SOOTOPOLIS CITY GYM 1F"
+  },
+  {
+    "stage": "stage_09",
+    "loc": "EVER GRANDE CITY POKEMON LEAGUE 1F",
+    "pos": {
+      "x": 9,
+      "y": 8
+    },
+    "luma": 0.7417,
+    "badges": [
+      "Stone",
+      "Knuckle",
+      "Dynamo",
+      "Heat",
+      "Balance",
+      "Feather",
+      "Mind",
+      "Rain"
+    ],
+    "party": [
+      [
+        "Blaziken",
+        66,
+        209,
+        [
+          "FLAMETHROWER",
+          "BRICK_BREAK",
+          "SKY_UPPERCUT",
+          "BLAZE_KICK"
+        ]
+      ],
+      [
+        "Swampert",
+        65,
+        232,
+        [
+          "SURF",
+          "EARTHQUAKE",
+          "ICE_BEAM",
+          "CRUNCH"
+        ]
+      ],
+      [
+        "Manectric",
+        64,
+        191,
+        [
+          "THUNDERBOLT",
+          "CRUNCH",
+          "SPARK",
+          "BITE"
+        ]
+      ],
+      [
+        "Gardevoir",
+        64,
+        188,
+        [
+          "PSYCHIC",
+          "THUNDERBOLT",
+          "SHADOW_BALL",
+          "CALM_MIND"
+        ]
+      ]
+    ],
+    "items_count": 5,
+    "key_items": [
+      "Devon Scope",
+      "Go-Goggles",
+      "Mach Bike"
+    ],
+    "hms": [
+      "HM01",
+      "HM02",
+      "HM03",
+      "HM04",
+      "HM05",
+      "HM06",
+      "HM07",
+      "HM08"
+    ],
+    "probe": "E4 hall open -> loc=EVER GRANDE CITY HALL5"
+  }
+]

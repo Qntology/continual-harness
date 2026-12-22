@@ -36,7 +36,7 @@ from pokemon_env.emerald_utils import (  # noqa: E402
 
 ROM_PATH = ROOT / "Emerald-GBAdvance" / "rom.gba"
 SPLITS_DIR = ROOT / "Emerald-GBAdvance" / "splits"
-REPORT_PATH = ROOT / "custom-rust" / "reports" / "parallel" / "checkpoints_report.json"
+REPORT_PATH = ROOT / "pokemon-emerald-rust" / "reports" / "parallel" / "checkpoints_report.json"
 
 SUBSTRUCT_SELECTOR = [
     [0, 1, 2, 3], [0, 1, 3, 2], [0, 2, 1, 3], [0, 3, 1, 2],

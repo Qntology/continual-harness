@@ -23,8 +23,8 @@ sys.path.insert(0, str(HERE))
 import distill_raon_tap_student as T  # noqa: E402
 
 ROOT = HERE.parents[1]
-SHARDS = ROOT / "custom-rust" / "shards"
-MODELS = ROOT / "custom-rust" / "models"
+SHARDS = ROOT / "pokemon-emerald-rust" / "shards"
+MODELS = ROOT / "pokemon-emerald-rust" / "models"
 HIDDEN = 1536
 MLP_HID = 512
 QK_DIM = 256

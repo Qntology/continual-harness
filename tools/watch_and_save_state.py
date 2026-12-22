@@ -14,8 +14,8 @@ official clear counts.
 Example::
 
     python tools/watch_and_save_state.py --port 8101 \
-        --match "BRINEYS HOUSE" --out custom-rust/reports/dev_replays/.../briney \
-        --shots custom-rust/reports/dev_replays/.../briney_shots \
+        --match "BRINEYS HOUSE" --out pokemon-emerald-rust/reports/dev_replays/.../briney \
+        --shots pokemon-emerald-rust/reports/dev_replays/.../briney_shots \
         --shot-interval 0.3 --shot-max 80
 """
 from __future__ import annotations

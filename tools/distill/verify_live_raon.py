@@ -2,9 +2,9 @@
 
 Loads ONLY:
   - C:\\Users\\lp\\.cache\\raon-1-nano-local (local_files_only=True)
-  - custom-rust/models/raon_gemma_metric_head.safetensors
-  - custom-rust/models/raon_text_tap_student.safetensors
-  - custom-rust/shards/poke_bank.gdt1 & poke_bank_meta.json
+  - pokemon-emerald-rust/models/raon_gemma_metric_head.safetensors
+  - pokemon-emerald-rust/models/raon_text_tap_student.safetensors
+  - pokemon-emerald-rust/shards/poke_bank.gdt1 & poke_bank_meta.json
 ZERO EmbeddingGemma-2 imports or weights.
 """
 from __future__ import annotations
@@ -25,9 +25,9 @@ import distill_raon_tap_student as T  # noqa: E402
 import shard_io as S  # noqa: E402
 
 ROOT = HERE.parents[1]
-MODELS = ROOT / "custom-rust" / "models"
-SHARDS = ROOT / "custom-rust" / "shards"
-REPORTS = ROOT / "custom-rust" / "reports"
+MODELS = ROOT / "pokemon-emerald-rust" / "models"
+SHARDS = ROOT / "pokemon-emerald-rust" / "shards"
+REPORTS = ROOT / "pokemon-emerald-rust" / "reports"
 LOCAL_RAON = Path(r"C:\Users\lp\.cache\raon-1-nano-local")
 
 

@@ -1,8 +1,8 @@
 """Rebuild verified indoor gym/league trajectories into pure-vision 15x9 prompts
 matching `world_nav::build_indoor_policy_prompt_from_vision` in Rust.
 
-Input : custom-rust/shards/fly_clear_trajectories.jsonl (1,132 verified rows across 17 ID maps)
-Output: custom-rust/shards/fly_clear_trajectories_vision.jsonl
+Input : pokemon-emerald-rust/shards/fly_clear_trajectories.jsonl (1,132 verified rows across 17 ID maps)
+Output: pokemon-emerald-rust/shards/fly_clear_trajectories_vision.jsonl
 """
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
-IN_SHARD = ROOT / "custom-rust" / "shards" / "fly_clear_trajectories.jsonl"
-OUT_SHARD = ROOT / "custom-rust" / "shards" / "fly_clear_trajectories_vision.jsonl"
+IN_SHARD = ROOT / "pokemon-emerald-rust" / "shards" / "fly_clear_trajectories.jsonl"
+OUT_SHARD = ROOT / "pokemon-emerald-rust" / "shards" / "fly_clear_trajectories_vision.jsonl"
 MAPS_DIR = ROOT / "pokemon_env" / "porymap" / "data" / "maps"
 LAYOUTS_JSON = ROOT / "pokemon_env" / "porymap" / "data" / "layouts" / "layouts.json"
 

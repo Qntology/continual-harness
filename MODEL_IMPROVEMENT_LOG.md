@@ -8,7 +8,7 @@ machine-readable ledger, and per-stage diagnostic checklist are:
 - `MODEL_DEVELOPMENT_WORKFLOW.md`
 - `TRAINING_DISTILLATION_MATRIX.md`
 - `MANUAL_REVIEW_PROTOCOL.md`
-- `custom-rust/reports/model_improvement_ledger.jsonl`
+- `pokemon-emerald-rust/reports/model_improvement_ledger.jsonl`
 - `STAGE_DIAGNOSTIC_CHECKLIST.md`
 
 Each entry records the artifact, data/change, validation result, status, and evidence path.
@@ -32,15 +32,15 @@ Statuses are `active`, `rejected_rolled_back`, `regenerated_not_used_by_current_
 
 - Fixed word-boundary YES/NO labeling and script-control-flow label extraction.
 - Trained both `[YES, NO]` and `[NO, YES]` orders instead of a small YES-only sample.
-- Active report: `custom-rust/models/raon_jev_head_report.json`
+- Active report: `pokemon-emerald-rust/models/raon_jev_head_report.json`
 - Result: `yes_no=0.9833`, overall `val_top1=0.9471`, `student_val_top1=0.976`, `passed=true`.
 
 ### Rejected: 420 world-graph examples + map-fold holdout
 
-- Dataset: `custom-rust/shards/hoenn_jev_dataset.jsonl` — 1,552 scenarios / 7,427 options.
+- Dataset: `pokemon-emerald-rust/shards/hoenn_jev_dataset.jsonl` — 1,552 scenarios / 7,427 options.
 - Added 420 atlas-derived world-graph routing examples.
 - Added map-fold holdout and `world_graph_val_top1` to `train_raon_jev_head.py`.
-- Candidate report: `custom-rust/reports/jev1552_candidate_report.json`
+- Candidate report: `pokemon-emerald-rust/reports/jev1552_candidate_report.json`
 - Result: `val_top1=0.8832`, `student_val_top1=0.9244`, `world_graph_val_top1=0.7209`,
   `yes_no=0.9833`, `recovery=0.7857`, `passed=false`.
 - Action: rejected and restored the active 1,132-row model. The candidate report is retained;
@@ -49,7 +49,7 @@ Statuses are `active`, `rejected_rolled_back`, `regenerated_not_used_by_current_
 ### Rejected: strict map-disjoint 1,552-row candidate
 
 - Rebuilt splits so every canonical map and every Yes/No option-order variant is fold-atomic.
-- Candidate report: `custom-rust/reports/jev1552_map_disjoint_candidate_report.json`
+- Candidate report: `pokemon-emerald-rust/reports/jev1552_map_disjoint_candidate_report.json`
 - Result: `train_top1=0.9820`, `val_top1=0.7949`, `student_val_top1=0.7179`,
   `world_graph_val_top1=0.7093`, `hm=0.2727`, `recovery=0.0`, `passed=false`.
 - Action: rejected and restored the active 1,132-row JEV head/student. Candidate weights are
@@ -95,7 +95,7 @@ Statuses are `active`, `rejected_rolled_back`, `regenerated_not_used_by_current_
 
 ### Active: previous 1,132-sample policy restored
 
-- Artifact: `custom-rust/models/raon_indoor_policy.safetensors`
+- Artifact: `pokemon-emerald-rust/models/raon_indoor_policy.safetensors`
 - Backup source: `C:\Users\lp\AppData\Local\Temp\opencode\pre_fly_retrain_indoor`
 - SHA256: `F9B5D5EF3060AF40CA1519F79E15EE5F1AF0C1ABACDFF84E548F817F9CC3A514`
 - Report: `unseen_val_top1=0.8805`, `unseen_val_hi80_acc=0.9239`, OOD abstain `1.0`, `passed=true`.
@@ -104,7 +104,7 @@ Statuses are `active`, `rejected_rolled_back`, `regenerated_not_used_by_current_
 
 ### Live v4 dataset rebuilt with source-disjoint validation
 
-- `custom-rust/shards/live_emerald_frames_v4.npz`
+- `pokemon-emerald-rust/shards/live_emerald_frames_v4.npz`
 - 1,934 frames = 596 v3 base + 1,338 added; 329 validation frames.
 - v3 contiguous capture runs and whole UI source-image tags are split-atomic.
 - Field frames receive wider brightness/contrast augmentation to reduce bright-floor false UI.
@@ -120,7 +120,7 @@ Statuses are `active`, `rejected_rolled_back`, `regenerated_not_used_by_current_
   report. The active UI head/student remained the restored baseline.
 - This was an execution-timeout interruption, not a validation failure.
 - Relaunched the same 30-epoch run with a 3,600-second limit. Evidence:
-  `custom-rust/reports/model_improvement_ledger.jsonl`.
+  `pokemon-emerald-rust/reports/model_improvement_ledger.jsonl`.
 - A later CPU candidate process also disappeared after epoch 10 with no exported artifact;
   the active baseline hash remained unchanged. The cause was not established and is recorded
   as `aborted_unknown_no_artifact`.
@@ -184,7 +184,7 @@ Antigravity used a failure-driven distillation loop:
 
 ## 7. How to append a new improvement
 
-1. Add one JSON object to `custom-rust/reports/model_improvement_ledger.jsonl`.
+1. Add one JSON object to `pokemon-emerald-rust/reports/model_improvement_ledger.jsonl`.
 2. Include `component`, `change`, `status`, `artifacts`, `data`, `validation`, and `evidence`.
 3. Record SHA256 for model artifacts when possible.
 4. Preserve rejected reports; do not overwrite the only copy of a candidate report.
@@ -218,7 +218,7 @@ Antigravity used a failure-driven distillation loop:
   and map-dropout retraining candidates were all rejected.
 - UI head source-disjoint 10/80-epoch candidates were rejected and the active baseline
   restored. DirectML training is retained for future data collection/retraining.
-- Frozen model set: `custom-rust/reports/parallel/frozen_model_set.json`.
+- Frozen model set: `pokemon-emerald-rust/reports/parallel/frozen_model_set.json`.
 - Empty-party intro dialog advancement now requires RAM dialog text; bright-floor white-box
   false positives can no longer hold the agent in a `model_dialog_a` loop.
 - Empty-party active-world map dropouts now wait for map recovery instead of being treated as
@@ -280,7 +280,7 @@ Antigravity used a failure-driven distillation loop:
 - Previous frozen manifest SHA-256:
   `39F808C256AB35AB42C0DC507962ACB365C491CF2E7C5E45A3ED858986B16BDE`.
 - Manual multi-layer cross-stage reviews are recorded in
-  `custom-rust/reports/parallel/manual_reviews.jsonl`.
+  `pokemon-emerald-rust/reports/parallel/manual_reviews.jsonl`.
 - Current 2026-12-20 frozen set: binary SHA256
   `70cb8cbd45db2fe8fd265b33aae4c2da73eb16df11cb87f153104aa6509c85d4`,
   manifest SHA256
@@ -288,7 +288,7 @@ Antigravity used a failure-driven distillation loop:
 - Stage 03 has a fresh valid clear on that set (`badges=3`, `steps=2159`,
   `vision_watchdog_triggers=0`). Stage 01/02 were relaunched in Group A at
   06:03:13 KST after their prior runner stopped; the interrupted evidence is
-  preserved in `custom-rust/reports/postmortems/20261220_0533_group_A_interrupted/`.
+  preserved in `pokemon-emerald-rust/reports/postmortems/20261220_0533_group_A_interrupted/`.
 - Status waits and official multi-layer reviews now use one unified 60-second
   (1-minute) cadence. Validation proceeds sequentially by group A -> B -> C, with
   the protocol-required three 50x workers inside each group.

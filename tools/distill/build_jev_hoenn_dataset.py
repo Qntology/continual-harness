@@ -1,4 +1,4 @@
-"""Build 100%-researched Hoenn JEV PointerPrompt dataset (`custom-rust/shards/hoenn_jev_dataset.jsonl`).
+"""Build 100%-researched Hoenn JEV PointerPrompt dataset (`pokemon-emerald-rust/shards/hoenn_jev_dataset.jsonl`).
 
 Follows exact 0-Generation JEV PointerPrompt protocol:
 - System + User JSON({"task":..., "facts":..., "raon_jev_head_options":[...]}) + Assistant:
@@ -14,8 +14,8 @@ from collections import Counter, defaultdict, deque
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-KNOW = ROOT / "custom-rust" / "knowledge"
-OUT = ROOT / "custom-rust" / "shards" / "hoenn_jev_dataset.jsonl"
+KNOW = ROOT / "pokemon-emerald-rust" / "knowledge"
+OUT = ROOT / "pokemon-emerald-rust" / "shards" / "hoenn_jev_dataset.jsonl"
 SEED = 20260501
 
 

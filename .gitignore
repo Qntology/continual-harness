@@ -181,3 +181,5 @@ celerybeat.pid
 
 # research
 research-artifacts/
+!pokemon-emerald-rust/crates/pp-overlay/assets/dock.js
+!pokemon-red-rust/crates/pp-overlay/assets/dock.js

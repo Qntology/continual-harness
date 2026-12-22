@@ -1,0 +1,42 @@
+{
+  "total_frames": 588,
+  "val_frames": 117,
+  "by_stage": {
+    "00_init": {
+      "field_path_progress": 14,
+      "dialog_wait_spinner": 32
+    },
+    "01_tutorial": {
+      "field_path_progress": 40,
+      "dialog_wait_spinner": 40
+    },
+    "02_starter": {
+      "field_path_progress": 12,
+      "dialog_wait_spinner": 17
+    },
+    "03_birch": {
+      "field_path_progress": 40,
+      "battle_fight": 6,
+      "battle_move_super_eff": 1,
+      "dialog_wait_spinner": 35
+    },
+    "04_rival": {
+      "field_path_progress": 40,
+      "dialog_wait_spinner": 17,
+      "battle_fight": 40,
+      "battle_move_super_eff": 9
+    },
+    "05_petalburg": {
+      "field_path_progress": 40,
+      "dialog_wait_spinner": 34,
+      "battle_fight": 40,
+      "battle_move_super_eff": 17
+    },
+    "06_road": {
+      "field_path_progress": 40,
+      "dialog_wait_spinner": 20,
+      "battle_fight": 40,
+      "battle_move_super_eff": 14
+    }
+  }
+}

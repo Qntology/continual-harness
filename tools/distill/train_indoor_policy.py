@@ -1,9 +1,9 @@
 """Distill Fly-Mode clear trajectories into `raon_indoor_policy.safetensors` (CPU, 0 VRAM in Rust).
 
-Input : custom-rust/shards/fly_clear_trajectories_vision.jsonl  (runtime-matched 15x9 vision prompts)
+Input : pokemon-emerald-rust/shards/fly_clear_trajectories_vision.jsonl  (runtime-matched 15x9 vision prompts)
 Model : hash_obs_prompt_2048 -> 384 -> 192 -> 6  (GELU tanh, F32; class 5 = ABSTAIN)
         + unit-normalized 192-d h2 per-map centroids `ood_protos` & scalar `ood_cos_thresh`
-Output: custom-rust/models/raon_indoor_policy.safetensors + raon_indoor_policy_report.json
+Output: pokemon-emerald-rust/models/raon_indoor_policy.safetensors + raon_indoor_policy_report.json
 """
 from __future__ import annotations
 
@@ -24,9 +24,9 @@ sys.path.insert(0, str(HERE))
 import distill_raon_tap_student as T  # noqa: E402
 
 ROOT = HERE.parents[1]
-SRC = ROOT / "custom-rust" / "shards" / "fly_clear_trajectories_vision.jsonl"
-REPORT_SRC = ROOT / "custom-rust" / "reports" / "parallel" / "fly_clear_report.json"
-MODELS = ROOT / "custom-rust" / "models"
+SRC = ROOT / "pokemon-emerald-rust" / "shards" / "fly_clear_trajectories_vision.jsonl"
+REPORT_SRC = ROOT / "pokemon-emerald-rust" / "reports" / "parallel" / "fly_clear_report.json"
+MODELS = ROOT / "pokemon-emerald-rust" / "models"
 HID1, HID2, N_ACT = 384, 192, 6
 ABSTAIN_CLASS = 5
 # Must match Rust INDOOR_MAP_* weights.

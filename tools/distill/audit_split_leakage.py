@@ -12,8 +12,8 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
-JEV = ROOT / "custom-rust" / "shards" / "hoenn_jev_dataset.jsonl"
-UI = ROOT / "custom-rust" / "shards" / "live_emerald_frames_v4.npz"
+JEV = ROOT / "pokemon-emerald-rust" / "shards" / "hoenn_jev_dataset.jsonl"
+UI = ROOT / "pokemon-emerald-rust" / "shards" / "live_emerald_frames_v4.npz"
 
 
 def canon(raw: object) -> str:

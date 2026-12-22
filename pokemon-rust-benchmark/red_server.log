@@ -1,0 +1,1711 @@
+WARNING:utils.data_persistence.llm_logger:⚠️  LLM Logger initialized WITHOUT cumulative metrics - starting fresh
+UserWarning: Using SDL2 binaries from pysdl2-dll 2.32.10
+WARNING:root:pytesseract not available - OCR dialogue detection disabled
+Game type: red
+🔄 Checkpoint loading enabled by default - will restore LLM metrics from cumulative_metrics.json if available
+Starting Fixed Simple Pokemon Emerald Server
+📁 Run data directory: run_data\run_20261222_223241
+📁 Legacy run directory (deprecated): .pokeagent_cache\run_20261222_223241
+Server mode - headless operation, display handled by client
+OCR dialogue detection disabled
+Press Ctrl+C to stop
+AntiCheat tracker initialized for submission logging
+GAME_RUNNING milestone marked - initial state logging deferred
+Emulator initialized successfully!
+🚫 All dialogue detection disabled (--no-ocr flag)
+🌐 FastAPI server running:
+   Local: http://localhost:8000
+   Network: http://192.168.0.196:8000
+📺 Stream interface: http://192.168.0.196:8000/stream
+Available endpoints:
+  /status - Server status
+  /screenshot - Current screenshot
+  /action - Take action (POST)
+  /state - Comprehensive game state (visual + memory data)
+  /agent - Agent thinking status
+  /milestones - Current milestones achieved
+  /recent_actions - Recently pressed buttons
+  /debug/memory - Debug memory reading (basic)
+  /debug/memory/comprehensive - Comprehensive memory diagnostics
+  /debug/milestones - Debug milestone tracking system
+  /debug/reset_milestones - Reset all milestones (POST)
+  /debug/test_milestone_operations - Test milestone save/load (POST)
+  /stop - Stop server
+Starting headless game loop...
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 1
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 2
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 3
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 4
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 5
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 6
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 7
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 8
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 9
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+📊 Server FPS: 68.0 (target: 80), Queue: 0 actions
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 10
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 11
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 12
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 13
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 14
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 15
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 16
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 17
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 18
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 19
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 20
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 21
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 22
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 23
+📊 Server FPS: 72.6 (target: 80), Queue: 0 actions
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 24
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 25
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 26
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 27
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 28
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 29
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 30
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 31
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 32
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 33
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 34
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 35
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 36
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+📊 Server FPS: 72.8 (target: 80), Queue: 0 actions
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 37
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 38
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 39
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 40
+📡 Server received actions: ['UP'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 41
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 42
+📡 Server received actions: ['UP'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 43
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 44
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 45
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 46
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 47
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 48
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 49
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 50
+📊 Server FPS: 73.0 (target: 80), Queue: 0 actions
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 51
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 52
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 53
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 54
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 55
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 56
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 57
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 58
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 59
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 60
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 61
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 62
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 63
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 64
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 65
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 66
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 67
+📊 Server FPS: 85.4 (target: 80), Queue: 0 actions
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 68
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 69
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 70
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 71
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 72
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 73
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 74
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 75
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 76
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 77
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 78
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 79
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 80
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 81
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 82
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 83
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 84
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 85
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 86
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 87
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 88
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 89
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 90
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 91
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 92
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 93
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 94
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 95
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 96
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 97
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 98
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 99
+📊 Server FPS: 148.2 (target: 80), Queue: 0 actions
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 100
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 101
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 102
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 103
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 104
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 105
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 106
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 107
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 108
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 109
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 110
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 111
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 112
+📊 Server FPS: 72.6 (target: 80), Queue: 0 actions
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 113
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 114
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 115
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 116
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 117
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 118
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 119
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 120
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 121
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 122
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 123
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 124
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 125
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+📊 Server FPS: 72.5 (target: 80), Queue: 0 actions
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 126
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 127
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 128
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 129
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 130
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 131
+📡 Server received actions: ['UP'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 132
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 133
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 134
+📡 Server received actions: ['UP'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 135
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 136
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 137
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 138
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 139
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 140
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 141
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 142
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 143
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 144
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+📊 Server FPS: 91.5 (target: 80), Queue: 0 actions
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 145
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 146
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 147
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 148
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 149
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 150
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 151
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 152
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 153
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 154
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 155
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 156
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 157
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 158
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 159
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 160
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 161
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 162
+📊 Server FPS: 93.0 (target: 80), Queue: 0 actions
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 163
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 164
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 165
+📡 Server received actions: ['UP'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 166
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 167
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 168
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 169
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 170
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 171
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 172
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 173
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 174
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 175
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 176
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 177
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 178
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 179
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 180
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 181
+📡 Server received actions: ['UP'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 182
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 183
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 184
+📊 Server FPS: 108.3 (target: 80), Queue: 0 actions
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 185
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 186
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 187
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 188
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 189
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 190
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 191
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 192
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 193
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 194
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 195
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 196
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 197
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 198
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 199
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 200
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 201
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 202
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+📊 Server FPS: 96.1 (target: 80), Queue: 0 actions
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 203
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 204
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 205
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 206
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 207
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 208
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 209
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 210
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 211
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 212
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 213
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 214
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+📊 Server FPS: 71.5 (target: 80), Queue: 0 actions
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 215
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 216
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 217
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 218
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 219
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 220
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 221
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 222
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 223
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 224
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 225
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 226
+📡 Server received actions: ['UP'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 227
+📊 Server FPS: 71.7 (target: 80), Queue: 0 actions
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 228
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 229
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 230
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 231
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 232
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 233
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 234
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 235
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 236
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 237
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 238
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 239
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 240
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 241
+📡 Server received actions: ['LEFT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: LEFT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 242
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 243
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 244
+📊 Server FPS: 91.2 (target: 80), Queue: 0 actions
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 245
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 246
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 247
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 248
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 249
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 250
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 251
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 252
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 253
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 254
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 255
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 256
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 257
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 258
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 259
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 260
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 261
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+📊 Server FPS: 93.2 (target: 80), Queue: 0 actions
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 262
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 263
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 264
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 265
+📡 Server received actions: ['RIGHT'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: RIGHT [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 266
+📡 Server received actions: ['UP'] [speed=fast] [hold=16, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: UP [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 267
+📡 Server received actions: ['DOWN'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: DOWN [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 268
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 269
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 270
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 271
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 272
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 273
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 274
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 275
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment
+📈 Step count incremented to: 276
+📡 Server received actions: ['A'] [speed=fast] [hold=8, release=12]
+📋 Action queue before extend: []
+📋 Action queue after extend: 1 actions
+🎮 Server processing action: A [fast], Queue remaining: 0 actions (~0.0s)
+✅ Action completed: step_count will increment

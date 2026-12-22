@@ -1,7 +1,7 @@
 # Harness Isolation Contract
 
 Status: active (2026-12-20). This is the **first authority** for how a change to
-`continual-harness/custom-rust` may be made. Where another document conflicts with this
+`continual-harness/pokemon-emerald-rust` may be made. Where another document conflicts with this
 contract, this contract wins; fix the other document instead of bending the rule.
 
 Related: `HARNESS_IMPROVEMENT_PLAN.md` (work plan), `MODEL_DEVELOPMENT_WORKFLOW.md` (phases),
@@ -44,7 +44,7 @@ double-centering column means (that is the side-effect path this contract closes
 
 ## 3. Zero-hardcoding rule
 
-- Runtime (`custom-rust/crates/pp-app/src/*.rs`, `pilot.rs`, `world_nav.rs`, `sds_nav.rs`,
+- Runtime (`pokemon-emerald-rust/crates/pp-app/src/*.rs`, `pilot.rs`, `world_nav.rs`, `sds_nav.rs`,
   `cognitive.rs`) must contain zero stage-id, map-name, city, NPC, quest, or coordinate branches.
 - The audit (`raon-pokepilot.exe audit --repo .`, POKE-G1) and a grep of the runtime sources
   must report 0 violations after every change.

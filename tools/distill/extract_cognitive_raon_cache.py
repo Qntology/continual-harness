@@ -11,8 +11,8 @@ import torch
 from transformers import AutoModel, AutoTokenizer
 
 ROOT = Path(__file__).resolve().parents[2]
-SFT_JSONL = ROOT / "custom-rust" / "shards" / "hoenn_cognitive_sft.jsonl"
-OUT_NPZ = ROOT / "custom-rust" / "shards" / "hoenn_cognitive_taps.npz"
+SFT_JSONL = ROOT / "pokemon-emerald-rust" / "shards" / "hoenn_cognitive_sft.jsonl"
+OUT_NPZ = ROOT / "pokemon-emerald-rust" / "shards" / "hoenn_cognitive_taps.npz"
 LOCAL_RAON = Path(r"C:\Users\lp\.cache\raon-1-nano-local")
 
 

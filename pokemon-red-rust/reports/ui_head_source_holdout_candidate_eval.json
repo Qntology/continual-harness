@@ -1,0 +1,25 @@
+{
+  "head": "C:\\Users\\lp\\AppData\\Local\\Temp\\opencode\\ui_source_holdout_candidate\\gemma_dense_poke_ui_head.safetensors",
+  "student": "C:\\Users\\lp\\Documents\\GitHub\\continual-harness\\pokemon-red-rust\\models\\poke_vision_student.safetensors",
+  "data": "C:\\Users\\lp\\Documents\\GitHub\\continual-harness\\pokemon-red-rust\\shards\\live_emerald_frames_v4.npz",
+  "split_strategy": "v3_contiguous_run_and_ui_whole_source_tag",
+  "all_top1": 0.950879,
+  "train_top1": 0.983178,
+  "val_top1": 0.793313,
+  "v3_run_val_top1": 0.965812,
+  "ui_source_val_top1": 0.698113,
+  "field_val_false_ui_rate": 0.019608,
+  "per_class_val_top1": {
+    "battle_fight": 0.977273,
+    "battle_move_super_eff": 1.0,
+    "battle_party_switch": 1.0,
+    "field_path_progress": 0.980392,
+    "bag_use_potion": 1.0,
+    "bag_use_ball": 1.0,
+    "bag_pocket_switch": 1.0,
+    "shop_safe_buy_single": 0.0,
+    "modal_confirm_yes": 0.052632,
+    "modal_cancel_no": 0.0,
+    "dialog_wait_spinner": 1.0
+  }
+}

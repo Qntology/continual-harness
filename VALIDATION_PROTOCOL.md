@@ -13,7 +13,7 @@ Model/policy changes and per-stage diagnostics are tracked separately in:
 - `TRAINING_DISTILLATION_MATRIX.md` (all model/distillation components and GPU coverage)
 - `MANUAL_REVIEW_PROTOCOL.md` (multi-layer, cross-stage 1-minute review)
 - `MODEL_IMPROVEMENT_LOG.md`
-- `custom-rust/reports/model_improvement_ledger.jsonl`
+- `pokemon-emerald-rust/reports/model_improvement_ledger.jsonl`
 - `STAGE_DIAGNOSTIC_CHECKLIST.md`
 
 ## 1.1 Two-track validation (Track D / Track R)
@@ -44,9 +44,9 @@ invalidates existing official clear evidence; it also never adds to it.
 ### Reset decision
 
 - Antigravity cumulative clears are **not** accepted as current-stage clears.
-- `custom-rust/reports/parallel/stage_clear_counts.json` is a **historical ledger only**.
+- `pokemon-emerald-rust/reports/parallel/stage_clear_counts.json` is a **historical ledger only**.
 - The current validation baseline is recorded in:
-  `custom-rust/reports/parallel/current_validation_baseline.json`
+  `pokemon-emerald-rust/reports/parallel/current_validation_baseline.json`
 - At reset, every stage `stage_01` through `stage_09` is `unverified`.
 - Historical `cleared_stage_XX.state`, old logs, and old clear counts are retained for archaeology,
   but they are not proof of a current clear.
@@ -59,7 +59,7 @@ A stage is marked `verified_clear` only when all of the following hold:
 2. The run starts from that stage's normal start checkpoint, not a diagnostic/Fly checkpoint.
 3. The run is launched through the 50x turbo server path.
 4. The run is no-cheat, no-Fly, no-RAM-injection, and has no stage-specific runtime branch.
-5. A fresh `custom-rust/reports/parallel/stage_XX.json` is produced **after the reset**.
+5. A fresh `pokemon-emerald-rust/reports/parallel/stage_XX.json` is produced **after the reset**.
 6. That report has `passed=true` and `vision_watchdog_triggers=0`.
 7. The corresponding trace/log is retained for review.
 
@@ -159,10 +159,10 @@ record schema are in `MANUAL_REVIEW_PROTOCOL.md`. Each pass checks:
 - the same failure signature across all stages in the group
 - trace/log/RAM/map evidence before declaring a bottleneck
 
-Each pass appends `custom-rust/reports/parallel/manual_reviews.jsonl`.
+Each pass appends `pokemon-emerald-rust/reports/parallel/manual_reviews.jsonl`.
 
 Development-only manual play is logged separately by `tools/manual_play_session.py` under
-`custom-rust/reports/manual/<session>/`. It records input execution, before/after RAM, screenshots,
+`pokemon-emerald-rust/reports/manual/<session>/`. It records input execution, before/after RAM, screenshots,
 UI predictions, map/warps/objects, party/items/money/badges, battle/dialog state, and improvement
 hints. These records never count as final clear evidence and must not be mixed into harness traces.
 
@@ -176,12 +176,12 @@ known houses/maps is not meaningful progress and does not justify another `conti
 
 ### Build and tests
 
-- Release binary: `custom-rust/target/release/raon-pokepilot.exe`
+- Release binary: `pokemon-emerald-rust/target/release/raon-pokepilot.exe`
 - Binary timestamp: 2026-12-20 09:25:24 KST
 - `cargo test -p pp-app`: 150/150 passed
 - `cargo test -p pp-model`: 20/20 passed
 - `cargo test --release -p pp-app`: 150/150 passed
-- Frozen model set: `custom-rust/reports/parallel/frozen_model_set.json`
+- Frozen model set: `pokemon-emerald-rust/reports/parallel/frozen_model_set.json`
 
 ### Active JEV model and reduced authority
 
@@ -202,9 +202,9 @@ The active JEV is the restored 1,132-row model. JEV no longer owns routine navig
 
 Active model files:
 
-- `custom-rust/models/raon_jev_head.safetensors`
-- `custom-rust/models/raon_jev_student.safetensors`
-- `custom-rust/models/raon_jev_head_report.json`
+- `pokemon-emerald-rust/models/raon_jev_head.safetensors`
+- `pokemon-emerald-rust/models/raon_jev_student.safetensors`
+- `pokemon-emerald-rust/models/raon_jev_head_report.json`
 
 ### Runtime navigation changes under validation
 
@@ -367,7 +367,7 @@ After the 2026-12-20 10:40-10:47 KST Group A run on manifest `ff81778e…101c0a`
 `stage_03` is `verified_clear` (badges=3, steps=1755, vision_watchdog_triggers=0) → official
 **1/9 (11.1%)**. `stage_01` was stopped under the mandatory map-pair trigger (Brendan House
 1F↔2F loop) and its postmortem is
-`custom-rust/reports/postmortems/20261220_1047_stage01_brendanhouse_1f2f_warp_pingpong/`.
+`pokemon-emerald-rust/reports/postmortems/20261220_1047_stage01_brendanhouse_1f2f_warp_pingpong/`.
 `stage_02`, `stage_04`..`stage_09` remain `unverified`.
 
 ## 7. Next work order

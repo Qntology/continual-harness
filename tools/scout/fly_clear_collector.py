@@ -29,9 +29,9 @@ from pokemon_env.emulator import EmeraldEmulator  # noqa: E402
 from pokemon_env.emerald_utils import ADDRESSES, read_experience_tables, read_species_info  # noqa: E402
 import generate_stage_checkpoints as G  # noqa: E402
 
-OUT_SHARD = ROOT / "custom-rust" / "shards" / "fly_clear_trajectories.jsonl"
-OUT_REPORT = ROOT / "custom-rust" / "reports" / "parallel" / "fly_clear_report.json"
-TMP_DIR = ROOT / "custom-rust" / "reports" / "parallel"
+OUT_SHARD = ROOT / "pokemon-emerald-rust" / "shards" / "fly_clear_trajectories.jsonl"
+OUT_REPORT = ROOT / "pokemon-emerald-rust" / "reports" / "parallel" / "fly_clear_report.json"
+TMP_DIR = ROOT / "pokemon-emerald-rust" / "reports" / "parallel"
 
 # (bank, num) interior start map per stage (tooling only; never used by the Rust runtime).
 INTERIOR_ENTRY = {

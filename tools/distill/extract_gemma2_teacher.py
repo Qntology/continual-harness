@@ -1,7 +1,7 @@
 """Offline EmbeddingGemma-2 Teacher Extraction (Phase A: Semantic GDT1 Bank + Phase B: Vision Teacher Targets).
 
 STRICTLY OFFLINE: EmbeddingGemma-2 is loaded ONLY here to generate training targets, then freed.
-ZERO EmbeddingGemma-2 weights are ever loaded at runtime or distributed in custom-rust/models or HF.
+ZERO EmbeddingGemma-2 weights are ever loaded at runtime or distributed in pokemon-emerald-rust/models or HF.
 Clean-room: only procedural PIL geometry; 0 ROM bytes; Rule 7 guard on holdout seed 20261126.
 """
 from __future__ import annotations
@@ -25,7 +25,7 @@ import poke_ui_synth as U  # noqa: E402
 import shard_io as S  # noqa: E402
 
 ROOT = HERE.parents[1]
-SHARDS = ROOT / "custom-rust" / "shards"
+SHARDS = ROOT / "pokemon-emerald-rust" / "shards"
 GEMMA2_DIR = Path(r"C:\Users\lp\.cache\huggingface\embeddinggemma-2")
 HOLDOUT_SEED = 20261126
 

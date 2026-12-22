@@ -44,7 +44,7 @@ the full training/distillation pipeline is GPU-enabled.
 - Do not run stage tests while the candidate is training.
 - Check the compute backend before assuming CPU is required. Runtime inference already uses
   the RX 6600 through Candle/Vulkan. A Vulkan AdamW smoke test passed on 2026-12-19
-  (`custom-rust/crates/pp-model/examples/vulkan_train_smoke.rs`), so GPU training is possible;
+  (`pokemon-emerald-rust/crates/pp-model/examples/vulkan_train_smoke.rs`), so GPU training is possible;
   the existing Python training loops still need a Vulkan/DirectML port or backend change.
 - Save candidate weights and reports separately from the active artifacts.
 - Record the exact command, epoch budget, timeout, dataset, split strategy, and compute backend.
@@ -127,10 +127,10 @@ training data.
 ## Phase 5.5: Static stage-canary gate
 
 Before any freeze, run the static stage-canary parity gate (`pp-bench` POKE-G7) against the
-locked fixtures (`custom-rust/fixtures/stage_canaries/`):
+locked fixtures (`pokemon-emerald-rust/fixtures/stage_canaries/`):
 
 ```
-cd custom-rust
+cd pokemon-emerald-rust
 cargo run -p pp-bench -- --suite stage-canary --output reports/parity/stage_canary_report.json
 ```
 
@@ -155,7 +155,7 @@ Create a frozen manifest before any final stage run with:
 python tools/freeze_model_set.py
 ```
 
-The output is `custom-rust/reports/parallel/frozen_model_set.json`. It must contain:
+The output is `pokemon-emerald-rust/reports/parallel/frozen_model_set.json`. It must contain:
 
 - SHA256 of every runtime model artifact
 - JEV, UI head, indoor policy, and vision student report paths
@@ -191,7 +191,7 @@ During each run, the assistant performs the multi-layer review defined in
 - process/infra, visual perception, RAM state, map/terrain/objects, SDS, JEV, learned policies,
   and evaluation are checked independently
 - all stages in the group are compared in the same pass for shared failure signatures
-- each pass appends a record to `custom-rust/reports/parallel/manual_reviews.jsonl`
+- each pass appends a record to `pokemon-emerald-rust/reports/parallel/manual_reviews.jsonl`
 - trace/log/RAM/map evidence is required before stopping a stage
 - the mandatory 3-strike no-progress rule in `MANUAL_REVIEW_PROTOCOL.md` section 2.1 applies:
   three consecutive 1-minute reviews without strict meaningful progress require `decision=stop`,
@@ -203,7 +203,7 @@ No automatic timer watchdog is used; the assistant's mandatory review stop rule 
 
 Use `tools/manual_play_session.py` for development-only direct play through blockers.
 
-- Keep manual logs under `custom-rust/reports/manual/<session>/`, separate from harness traces.
+- Keep manual logs under `pokemon-emerald-rust/reports/manual/<session>/`, separate from harness traces.
 - Record input execution, before/after RAM, screenshots, UI predictions, map/warps/objects,
   party/items/money/badges, battle/dialog state, and improvement hints.
 - Feed confirmed visual failures into the hard-negative dataset and progression findings into
@@ -220,7 +220,7 @@ After each group:
 
 - preserve logs, traces, reports, and the frozen manifest
 - update `MODEL_IMPROVEMENT_LOG.md`
-- append `custom-rust/reports/model_improvement_ledger.jsonl`
+- append `pokemon-emerald-rust/reports/model_improvement_ledger.jsonl`
 - update `current_validation_baseline.json` only from fresh reports
 - record clears and regressions separately
 
@@ -237,7 +237,7 @@ If a component regresses:
 - 2026-12-20 10:47 KST Group A (50x, shared JEV): stage_03 fresh PASS (badges=3, steps=1755,
   wd=0) → official 1/9 (11.1%). stage_01 stopped on the mandatory map-pair trigger
   (Brendan House 1F↔2F loop; postmortem
-  `custom-rust/reports/postmortems/20261220_1047_stage01_brendanhouse_1f2f_warp_pingpong/`).
+  `pokemon-emerald-rust/reports/postmortems/20261220_1047_stage01_brendanhouse_1f2f_warp_pingpong/`).
   stage_02 was still progressing when the group was stopped.
 - Harness improvement: `HARNESS_IMPROVEMENT_PLAN.md` and `HARNESS_ISOLATION_CONTRACT.md`
   (W0 docs, W1 routing/isolation, W2 slice-gated distillation, W3 Track R).

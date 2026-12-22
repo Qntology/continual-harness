@@ -1,7 +1,7 @@
 """POKE-G2 parity: Python (reference writer) vs Rust (`pp-shard` / `pp-model`).
 
-Uses the REAL trained distilled models under `custom-rust/models/` (plus real validation taps/grids from
-`custom-rust/shards/`) and verifies:
+Uses the REAL trained distilled models under `pokemon-emerald-rust/models/` (plus real validation taps/grids from
+`pokemon-emerald-rust/shards/`) and verifies:
 1. Byte-for-byte shard equality (GDT1, GDG2-768, GDG2-1536, GDR1) + unit_64 norm error < 1e-6.
 2. `RaonGemmaMetricHead` (6.51M F32) Python <-> Rust parity >= 0.99999 (768d & 256d MRL), 0 fallbacks.
 3. `GemmaDensePatchHeadPokeUi` (5.91M F32) Python <-> Rust parity >= 0.99999 (pooled & per-patch, full & sparse open_cells),
@@ -21,8 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import shard_io as S  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-SHARDS = ROOT / "custom-rust" / "shards"
-MODELS = ROOT / "custom-rust" / "models"
+SHARDS = ROOT / "pokemon-emerald-rust" / "shards"
+MODELS = ROOT / "pokemon-emerald-rust" / "models"
 SEED = 20260501
 
 
@@ -50,7 +50,7 @@ def gen_inputs(rng: np.random.Generator) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", type=Path, default=ROOT / "custom-rust" / "reports" / "parity")
+    ap.add_argument("--out", type=Path, default=ROOT / "pokemon-emerald-rust" / "reports" / "parity")
     ap.add_argument("--metric-weights", type=Path, default=MODELS / "raon_gemma_metric_head.safetensors")
     ap.add_argument("--dense-weights", type=Path, default=MODELS / "gemma_dense_poke_ui_head.safetensors")
     ap.add_argument("--cargo", default="cargo")
@@ -108,7 +108,7 @@ def main() -> int:
     (out / "dense_cases.json").write_text(json.dumps({"cases": dense_cases}))
 
     gate = out / "parity_gate.json"
-    cmd = [a.cargo, "run", "--quiet", "--manifest-path", str(ROOT / "custom-rust" / "Cargo.toml"), "-p", "pp-bench", "--",
+    cmd = [a.cargo, "run", "--quiet", "--manifest-path", str(ROOT / "pokemon-emerald-rust" / "Cargo.toml"), "-p", "pp-bench", "--",
            "--suite", "vision-parity", "--split", "diag", "--parity-dir", str(out),
            "--head-weights", str(a.metric_weights), "--dense-weights", str(a.dense_weights), "--output", str(gate)]
     print("running:", " ".join(cmd), flush=True)

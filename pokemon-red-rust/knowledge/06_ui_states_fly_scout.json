@@ -1,0 +1,1358 @@
+{
+  "captured_live_frames": [
+    {
+      "tag": "01_title_screen",
+      "expected_vision_family": "modal_confirm_yes",
+      "png": "ui_frames/01_title_screen.png",
+      "notes": "00_init title screen; Start/A advances",
+      "telemetry": {
+        "location": "TITLE_SEQUENCE",
+        "coords": {},
+        "in_battle": false,
+        "is_trainer_battle": false,
+        "dialog_text": "",
+        "party_size": 0,
+        "money": 0,
+        "badges": []
+      },
+      "pixel_stats": {
+        "mean_luma": 0.6178,
+        "top_luma": 0.67,
+        "bot_luma": 0.6188,
+        "bot_white_ratio": 0.0,
+        "dark_frac": 0.0,
+        "rgb_mean": [
+          0.5725,
+          0.5912,
+          0.8733
+        ]
+      },
+      "v3_vision_pred": "modal_confirm_yes",
+      "v3_vision_score": 0.9982,
+      "v3_vision_top3": [
+        [
+          "modal_confirm_yes",
+          0.9982
+        ],
+        [
+          "modal_cancel_no",
+          0.5764
+        ],
+        [
+          "dialog_advance_a",
+          0.4927
+        ]
+      ]
+    },
+    {
+      "tag": "02_intro_menu_or_birch",
+      "expected_vision_family": "dialog_or_modal",
+      "png": "ui_frames/02_intro_menu_or_birch.png",
+      "notes": "After pressing A on title: New Game / Birch intro",
+      "telemetry": {
+        "location": "TITLE_SEQUENCE",
+        "coords": {},
+        "in_battle": false,
+        "is_trainer_battle": false,
+        "dialog_text": "",
+        "party_size": 0,
+        "money": 0,
+        "badges": []
+      },
+      "pixel_stats": {
+        "mean_luma": 0.1111,
+        "top_luma": 0.377,
+        "bot_luma": 0.0,
+        "bot_white_ratio": 0.0,
+        "dark_frac": 0.8036,
+        "rgb_mean": [
+          0.0861,
+          0.1321,
+          0.0685
+        ]
+      },
+      "v3_vision_pred": "field_path_progress",
+      "v3_vision_score": 0.9997,
+      "v3_vision_top3": [
+        [
+          "field_path_progress",
+          0.9997
+        ],
+        [
+          "bike_acro_hop",
+          0.2822
+        ],
+        [
+          "field_detour_obstacle",
+          0.2754
+        ]
+      ]
+    },
+    {
+      "tag": "03_birch_speech_dialog",
+      "expected_vision_family": "dialog_wait_spinner",
+      "png": "ui_frames/03_birch_speech_dialog.png",
+      "notes": "Birch intro speech dialog box",
+      "telemetry": {
+        "location": "TITLE_SEQUENCE",
+        "coords": {},
+        "in_battle": false,
+        "is_trainer_battle": false,
+        "dialog_text": "Hi! Sorry to keep you waiting!\ufffdWelcome to the world of POK\u00e9MON!\ufffdMy name is BIRCH",
+        "party_size": 0,
+        "money": 0,
+        "badges": []
+      },
+      "pixel_stats": {
+        "mean_luma": 0.4305,
+        "top_luma": 0.3884,
+        "bot_luma": 0.8301,
+        "bot_white_ratio": 0.6936,
+        "dark_frac": 0.4269,
+        "rgb_mean": [
+          0.387,
+          0.4657,
+          0.363
+        ]
+      },
+      "v3_vision_pred": "dialog_wait_spinner",
+      "v3_vision_score": 0.9992,
+      "v3_vision_top3": [
+        [
+          "dialog_wait_spinner",
+          0.9992
+        ],
+        [
+          "dialog_advance_a",
+          0.4478
+        ],
+        [
+          "modal_confirm_yes",
+          0.4128
+        ]
+      ]
+    },
+    {
+      "tag": "04_moving_van_intro",
+      "expected_vision_family": "field_overworld",
+      "png": "ui_frames/04_moving_van_intro.png",
+      "notes": "Moving Van interior (no Porymap grid; exit right)",
+      "telemetry": {
+        "location": "MOVING_VAN",
+        "coords": {},
+        "in_battle": false,
+        "is_trainer_battle": false,
+        "dialog_text": "All right, are you ready?\ufffdYour very own adventure is about\ufffdto unfold.\ufffdTake coura",
+        "party_size": 0,
+        "money": 3000,
+        "badges": []
+      },
+      "pixel_stats": {
+        "mean_luma": 0.0778,
+        "top_luma": 0.0207,
+        "bot_luma": 0.0,
+        "bot_white_ratio": 0.0,
+        "dark_frac": 0.8486,
+        "rgb_mean": [
+          0.0785,
+          0.0759,
+          0.0856
+        ]
+      },
+      "v3_vision_pred": "field_path_progress",
+      "v3_vision_score": 0.998,
+      "v3_vision_top3": [
+        [
+          "field_path_progress",
+          0.998
+        ],
+        [
+          "bike_acro_hop",
+          0.2782
+        ],
+        [
+          "field_detour_obstacle",
+          0.2734
+        ]
+      ]
+    },
+    {
+      "tag": "05_indoor_bedroom",
+      "expected_vision_family": "field_overworld",
+      "png": "ui_frames/05_indoor_bedroom.png",
+      "notes": "01_tutorial indoor house / bedroom",
+      "telemetry": {
+        "location": "MOVING_VAN",
+        "coords": {},
+        "in_battle": false,
+        "is_trainer_battle": false,
+        "dialog_text": "All right, are you ready?\ufffdYour very own adventure is about\ufffdto unfold.\ufffdTake coura",
+        "party_size": 0,
+        "money": 3000,
+        "badges": []
+      },
+      "pixel_stats": {
+        "mean_luma": 0.0772,
+        "top_luma": 0.0207,
+        "bot_luma": 0.0,
+        "bot_white_ratio": 0.0,
+        "dark_frac": 0.8492,
+        "rgb_mean": [
+          0.0778,
+          0.0753,
+          0.085
+        ]
+      },
+      "v3_vision_pred": "field_path_progress",
+      "v3_vision_score": 0.9997,
+      "v3_vision_top3": [
+        [
+          "field_path_progress",
+          0.9997
+        ],
+        [
+          "bike_acro_hop",
+          0.2748
+        ],
+        [
+          "field_detour_obstacle",
+          0.2703
+        ]
+      ]
+    },
+    {
+      "tag": "06_starter_route101",
+      "expected_vision_family": "field_overworld",
+      "png": "ui_frames/06_starter_route101.png",
+      "notes": "02_starter Route 101 Birch rescue",
+      "telemetry": {
+        "location": "LITTLEROOT TOWN MAYS HOUSE 2F",
+        "coords": {},
+        "in_battle": false,
+        "is_trainer_battle": false,
+        "dialog_text": "Oh, hello. And you are?\ufffd\u2026 \u2026 \u2026 \u2026 \u2026 \u2026 \u2026 \u2026 \u2026\ufffd\u2026 \u2026 \u2026 \u2026 \u2026 \u2026 \u2026 \u2026 \u2026\ufffdOh, you\u2019re CASEY, ou",
+        "party_size": 0,
+        "money": 3000,
+        "badges": []
+      },
+      "pixel_stats": {
+        "mean_luma": 0.311,
+        "top_luma": 0.224,
+        "bot_luma": 0.3123,
+        "bot_white_ratio": 0.0,
+        "dark_frac": 0.5118,
+        "rgb_mean": [
+          0.3514,
+          0.3057,
+          0.2324
+        ]
+      },
+      "v3_vision_pred": "field_path_progress",
+      "v3_vision_score": 0.9995,
+      "v3_vision_top3": [
+        [
+          "field_path_progress",
+          0.9995
+        ],
+        [
+          "bike_acro_hop",
+          0.2791
+        ],
+        [
+          "field_detour_obstacle",
+          0.2751
+        ]
+      ]
+    },
+    {
+      "tag": "07_birch_lab",
+      "expected_vision_family": "field_overworld",
+      "png": "ui_frames/07_birch_lab.png",
+      "notes": "03_birch indoor lab",
+      "telemetry": {
+        "location": "LITTLEROOT TOWN",
+        "coords": {},
+        "in_battle": false,
+        "is_trainer_battle": false,
+        "dialog_text": "PROF. BIRCH: Great!\ufffdMAY should be happy, too.\ufffdGet MAY to teach you what it\ufffdmeans",
+        "party_size": 1,
+        "money": 3000,
+        "badges": []
+      },
+      "pixel_stats": {
+        "mean_luma": 0.5975,
+        "top_luma": 0.6267,
+        "bot_luma": 0.5208,
+        "bot_white_ratio": 0.0,
+        "dark_frac": 0.0003,
+        "rgb_mean": [
+          0.4496,
+          0.6878,
+          0.5202
+        ]
+      },
+      "v3_vision_pred": "field_path_progress",
+      "v3_vision_score": 0.9976,
+      "v3_vision_top3": [
+        [
+          "field_path_progress",
+          0.9976
+        ],
+        [
+          "field_detour_obstacle",
+          0.2737
+        ],
+        [
+          "bike_acro_hop",
+          0.2634
+        ]
+      ]
+    },
+    {
+      "tag": "08_rival_outdoor",
+      "expected_vision_family": "field_overworld",
+      "png": "ui_frames/08_rival_outdoor.png",
+      "notes": "04_rival outdoor route/town",
+      "telemetry": {
+        "location": "LITTLEROOT TOWN",
+        "coords": {},
+        "in_battle": false,
+        "is_trainer_battle": false,
+        "dialog_text": "MAY: It\u2019s fun if you can get a lot of\ufffdPOK\u00e9MON!\ufffdI\u2019m going to look all over the pl",
+        "party_size": 1,
+        "money": 3300,
+        "badges": []
+      },
+      "pixel_stats": {
+        "mean_luma": 0.6004,
+        "top_luma": 0.623,
+        "bot_luma": 0.5218,
+        "bot_white_ratio": 0.0,
+        "dark_frac": 0.0005,
+        "rgb_mean": [
+          0.4535,
+          0.6898,
+          0.5257
+        ]
+      },
+      "v3_vision_pred": "field_path_progress",
+      "v3_vision_score": 0.9969,
+      "v3_vision_top3": [
+        [
+          "field_path_progress",
+          0.9969
+        ],
+        [
+          "field_detour_obstacle",
+          0.2741
+        ],
+        [
+          "bike_acro_hop",
+          0.2626
+        ]
+      ]
+    },
+    {
+      "tag": "09_petalburg_outdoor",
+      "expected_vision_family": "field_overworld",
+      "png": "ui_frames/09_petalburg_outdoor.png",
+      "notes": "05_petalburg outdoor town",
+      "telemetry": {
+        "location": "PETALBURG CITY",
+        "coords": {},
+        "in_battle": false,
+        "is_trainer_battle": false,
+        "dialog_text": "DAD: Now\u2026\ufffdCASEY, if you want to become a\ufffdstrong TRAINER, here\u2019s my advice.\ufffdHead ",
+        "party_size": 1,
+        "money": 3380,
+        "badges": []
+      },
+      "pixel_stats": {
+        "mean_luma": 0.65,
+        "top_luma": 0.6117,
+        "bot_luma": 0.711,
+        "bot_white_ratio": 0.0,
+        "dark_frac": 0.0004,
+        "rgb_mean": [
+          0.5839,
+          0.6977,
+          0.5778
+        ]
+      },
+      "v3_vision_pred": "field_path_progress",
+      "v3_vision_score": 0.9937,
+      "v3_vision_top3": [
+        [
+          "field_path_progress",
+          0.9937
+        ],
+        [
+          "bike_acro_hop",
+          0.2573
+        ],
+        [
+          "field_detour_obstacle",
+          0.2534
+        ]
+      ]
+    },
+    {
+      "tag": "10_overworld_field",
+      "expected_vision_family": "field_overworld",
+      "png": "ui_frames/10_overworld_field.png",
+      "notes": "06_road outdoor overworld",
+      "telemetry": {
+        "location": "RUSTBORO CITY",
+        "coords": {},
+        "in_battle": false,
+        "is_trainer_battle": false,
+        "dialog_text": "MIA: We battled together, but we\ufffdboth lost\u2026",
+        "party_size": 2,
+        "money": 5360,
+        "badges": []
+      },
+      "pixel_stats": {
+        "mean_luma": 0.675,
+        "top_luma": 0.7278,
+        "bot_luma": 0.6906,
+        "bot_white_ratio": 0.0,
+        "dark_frac": 0.0004,
+        "rgb_mean": [
+          0.5503,
+          0.7508,
+          0.6118
+        ]
+      },
+      "v3_vision_pred": "field_path_progress",
+      "v3_vision_score": 0.9965,
+      "v3_vision_top3": [
+        [
+          "field_path_progress",
+          0.9965
+        ],
+        [
+          "field_detour_obstacle",
+          0.2756
+        ],
+        [
+          "bike_acro_hop",
+          0.2734
+        ]
+      ]
+    },
+    {
+      "tag": "11_start_menu",
+      "expected_vision_family": "menu_start",
+      "png": "ui_frames/11_start_menu.png",
+      "notes": "Overworld Start Menu overlay on right edge",
+      "telemetry": {
+        "location": "RUSTBORO CITY",
+        "coords": {},
+        "in_battle": false,
+        "is_trainer_battle": false,
+        "dialog_text": "CASEY got $144\ufffdfor winning!\ufffd",
+        "party_size": 2,
+        "money": 5360,
+        "badges": []
+      },
+      "pixel_stats": {
+        "mean_luma": 0.7352,
+        "top_luma": 0.7939,
+        "bot_luma": 0.7123,
+        "bot_white_ratio": 0.1211,
+        "dark_frac": 0.0004,
+        "rgb_mean": [
+          0.6525,
+          0.7863,
+          0.6887
+        ]
+      },
+      "v3_vision_pred": "field_path_progress",
+      "v3_vision_score": 0.5955,
+      "v3_vision_top3": [
+        [
+          "field_path_progress",
+          0.5955
+        ],
+        [
+          "bag_use_potion",
+          0.4055
+        ],
+        [
+          "field_interact_npc_item",
+          0.2398
+        ]
+      ]
+    },
+    {
+      "tag": "12_pokedex_menu",
+      "expected_vision_family": "menu_overlay",
+      "png": "ui_frames/12_pokedex_menu.png",
+      "notes": "Pokedex screen (exit with B)",
+      "telemetry": {
+        "location": "RUSTBORO CITY",
+        "coords": {},
+        "in_battle": false,
+        "is_trainer_battle": false,
+        "dialog_text": "CASEY got $144\ufffdfor winning!\ufffd",
+        "party_size": 2,
+        "money": 5360,
+        "badges": []
+      },
+      "pixel_stats": {
+        "mean_luma": 0.6131,
+        "top_luma": 0.6156,
+        "bot_luma": 0.5443,
+        "bot_white_ratio": 0.0413,
+        "dark_frac": 0.0943,
+        "rgb_mean": [
+          0.5483,
+          0.6921,
+          0.3759
+        ]
+      },
+      "v3_vision_pred": "bag_use_potion",
+      "v3_vision_score": 0.8304,
+      "v3_vision_top3": [
+        [
+          "bag_use_potion",
+          0.8304
+        ],
+        [
+          "field_path_progress",
+          0.4399
+        ],
+        [
+          "battle_fight",
+          0.4209
+        ]
+      ]
+    },
+    {
+      "tag": "13_party_menu",
+      "expected_vision_family": "party_menu",
+      "png": "ui_frames/13_party_menu.png",
+      "notes": "Party screen (switch / summary / HM / heal target)",
+      "telemetry": {
+        "location": "RUSTBORO CITY",
+        "coords": {},
+        "in_battle": false,
+        "is_trainer_battle": false,
+        "dialog_text": "CASEY got $144\ufffdfor winning!\ufffd",
+        "party_size": 2,
+        "money": 5360,
+        "badges": []
+      },
+      "pixel_stats": {
+        "mean_luma": 0.6758,
+        "top_luma": 0.6382,
+        "bot_luma": 0.7005,
+        "bot_white_ratio": 0.2669,
+        "dark_frac": 0.0,
+        "rgb_mean": [
+          0.6714,
+          0.7116,
+          0.5028
+        ]
+      },
+      "v3_vision_pred": "bag_use_potion",
+      "v3_vision_score": 0.5295,
+      "v3_vision_top3": [
+        [
+          "bag_use_potion",
+          0.5295
+        ],
+        [
+          "battle_fight",
+          0.3932
+        ],
+        [
+          "battle_move_super_eff",
+          0.3639
+        ]
+      ]
+    },
+    {
+      "tag": "14_bag_items_pocket",
+      "expected_vision_family": "bag_use_potion",
+      "png": "ui_frames/14_bag_items_pocket.png",
+      "notes": "Bag menu \u2014 Items pocket (Potions/Repels/Status)",
+      "telemetry": {
+        "location": "RUSTBORO CITY",
+        "coords": {},
+        "in_battle": false,
+        "is_trainer_battle": false,
+        "dialog_text": "CASEY got $144\ufffdfor winning!\ufffd",
+        "party_size": 2,
+        "money": 5360,
+        "badges": []
+      },
+      "pixel_stats": {
+        "mean_luma": 0.7677,
+        "top_luma": 0.7313,
+        "bot_luma": 0.6932,
+        "bot_white_ratio": 0.1006,
+        "dark_frac": 0.003,
+        "rgb_mean": [
+          0.659,
+          0.8309,
+          0.7272
+        ]
+      },
+      "v3_vision_pred": "battle_party_switch",
+      "v3_vision_score": 0.5322,
+      "v3_vision_top3": [
+        [
+          "battle_party_switch",
+          0.5322
+        ],
+        [
+          "field_path_progress",
+          0.467
+        ],
+        [
+          "battle_fight",
+          0.3408
+        ]
+      ]
+    },
+    {
+      "tag": "15_bag_pokeballs_pocket",
+      "expected_vision_family": "bag_menu",
+      "png": "ui_frames/15_bag_pokeballs_pocket.png",
+      "notes": "Bag menu \u2014 Poke Balls pocket",
+      "telemetry": {
+        "location": "RUSTBORO CITY",
+        "coords": {},
+        "in_battle": false,
+        "is_trainer_battle": false,
+        "dialog_text": "CASEY got $144\ufffdfor winning!\ufffd",
+        "party_size": 2,
+        "money": 5360,
+        "badges": []
+      },
+      "pixel_stats": {
+        "mean_luma": 0.7678,
+        "top_luma": 0.7313,
+        "bot_luma": 0.6932,
+        "bot_white_ratio": 0.1006,
+        "dark_frac": 0.003,
+        "rgb_mean": [
+          0.6592,
+          0.831,
+          0.7274
+        ]
+      },
+      "v3_vision_pred": "battle_party_switch",
+      "v3_vision_score": 0.533,
+      "v3_vision_top3": [
+        [
+          "battle_party_switch",
+          0.533
+        ],
+        [
+          "field_path_progress",
+          0.4667
+        ],
+        [
+          "battle_fight",
+          0.3421
+        ]
+      ]
+    },
+    {
+      "tag": "16_bag_tmhm_pocket",
+      "expected_vision_family": "bag_menu",
+      "png": "ui_frames/16_bag_tmhm_pocket.png",
+      "notes": "Bag menu \u2014 TMs & HMs pocket",
+      "telemetry": {
+        "location": "RUSTBORO CITY",
+        "coords": {},
+        "in_battle": false,
+        "is_trainer_battle": false,
+        "dialog_text": "CASEY got $144\ufffdfor winning!\ufffd",
+        "party_size": 2,
+        "money": 5360,
+        "badges": []
+      },
+      "pixel_stats": {
+        "mean_luma": 0.7677,
+        "top_luma": 0.7313,
+        "bot_luma": 0.6932,
+        "bot_white_ratio": 0.1006,
+        "dark_frac": 0.003,
+        "rgb_mean": [
+          0.659,
+          0.8309,
+          0.7272
+        ]
+      },
+      "v3_vision_pred": "battle_party_switch",
+      "v3_vision_score": 0.5322,
+      "v3_vision_top3": [
+        [
+          "battle_party_switch",
+          0.5322
+        ],
+        [
+          "field_path_progress",
+          0.467
+        ],
+        [
+          "battle_fight",
+          0.3408
+        ]
+      ]
+    },
+    {
+      "tag": "17_bag_berries_pocket",
+      "expected_vision_family": "bag_menu",
+      "png": "ui_frames/17_bag_berries_pocket.png",
+      "notes": "Bag menu \u2014 Berries pocket",
+      "telemetry": {
+        "location": "RUSTBORO CITY",
+        "coords": {},
+        "in_battle": false,
+        "is_trainer_battle": false,
+        "dialog_text": "CASEY got $144\ufffdfor winning!\ufffd",
+        "party_size": 2,
+        "money": 5360,
+        "badges": []
+      },
+      "pixel_stats": {
+        "mean_luma": 0.7677,
+        "top_luma": 0.7313,
+        "bot_luma": 0.6932,
+        "bot_white_ratio": 0.1006,
+        "dark_frac": 0.003,
+        "rgb_mean": [
+          0.659,
+          0.8309,
+          0.7272
+        ]
+      },
+      "v3_vision_pred": "battle_party_switch",
+      "v3_vision_score": 0.5322,
+      "v3_vision_top3": [
+        [
+          "battle_party_switch",
+          0.5322
+        ],
+        [
+          "field_path_progress",
+          0.467
+        ],
+        [
+          "battle_fight",
+          0.3408
+        ]
+      ]
+    },
+    {
+      "tag": "18_bag_keyitems_pocket",
+      "expected_vision_family": "bag_menu",
+      "png": "ui_frames/18_bag_keyitems_pocket.png",
+      "notes": "Bag menu \u2014 Key Items pocket (Bike/DevonScope/Rod)",
+      "telemetry": {
+        "location": "RUSTBORO CITY",
+        "coords": {},
+        "in_battle": false,
+        "is_trainer_battle": false,
+        "dialog_text": "CASEY got $144\ufffdfor winning!\ufffd",
+        "party_size": 2,
+        "money": 5360,
+        "badges": []
+      },
+      "pixel_stats": {
+        "mean_luma": 0.7678,
+        "top_luma": 0.7313,
+        "bot_luma": 0.6932,
+        "bot_white_ratio": 0.1006,
+        "dark_frac": 0.003,
+        "rgb_mean": [
+          0.6592,
+          0.831,
+          0.7274
+        ]
+      },
+      "v3_vision_pred": "battle_party_switch",
+      "v3_vision_score": 0.533,
+      "v3_vision_top3": [
+        [
+          "battle_party_switch",
+          0.533
+        ],
+        [
+          "field_path_progress",
+          0.4667
+        ],
+        [
+          "battle_fight",
+          0.3421
+        ]
+      ]
+    },
+    {
+      "tag": "19_battle_wild_root",
+      "expected_vision_family": "battle_root",
+      "png": "ui_frames/19_battle_wild_root.png",
+      "notes": "Real Wild Battle 2x2 FIGHT/BAG/POKEMON/RUN box",
+      "telemetry": {
+        "location": "ROUTE 102",
+        "coords": {
+          "x": 7,
+          "y": 7
+        },
+        "in_battle": true
+      },
+      "pixel_stats": {
+        "mean_luma": 0.7323,
+        "top_luma": 0.8511,
+        "bot_luma": 0.5383,
+        "bot_white_ratio": 0.0002,
+        "dark_frac": 0.0001,
+        "rgb_mean": [
+          0.6525,
+          0.7869,
+          0.6602
+        ]
+      },
+      "v3_vision_pred": "battle_fight",
+      "v3_vision_score": 0.996,
+      "v3_vision_top3": [
+        [
+          "battle_fight",
+          0.996
+        ],
+        [
+          "battle_move_super_eff",
+          0.3879
+        ],
+        [
+          "bag_use_potion",
+          0.2653
+        ]
+      ]
+    },
+    {
+      "tag": "20_battle_move_select",
+      "expected_vision_family": "battle_move_select",
+      "png": "ui_frames/20_battle_move_select.png",
+      "notes": "Real Battle 4-move selection menu",
+      "telemetry": {
+        "location": "ROUTE 102",
+        "coords": {
+          "x": 7,
+          "y": 7
+        },
+        "in_battle": true
+      },
+      "pixel_stats": {
+        "mean_luma": 0.7339,
+        "top_luma": 0.8511,
+        "bot_luma": 0.5443,
+        "bot_white_ratio": 0.0024,
+        "dark_frac": 0.0,
+        "rgb_mean": [
+          0.6576,
+          0.7868,
+          0.6612
+        ]
+      },
+      "v3_vision_pred": "battle_fight",
+      "v3_vision_score": 0.9986,
+      "v3_vision_top3": [
+        [
+          "battle_fight",
+          0.9986
+        ],
+        [
+          "battle_move_super_eff",
+          0.4017
+        ],
+        [
+          "battle_2v2_foe_focus",
+          0.265
+        ]
+      ]
+    },
+    {
+      "tag": "21_battle_bag_menu",
+      "expected_vision_family": "battle_bag_heal",
+      "png": "ui_frames/21_battle_bag_menu.png",
+      "notes": "Real In-Battle Bag screen",
+      "telemetry": {
+        "location": "ROUTE 102",
+        "coords": {
+          "x": 7,
+          "y": 7
+        },
+        "in_battle": true
+      },
+      "pixel_stats": {
+        "mean_luma": 0.7675,
+        "top_luma": 0.8511,
+        "bot_luma": 0.6617,
+        "bot_white_ratio": 0.2946,
+        "dark_frac": 0.0001,
+        "rgb_mean": [
+          0.7034,
+          0.8148,
+          0.692
+        ]
+      },
+      "v3_vision_pred": "battle_fight",
+      "v3_vision_score": 0.9713,
+      "v3_vision_top3": [
+        [
+          "battle_fight",
+          0.9713
+        ],
+        [
+          "bag_use_potion",
+          0.3193
+        ],
+        [
+          "battle_move_super_eff",
+          0.3134
+        ]
+      ]
+    },
+    {
+      "tag": "22_battle_party_switch",
+      "expected_vision_family": "battle_party_switch",
+      "png": "ui_frames/22_battle_party_switch.png",
+      "notes": "Real In-Battle Party Switch screen",
+      "telemetry": {
+        "location": "ROUTE 102",
+        "coords": {
+          "x": 7,
+          "y": 7
+        },
+        "in_battle": true
+      },
+      "pixel_stats": {
+        "mean_luma": 0.683,
+        "top_luma": 0.6729,
+        "bot_luma": 0.6919,
+        "bot_white_ratio": 0.2424,
+        "dark_frac": 0.0,
+        "rgb_mean": [
+          0.6925,
+          0.7188,
+          0.4736
+        ]
+      },
+      "v3_vision_pred": "bag_use_potion",
+      "v3_vision_score": 0.5447,
+      "v3_vision_top3": [
+        [
+          "bag_use_potion",
+          0.5447
+        ],
+        [
+          "battle_fight",
+          0.4707
+        ],
+        [
+          "battle_move_super_eff",
+          0.3885
+        ]
+      ]
+    },
+    {
+      "tag": "23_naming_keyboard_grid",
+      "expected_vision_family": "modal_confirm_yes",
+      "png": "ui_frames/23_naming_keyboard_grid.png",
+      "notes": "Pokemon Nickname / Player Name keyboard grid -> Start+A confirms!",
+      "telemetry": {
+        "source": "scratch/birch_stall.png"
+      },
+      "pixel_stats": {
+        "mean_luma": 0.7622,
+        "top_luma": 0.7468,
+        "bot_luma": 0.7397,
+        "bot_white_ratio": 0.1892,
+        "dark_frac": 0.0,
+        "rgb_mean": [
+          0.7018,
+          0.7836,
+          0.8105
+        ]
+      },
+      "v3_vision_pred": "modal_confirm_yes",
+      "v3_vision_score": 0.9983,
+      "v3_vision_top3": [
+        [
+          "modal_confirm_yes",
+          0.9983
+        ],
+        [
+          "modal_cancel_no",
+          0.5839
+        ],
+        [
+          "dialog_advance_a",
+          0.4883
+        ]
+      ]
+    },
+    {
+      "tag": "24_dialog_wait_spinner",
+      "expected_vision_family": "dialog_wait_spinner",
+      "png": "ui_frames/24_dialog_wait_spinner.png",
+      "notes": "Live overworld white bottom dialog box with red continuation spinner",
+      "telemetry": {
+        "source": "scratch/run2_check.png"
+      },
+      "pixel_stats": {
+        "mean_luma": 0.3217,
+        "top_luma": 0.0207,
+        "bot_luma": 0.8536,
+        "bot_white_ratio": 0.7526,
+        "dark_frac": 0.5824,
+        "rgb_mean": [
+          0.2994,
+          0.3315,
+          0.3295
+        ]
+      },
+      "v3_vision_pred": "dialog_wait_spinner",
+      "v3_vision_score": 0.9984,
+      "v3_vision_top3": [
+        [
+          "dialog_wait_spinner",
+          0.9984
+        ],
+        [
+          "dialog_advance_a",
+          0.4531
+        ],
+        [
+          "modal_confirm_yes",
+          0.4094
+        ]
+      ]
+    },
+    {
+      "tag": "25_nurse_yes_no_dialog",
+      "expected_vision_family": "dialog_yes_no",
+      "png": "ui_frames/25_nurse_yes_no_dialog.png",
+      "notes": "Pokemon Center Nurse Joy Yes/No heal prompt",
+      "telemetry": {
+        "location": "PETALBURG CITY POKEMON CENTER 1F",
+        "coords": {
+          "x": 7,
+          "y": 4
+        },
+        "in_battle": false
+      },
+      "pixel_stats": {
+        "mean_luma": 0.6949,
+        "top_luma": 0.5065,
+        "bot_luma": 0.8362,
+        "bot_white_ratio": 0.6708,
+        "dark_frac": 0.1158,
+        "rgb_mean": [
+          0.7125,
+          0.7019,
+          0.613
+        ]
+      },
+      "v3_vision_pred": "dialog_wait_spinner",
+      "v3_vision_score": 0.9886,
+      "v3_vision_top3": [
+        [
+          "dialog_wait_spinner",
+          0.9886
+        ],
+        [
+          "modal_confirm_yes",
+          0.488
+        ],
+        [
+          "dialog_advance_a",
+          0.4874
+        ]
+      ]
+    },
+    {
+      "tag": "26_pc_storage_menu",
+      "expected_vision_family": "pc_menu",
+      "png": "ui_frames/26_pc_storage_menu.png",
+      "notes": "Pokemon Center PC menu overlay",
+      "telemetry": {
+        "location": "PETALBURG CITY POKEMON CENTER 1F",
+        "coords": {
+          "x": 11,
+          "y": 3
+        },
+        "in_battle": false
+      },
+      "pixel_stats": {
+        "mean_luma": 0.5205,
+        "top_luma": 0.2259,
+        "bot_luma": 0.8525,
+        "bot_white_ratio": 0.6254,
+        "dark_frac": 0.3504,
+        "rgb_mean": [
+          0.5279,
+          0.5286,
+          0.4596
+        ]
+      },
+      "v3_vision_pred": "dialog_wait_spinner",
+      "v3_vision_score": 0.9927,
+      "v3_vision_top3": [
+        [
+          "dialog_wait_spinner",
+          0.9927
+        ],
+        [
+          "dialog_advance_a",
+          0.4246
+        ],
+        [
+          "modal_confirm_yes",
+          0.3472
+        ]
+      ]
+    },
+    {
+      "tag": "27_mart_welcome_buy_sell",
+      "expected_vision_family": "shop_modal_4depth",
+      "png": "ui_frames/27_mart_welcome_buy_sell.png",
+      "notes": "Poke Mart Depth-1 BUY/SELL/QUIT menu",
+      "telemetry": {
+        "location": "RUSTBORO CITY MART",
+        "coords": {
+          "x": 3,
+          "y": 3
+        },
+        "in_battle": false
+      },
+      "pixel_stats": {
+        "mean_luma": 0.6131,
+        "top_luma": 0.4629,
+        "bot_luma": 0.8494,
+        "bot_white_ratio": 0.7145,
+        "dark_frac": 0.2276,
+        "rgb_mean": [
+          0.5677,
+          0.6388,
+          0.5998
+        ]
+      },
+      "v3_vision_pred": "dialog_wait_spinner",
+      "v3_vision_score": 0.9992,
+      "v3_vision_top3": [
+        [
+          "dialog_wait_spinner",
+          0.9992
+        ],
+        [
+          "dialog_advance_a",
+          0.4484
+        ],
+        [
+          "modal_confirm_yes",
+          0.4123
+        ]
+      ]
+    },
+    {
+      "tag": "28_mart_item_list",
+      "expected_vision_family": "shop_modal_4depth",
+      "png": "ui_frames/28_mart_item_list.png",
+      "notes": "Poke Mart Depth-2 item catalog list",
+      "telemetry": {
+        "location": "RUSTBORO CITY MART",
+        "coords": {
+          "x": 3,
+          "y": 3
+        },
+        "in_battle": false
+      },
+      "pixel_stats": {
+        "mean_luma": 0.7209,
+        "top_luma": 0.6675,
+        "bot_luma": 0.7609,
+        "bot_white_ratio": 0.3201,
+        "dark_frac": 0.0751,
+        "rgb_mean": [
+          0.7614,
+          0.7204,
+          0.617
+        ]
+      },
+      "v3_vision_pred": "field_path_progress",
+      "v3_vision_score": 0.9771,
+      "v3_vision_top3": [
+        [
+          "field_path_progress",
+          0.9771
+        ],
+        [
+          "field_detour_obstacle",
+          0.2519
+        ],
+        [
+          "bike_acro_hop",
+          0.2369
+        ]
+      ]
+    },
+    {
+      "tag": "29_mart_qty_spinbox",
+      "expected_vision_family": "shop_modal_4depth",
+      "png": "ui_frames/29_mart_qty_spinbox.png",
+      "notes": "Poke Mart Depth-3 quantity spinbox (trap if spamming A!)",
+      "telemetry": {
+        "location": "RUSTBORO CITY MART",
+        "coords": {
+          "x": 3,
+          "y": 3
+        },
+        "in_battle": false
+      },
+      "pixel_stats": {
+        "mean_luma": 0.7453,
+        "top_luma": 0.6679,
+        "bot_luma": 0.8385,
+        "bot_white_ratio": 0.6527,
+        "dark_frac": 0.0699,
+        "rgb_mean": [
+          0.7483,
+          0.759,
+          0.6672
+        ]
+      },
+      "v3_vision_pred": "dialog_wait_spinner",
+      "v3_vision_score": 0.9899,
+      "v3_vision_top3": [
+        [
+          "dialog_wait_spinner",
+          0.9899
+        ],
+        [
+          "dialog_advance_a",
+          0.4766
+        ],
+        [
+          "modal_confirm_yes",
+          0.4478
+        ]
+      ]
+    }
+  ],
+  "complete_ui_grammar": [
+    {
+      "screen": "title_screen",
+      "triggers": "00_init boot / soft reset",
+      "buttons": "Start or A",
+      "traps": "Looping intro cinematic if idle; press Start/A cleanly"
+    },
+    {
+      "screen": "naming_keyboard_grid",
+      "triggers": "Player name entry (00_init) OR 'Give a nickname?' -> YES",
+      "buttons": "Start (jumps cursor to OK) -> A -> A",
+      "traps": "Pressing B deletes letters infinitely; pressing A alone types 'A' forever! Vision MUST classify as modal_confirm_yes."
+    },
+    {
+      "screen": "moving_van_intro",
+      "triggers": "Start of game (`Map_11_01`, no Porymap grid)",
+      "buttons": "Walk Right to open door when truck stops",
+      "traps": "No Porymap grid available -> use visual_map fallback or walk Right when map==no & ps==0."
+    },
+    {
+      "screen": "bedroom_wall_clock",
+      "triggers": "Littleroot Player House 2F before CLOCK_SET",
+      "buttons": "Interact clock tile (5,1) -> A -> confirm YES (A)",
+      "traps": "Cannot leave Littleroot North until wall clock is set!"
+    },
+    {
+      "screen": "dialog_wait_spinner",
+      "triggers": "NPC speech, signs, cutscenes, battle text, evolution text",
+      "buttons": "A (NEVER B during lvup/evolution!)",
+      "traps": "Pressing B during evolution cancels Torchic->Combusken! Pressing A during Nurse/Mart loops if Yes/No defaults to Yes."
+    },
+    {
+      "screen": "dialog_yes_no_prompt",
+      "triggers": "Nurse Heal, Give Nickname, Learn New Move, Mart Confirm, HM Field Use, Boat/Cable Car",
+      "buttons": "Context-dependent: YES(A) for Nurse/HM/Boat/Buy-when-needed; NO(Down+A or B) for Nickname/Unwanted-Mart/Overwrite-strong-move",
+      "traps": "Saying YES to Nickname opens naming_keyboard_grid; saying YES repeatedly at Mart drains all money."
+    },
+    {
+      "screen": "start_menu",
+      "triggers": "Start button on overworld",
+      "buttons": "Up/Down + A to open Pokedex/Pokemon/Bag; B to close",
+      "traps": "Accidental Start press locks movement until B closes menu."
+    },
+    {
+      "screen": "bag_menu",
+      "triggers": "Start -> BAG (field) or Battle -> BAG",
+      "buttons": "Left/Right switches 5 pockets (Items/Balls/TMs&HMs/Berries/KeyItems); Up/Down selects item; A -> USE -> select party mon -> A; B exits",
+      "traps": "Wrong pocket loop; using Potion on full-HP mon wastes turn/menu time."
+    },
+    {
+      "screen": "party_menu",
+      "triggers": "Start -> POKEMON or Battle -> POKEMON or fainted forced switch",
+      "buttons": "Up/Down selects mon -> A -> SWITCH/SHIFT or HM field move (Cut/Surf/Fly/Flash/RockSmash/Strength/Waterfall/Dive); B exits",
+      "traps": "Forced switch on faint cannot press B; trying to switch to fainted or active mon stalls."
+    },
+    {
+      "screen": "shop_modal_4depth",
+      "triggers": "Talking to Poke Mart clerk",
+      "buttons": "Depth 1: BUY/SELL/QUIT -> Depth 2: item list -> Depth 3: quantity spinbox (Up/Down/A) -> Depth 4: Confirm YES/NO -> B exits",
+      "traps": "Spinbox trap: pressing A blindly buys 1x Potion forever until broke; poor/stocked MUST press B -> shop_abort_spinbox_exit!"
+    },
+    {
+      "screen": "pc_storage_menu",
+      "triggers": "Interacting with PC inside Pokemon Center or Bedroom",
+      "buttons": "B exits immediately unless explicitly managing box/HM slave",
+      "traps": "Accidentally depositing lead Pokemon bricks the run!"
+    },
+    {
+      "screen": "battle_root",
+      "triggers": "Wild or Trainer battle turn start (FIGHT/BAG/POKEMON/RUN)",
+      "buttons": "2x2 grid: TL=FIGHT, TR=BAG, BL=POKEMON, BR=RUN",
+      "traps": "Pressing RUN in trainer battle (`can_escape==false`) wastes a turn taking free damage!"
+    },
+    {
+      "screen": "battle_move_select",
+      "triggers": "After pressing A on FIGHT",
+      "buttons": "2x2 grid of 4 moves -> pick highest expected damage/type-effective move with PP > 0",
+      "traps": "Selecting a 0-PP move or Status move loop stalls battle; Ghost/Ground/Flying/Dark immunities deal 0 damage!"
+    },
+    {
+      "screen": "battle_2v2_double",
+      "triggers": "Tate & Liza Gym 7 + paired route trainers",
+      "buttons": "Select move for Left mon -> choose foe target (Up/Down/Left/Right + A) -> repeat for Right mon",
+      "traps": "Spread moves like Earthquake hit ally; single-target moves require an extra target-confirm A press!"
+    },
+    {
+      "screen": "evolution_cutscene",
+      "triggers": "Post-battle level-up reaching evolution threshold (e.g. Torchic Lv16 -> Combusken)",
+      "buttons": "A ONLY (NEVER B!)",
+      "traps": "A single B press cancels evolution and forfeits Combusken + Double Kick!"
+    },
+    {
+      "screen": "whiteout_recovery",
+      "triggers": "All party Pokemon faint",
+      "buttons": "Advance dialog with A -> respawn at last Pokemon Center -> restock/grind before retrying",
+      "traps": "Re-entering same unbeaten Gym immediately without grinding or healing repeats whiteout loop."
+    },
+    {
+      "screen": "hm_field_prompt",
+      "triggers": "Facing Cuttable Tree / Rock / Boulder / Water / Dive spot / Waterfall + pressing A",
+      "buttons": "A (YES) when required Badge + HM move is in party",
+      "traps": "Interacting repeatedly WITHOUT badge/HM wastes time looping 'Looks like it can be smashed' dialog."
+    },
+    {
+      "screen": "gym_puzzle_bike_terrain",
+      "triggers": "Mauville switches, Lavaridge sand pits, Fortree rotating gates, Mossdeep warps, Sootopolis thin ice, Sky Pillar cracked floor (Mach Bike), Acro Bike rails",
+      "buttons": "Puzzle-specific movement; Mach Bike continuous run across cracked floor without stopping",
+      "traps": "Stopping on cracked floor falls down 1 floor; stepping twice on Sootopolis thin ice falls to B1F trainer basement."
+    }
+  ]
+}

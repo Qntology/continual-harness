@@ -1,0 +1,127 @@
+{
+  "stage": "07",
+  "name": "live_benchmark",
+  "status": "completed",
+  "live_benchmark_status": "blocked_queue_timeout_oakslab_dialog",
+  "timestamp": "2026-12-22T22:40:19+09:00",
+  "repo": "C:\\Users\\HP\\Documents\\GitHub\\continual-harness",
+  "live_benchmark": {
+    "completed": false,
+    "exit_code": 1,
+    "abort_error": "error: queue wait timeout after 45000ms (len=0)",
+    "abort_location": "OaksLab",
+    "abort_position": [5, 3],
+    "abort_dialog": "BLUE: Gramps! I'm fed up with ...",
+    "screenshot_text": "BLUE: Gramps! I'm fed up with",
+    "a_actions_before_abort": "~250",
+    "server_last_step": 276,
+    "report_produced": false,
+    "report_path": "pokemon-red-rust/reports/red_rom_benchmark_report.json",
+    "splits": {
+      "00_init": {
+        "passed": false,
+        "status": "partial",
+        "required": ["GAME_RUNNING", "PALLET_TOWN", "OAKS_LAB", "STARTER_OBTAINED"],
+        "completed": ["GAME_RUNNING", "PALLET_TOWN", "OAKS_LAB"],
+        "missing": ["STARTER_OBTAINED"]
+      },
+      "01_starter": {
+        "ran": false
+      }
+    }
+  },
+  "attempts": [
+    {
+      "order": 1,
+      "symptom": "/mcp/get_map_data raised ModuleNotFoundError: No module named 'mgba' (utils.state_formatter -> pokemon_env.enums -> pokemon_env.memory_reader imports mgba; no Windows wheel)",
+      "fix": "Added tools/red_stubs/mgba/__init__.py and tools/red_stubs/mgba/_pylib.py (ffi=None, lib=None import-time stub); tools/run_red_benchmark.py sets server PYTHONPATH to tools/red_stubs;<repo>",
+      "result": "/mcp/get_map_data returned success (RedsHouse2f grid 8 rows, player 3,6, 1 warp)"
+    },
+    {
+      "order": 2,
+      "symptom": "Stuck at RedsHouse1f (2,7)<->(3,7) LEFT/RIGHT ping-pong (~1155 actions, location never left RedsHouse1f)",
+      "root_cause": "Gen1 door warps need an extra outward press; a walk onto the door tile ends with the button released so ExtraWarpCheck is skipped",
+      "fix": "red_pilot.rs: added outward_direction() + warp_retry_directions() + exit-try block in step_once pressing outward/blocked direction on warp tiles (outward on border tiles for map connections), skipped one step after map change via just_entered",
+      "result": "Verified live: RedsHouse1f (2,7) + DOWN -> PalletTown (5,5); later reached PalletTown"
+    },
+    {
+      "order": 3,
+      "symptom": "Stuck at RedsHouse1f (5,3) pressing DOWN ~1638 times into Mom (NPC at (5,4))",
+      "root_cause": "BFS treated 'N' (NPC) and 'O' (pokeball) grid tiles as walkable",
+      "fix": "red_pilot.rs: RED_WALKABLE_CHARS changed from \".~DNOI*\" to \".~DI*\"; interaction targets also come from map.objects adjacency; unit test updated; new test red_pilot_door_warp_outward_direction",
+      "result": "red_pilot tests 6 passed"
+    },
+    {
+      "order": 4,
+      "symptom": "Stuck in Mom's dialog with --no-ocr (dialogue_detected.has_dialogue forced false)",
+      "fix": "red_pilot.rs: dialog detection also treats st[\"game\"][\"game_state\"] == \"dialog\" as dialogue",
+      "result": "Pilot left the house -> PALLET_TOWN completed -> explored PalletTown -> entered OaksLab (OAKS_LAB completed)"
+    },
+    {
+      "order": 5,
+      "symptom": "Used door never marked used -> loop PalletTown<->RedsHouse1f",
+      "fix": "red_pilot.rs: visited/used_warps recorded before the exit-try block returns early",
+      "result": "Warp loop fixed"
+    },
+    {
+      "order": 6,
+      "symptom": "Final run: at OaksLab (5,3) dialog 'BLUE: Gramps! I'm fed up with ...' pilot sends A; after ~250 A actions server stops completing actions; client aborts with queue wait timeout after 45000ms (len=0), exit code 1",
+      "fix": null,
+      "result": "Live benchmark NOT completed; no report produced"
+    }
+  ],
+  "fixes": {
+    "files": {
+      "pokemon-red-rust/crates/pp-app/src/red_pilot.rs": [
+        "outward_direction() and warp_retry_directions()",
+        "exit-try block in step_once for warp tiles / border tiles, with just_entered guard",
+        "RED_WALKABLE_CHARS changed from \".~DNOI*\" to \".~DI*\"",
+        "interaction targets from map.objects adjacency",
+        "dialog detection treats game.game_state == \"dialog\" as dialogue",
+        "visited/used_warps recorded before early return of exit-try block",
+        "unit test updated; new test red_pilot_door_warp_outward_direction"
+      ],
+      "tools/run_red_benchmark.py": [
+        "server PYTHONPATH set to tools/red_stubs;<repo>"
+      ],
+      "tools/red_stubs/mgba/__init__.py": ["import-time stub (ffi=None, lib=None)"],
+      "tools/red_stubs/mgba/_pylib.py": ["import-time stub (ffi=None, lib=None)"]
+    }
+  },
+  "verification": {
+    "cargo_test_red_pilot": {
+      "command": "cargo test -p pp-app red_pilot --release",
+      "working_directory": "pokemon-red-rust",
+      "passed": 6,
+      "failed": 0,
+      "result": "pass"
+    },
+    "red_binary": {
+      "path": "pokemon-red-rust/target/release/raon-pokepilot.exe",
+      "size_bytes": 15155200,
+      "sha256": "B8800943EC160D1F24128E88434989D412E16960A7859684F65493BBF97FEA15"
+    }
+  },
+  "logs": {
+    "live_benchmark": "pokemon-rust-benchmark/stage_07_live_benchmark.log",
+    "server": "pokemon-rust-benchmark/red_server.log"
+  },
+  "files_created": [
+    "pokemon-rust-benchmark/stage_07_live_benchmark.md",
+    "pokemon-rust-benchmark/stage_07_live_benchmark.json",
+    "tools/red_stubs/mgba/__init__.py",
+    "tools/red_stubs/mgba/_pylib.py"
+  ],
+  "files_modified": [
+    "pokemon-red-rust/crates/pp-app/src/red_pilot.rs",
+    "tools/run_red_benchmark.py",
+    "pokemon-rust-benchmark/STAGE_LOG.md",
+    "pokemon-rust-benchmark/README.md"
+  ],
+  "caveats": [
+    "Live Red benchmark did not complete; no pokemon-red-rust/reports/red_rom_benchmark_report.json exists.",
+    "Split 00_init is partial (GAME_RUNNING, PALLET_TOWN, OAKS_LAB; missing STARTER_OBTAINED); 01_starter never ran.",
+    "PokemonRed-GBC/pokered.gbc and pokered_gbc_patched.gbc are gitignored; user ROM/zip files were not touched or git-added.",
+    "No commit was made; changed files staged with git add only."
+  ]
+}

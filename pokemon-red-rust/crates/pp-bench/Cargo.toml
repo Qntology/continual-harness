@@ -1,0 +1,25 @@
+﻿[package]
+name = "pp-bench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pp-types.workspace = true
+pp-shard.workspace = true
+pp-vision.workspace = true
+pp-nms.workspace = true
+pp-model.workspace = true
+pp-bridge.workspace = true
+pp-runtime.workspace = true
+pp-overlay.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+sha2.workspace = true
+safetensors.workspace = true
+
+[[bin]]
+name = "pp-bench"
+path = "src/main.rs"

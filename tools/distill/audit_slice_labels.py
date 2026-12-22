@@ -32,7 +32,7 @@ def _stage_from_badge(v: object) -> str | None:
 
 
 def audit_indoor(root: Path) -> dict:
-    path = root / "custom-rust/shards/fly_clear_trajectories_vision.jsonl"
+    path = root / "pokemon-emerald-rust/shards/fly_clear_trajectories_vision.jsonl"
     counts: collections.Counter[str] = collections.Counter()
     untagged = 0
     if path.is_file():
@@ -49,7 +49,7 @@ def audit_indoor(root: Path) -> dict:
 
 
 def audit_jev(root: Path) -> dict:
-    path = root / "custom-rust/shards/hoenn_jev_dataset.jsonl"
+    path = root / "pokemon-emerald-rust/shards/hoenn_jev_dataset.jsonl"
     counts: collections.Counter[str] = collections.Counter()
     untagged = 0
     if path.is_file():
@@ -67,7 +67,7 @@ def audit_jev(root: Path) -> dict:
 
 
 def audit_ui(root: Path) -> dict:
-    path = root / "custom-rust/shards/live_emerald_frames_v4.npz"
+    path = root / "pokemon-emerald-rust/shards/live_emerald_frames_v4.npz"
     counts: collections.Counter[str] = collections.Counter()
     untagged = 0
     if path.is_file():
@@ -116,7 +116,7 @@ def main(argv: list[str] | None = None) -> int:
         },
         "all_ready": False,
     }
-    out = a.out or (root / "custom-rust/reports/slice_label_coverage.json")
+    out = a.out or (root / "pokemon-emerald-rust/reports/slice_label_coverage.json")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     for name, c in report["components"].items():

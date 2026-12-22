@@ -1,0 +1,130 @@
+{
+  "stage": "04",
+  "name": "red_loop",
+  "status": "completed",
+  "timestamp": "2026-12-22T20:59:13+09:00",
+  "files_created": [
+    "pokemon-red-rust/crates/pp-app/src/red_pilot.rs",
+    "pokemon-rust-benchmark/stage_04_red_loop.md",
+    "pokemon-rust-benchmark/stage_04_red_loop.json"
+  ],
+  "files_modified": [
+    "pokemon-red-rust/crates/pp-app/src/pilot.rs",
+    "pokemon-red-rust/crates/pp-app/src/main.rs",
+    "pokemon-rust-benchmark/STAGE_LOG.md"
+  ],
+  "red_pilot": {
+    "module": "pokemon-red-rust/crates/pp-app/src/red_pilot.rs",
+    "wired_in_main_rs": true,
+    "state_only": true,
+    "loads_pilot_models": false,
+    "api": [
+      "RedPilot::new(client: &'a ContinualHarnessClient) -> Self",
+      "RedPilot::completed_set(&self) -> Result<HashSet<String>>",
+      "RedPilot::step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()>",
+      "RedPilot::run_until(&mut self, stage: &str, targets: &[&str], max_iters: usize) -> Result<bool>"
+    ],
+    "public_counters": [
+      "steps",
+      "battles_seen",
+      "total_frames",
+      "last_location",
+      "last_badges",
+      "last_is_champion"
+    ],
+    "walkable_chars": ".~DNOI*",
+    "blocked_chars": "#tGW!CBU^P=T",
+    "battle_policy": {
+      "signature": "(player current_hp, opponent current_hp, sum(player move_pp))",
+      "default": ["A"],
+      "unchanged_gte_3": ["DOWN", "A"],
+      "unchanged_gte_6": ["RIGHT", "A"],
+      "fainted_with_live_bench": "A (odd unchanged: DOWN+A)",
+      "battles_seen_on_false_to_true": true
+    },
+    "move_action": {
+      "source": "red_pilot_move",
+      "speed": "fast",
+      "hold_frames": 16,
+      "release_frames": 12,
+      "queue_wait_ms": 45000
+    },
+    "unit_tests": {
+      "passed": 5,
+      "failed": 0,
+      "names": [
+        "red_pilot_walkability_classifies_red_glyphs",
+        "red_pilot_bfs_and_goal_selection_handles_unreachable_goal",
+        "red_pilot_battle_decision_tracks_unchanged_signature",
+        "red_pilot_parses_completed_milestones",
+        "red_pilot_parses_map_data_and_ignores_missing_fields"
+      ]
+    }
+  },
+  "red_splits_runner": {
+    "function": "pokemon-red-rust/crates/pp-app/src/pilot.rs::run_red_splits",
+    "manifest": "PokemonRed-GBC/splits/red_splits.json",
+    "report": "pokemon-red-rust/reports/red_rom_benchmark_report.json",
+    "report_schema": "red-rom-benchmark/1",
+    "runner": "raon-pokepilot-red",
+    "gpu_backend": "state-only (no vision/JEV)",
+    "pilot_models_loaded": false,
+    "emerald_report_written": false,
+    "missing_state_error": "missing_state",
+    "load_state_sleep_ms": 200,
+    "exit_codes": {
+      "all_passed": 0,
+      "failed_stage": 1,
+      "server_unreachable": "Err -> main exit 2"
+    },
+    "stage_fields": [
+      "stage",
+      "passed",
+      "required",
+      "missing",
+      "steps",
+      "battles_seen",
+      "wall_clock_s",
+      "in_game_60fps_s",
+      "total_frames",
+      "end_location",
+      "badges",
+      "is_champion"
+    ]
+  },
+  "verification": {
+    "cargo_test_red_pilot": {
+      "command": "cargo test -p pp-app red_pilot --release",
+      "working_directory": "pokemon-red-rust",
+      "passed": 5,
+      "failed": 0,
+      "filtered_out": 204,
+      "result": "pass",
+      "exit_code": 0
+    },
+    "cargo_test_pp_app_full": {
+      "command": "cargo test -p pp-app --release",
+      "working_directory": "pokemon-red-rust",
+      "passed": 209,
+      "failed": 0,
+      "ignored": 0,
+      "result": "pass",
+      "exit_code": 0
+    },
+    "cargo_check_pp_app_release": {
+      "command": "cargo check -p pp-app --release",
+      "working_directory": "pokemon-red-rust",
+      "exit_code": 0,
+      "errors": 0,
+      "warnings": 7,
+      "finished": "Finished `release` profile [optimized] target(s) in 3.01s",
+      "result": "pass"
+    }
+  },
+  "caveats": [
+    "No live Red server run in this stage (PokemonRed-GBC/pokered.gbc ROM is missing); live/mock execution is deferred to Stage 05.",
+    "run_red_splits passes the repo-relative manifest state path to /load_state, matching the Emerald runner convention (server cwd = repo root).",
+    "Old Emerald RustPilot functions remain compiled; #[allow(dead_code)] added to PilotModels::load and RustPilot::new to keep warning count at baseline.",
+    "Pokemon Red GBC.zip was not touched; no commit or reset performed."
+  ]
+}

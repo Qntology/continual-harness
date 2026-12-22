@@ -18,8 +18,8 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 WSL_ROOT = "/mnt/c/Users/lp/Documents/GitHub/continual-harness"
-EXE_PATH = ROOT / "custom-rust" / "target" / "release" / "raon-pokepilot.exe"
-OUT_DIR = ROOT / "custom-rust" / "reports" / "parallel"
+EXE_PATH = ROOT / "pokemon-emerald-rust" / "target" / "release" / "raon-pokepilot.exe"
+OUT_DIR = ROOT / "pokemon-emerald-rust" / "reports" / "parallel"
 CLEAR_LEDGER = OUT_DIR / "stage_clear_counts.json"
 DEFAULT_CLEAR_COUNTS: dict[str, int] = {
     "stage_01": 0,
@@ -627,7 +627,7 @@ def run_stages_mode(args: argparse.Namespace, ports: list[int]) -> int:
                 if port not in running and pending:
                     st = pending.pop(0)
                     st_run = dict(st)
-                    st_run["save_next_state"] = f"custom-rust/reports/parallel/cleared_{st['name']}.state"
+                    st_run["save_next_state"] = f"pokemon-emerald-rust/reports/parallel/cleared_{st['name']}.state"
                     rep = OUT_DIR / f"{st['name']}.json"
                     log = OUT_DIR / f"{st['name']}.log"
                     if rep.exists():

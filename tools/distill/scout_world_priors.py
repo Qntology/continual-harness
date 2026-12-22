@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MAPS_DIR = ROOT / "pokemon_env" / "porymap" / "data" / "maps"
 LAYOUTS_JSON = ROOT / "pokemon_env" / "porymap" / "data" / "layouts" / "layouts.json"
-OUT = ROOT / "custom-rust" / "reports" / "world_scout_priors.json"
+OUT = ROOT / "pokemon-emerald-rust" / "reports" / "world_scout_priors.json"
 
 
 def main() -> int:

@@ -1,0 +1,36 @@
+﻿[package]
+name = "pp-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pp-types.workspace = true
+pp-shard.workspace = true
+pp-bench.workspace = true
+pp-nms.workspace = true
+pp-vision.workspace = true
+pp-model.workspace = true
+serde.workspace = true
+safetensors.workspace = true
+pp-bridge.workspace = true
+pp-runtime.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+sha2.workspace = true
+ureq.workspace = true
+candle-core.workspace = true
+raon-infer.workspace = true
+raon-quant.workspace = true
+tokenizers.workspace = true
+premium-discount-sds.workspace = true
+
+[[bin]]
+name = "raon-pokepilot"
+path = "src/main.rs"
+
+[features]
+default = ["vulkan"]
+vulkan = ["pp-model/vulkan", "raon-infer/vulkan"]
+rocm = ["pp-model/rocm", "raon-infer/rocm"]

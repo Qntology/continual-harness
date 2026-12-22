@@ -1,0 +1,35 @@
+{
+  "ts": "2026-12-20T12:30:00+09:00",
+  "stage": "stage_01",
+  "signature": "petalburg_city_local_warp_object_loop_after_w1",
+  "layer": "planning_sds",
+  "trigger": "no_progress_3: 3 consecutive 1-minute reviews (12:19:28, 12:21:51, 12:23:24) with no strict meaningful progress in PETALBURG CITY (steps 6296 -> 7144); no new map/level/hp/money; stage_02 streak 2; decision stop_group",
+  "evidence": [
+    "pokemon-emerald-rust/reports/postmortems/20261220_1223_stage01_petalburg_city_object_loop/review_snapshot_latest.json",
+    "pokemon-emerald-rust/reports/postmortems/20261220_1223_stage01_petalburg_city_object_loop/stage_01_trace.jsonl",
+    "pokemon-emerald-rust/reports/postmortems/20261220_1223_stage01_petalburg_city_object_loop/stage_01.log",
+    "pokemon-emerald-rust/reports/postmortems/20261220_1223_stage01_petalburg_city_object_loop/stage_01.state",
+    "pokemon-emerald-rust/reports/postmortems/20261220_1223_stage01_petalburg_city_object_loop/replay/stage_01_replay.log",
+    "pokemon-emerald-rust/reports/postmortems/20261220_1223_stage01_petalburg_city_object_loop/replay/stage_01_replay.json",
+    "pokemon-emerald-rust/reports/postmortems/20261220_1223_stage01_petalburg_city_object_loop/manual_reviews.jsonl",
+    "pokemon-emerald-rust/reports/postmortems/20261220_1223_stage01_petalburg_city_object_loop/frozen_model_set.json"
+  ],
+  "hypothesis": "After all Petalburg local buildings are visited, SDS row 4 keeps choosing local warp targets (WALLYSHOUSE/GYM/PC/MART cycle) and never selects the Route104 border edge. The only ROUTE104 macro target came from stall-driven COG_PLAN (conf 0.817 at 6749), then ev=blocked flipped the choice to WALLYSHOUSE (conf 0.950 at 6847). The border connection exists (left MAP_ROUTE104 offset -50; walkable border tiles (0,12),(0,13) reachable by BFS) and the player never reached x<=2 after step 4000. Need to confirm whether the border edge is in cands and its score, and what sets blocked.",
+  "reproduction": [
+    "fast_server on 8101 --load-state pokemon-emerald-rust/reports/postmortems/20261220_1223_stage01_petalburg_city_object_loop/stage_01.state",
+    "jev-serve on 8765 (vram-mode jev-only, jev-preset zena, rag off)",
+    "PP_NAV_DEBUG=1 raon-pokepilot.exe stage-run --url http://127.0.0.1:8101 --repo . --stage-name stage_01 --load-state <same state> --offset-frames 0 --max-iters 150 --vram-mode jev-only --jev-preset zena --rag off --target-badges 1 --report-out replay/stage_01_replay.json --cognitive-url http://127.0.0.1:8765"
+  ],
+  "reproduction_result": "rc=1; steps=279; badges=0; wall_clock_s=42.77; cognitive_calls=0; wd=0. State is interactive after load. Replay transitions: House1 6, Petalburg 32, PC 46, 60, Mart 70, 97, Gym 112, 145. NAV_DEBUG goals (141 samples): TraverseEdge WALLYSHOUSE 30, None 26, Gym 9+8, PC 7, Interact 7, House1 6+5, Mart 5+3; no ROUTE104 goal in 150 iterations.",
+  "fix": [],
+  "tests": {"debug": "not run (no change)", "release": "not run (no change)", "pp_model": "not run (no change)", "replay": "reproduced local building loop; FAIL badges=0"},
+  "binary_sha256": "66cd46162ce7a0a1e04a4dbd610abd366eebf218ead4e6d1c1e02b4f71f3ea0c",
+  "manifest_sha256": "e716ae97ca8e55688d93e57ca61113e1a25dfb901dff69987549ba4007246bd1",
+  "counts_reset": false,
+  "validation_result": "pending",
+  "follow_up": [
+    "Instrument the ROUTE104 border edge in select_goal_sds (candidate presence, score, is_cleared/is_comp/vc) in the Track D replay.",
+    "Find what sets ev=blocked after the ROUTE104 macro target and why the border edge is not chosen by row 4.",
+    "Fix at the owning layer (candidate generation/scoring or blocked-edge cause); re-run replay; refreeze; restart Group A."
+  ]
+}

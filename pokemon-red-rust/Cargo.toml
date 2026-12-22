@@ -1,0 +1,75 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/pp-types",
+    "crates/pp-shard",
+    "crates/pp-vision",
+    "crates/pp-nms",
+    "crates/pp-model",
+    "crates/pp-bridge",
+    "crates/pp-runtime",
+    "crates/pp-overlay",
+    "crates/pp-bench",
+    "crates/pp-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+thiserror = "2"
+sha2 = "0.10"
+half = "2"
+memmap2 = "0.9"
+safetensors = "0.8"
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png"] }
+ureq = { version = "2", default-features = false }
+tungstenite = "0.28"
+clap = { version = "4", features = ["derive"] }
+candle-core = { path = "../../candle-rocm-vulkan/candle-core", default-features = false }
+candle-nn = { path = "../../candle-rocm-vulkan/candle-nn", default-features = false }
+raon-infer = { path = "../../raon-zena/crates/raon-infer", default-features = false }
+raon-quant = { path = "../../raon-zena/crates/raon-quant", default-features = false }
+tokenizers = { version = "0.22", default-features = false, features = ["onig"] }
+
+pp-types = { path = "crates/pp-types" }
+pp-shard = { path = "crates/pp-shard" }
+pp-vision = { path = "crates/pp-vision" }
+pp-nms = { path = "crates/pp-nms" }
+pp-model = { path = "crates/pp-model" }
+pp-bridge = { path = "crates/pp-bridge" }
+pp-runtime = { path = "crates/pp-runtime" }
+pp-overlay = { path = "crates/pp-overlay" }
+pp-bench = { path = "crates/pp-bench" }
+premium-discount-sds = { path = "../../premium-discount/crates/premium-discount-sds" }
+
+[profile.dev.package.pp-model]
+opt-level = 2
+
+[profile.dev.package.pp-shard]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+panic = "unwind"
+
+[patch.crates-io]
+candle-core = { path = "../../candle-rocm-vulkan/candle-core" }
+candle-nn = { path = "../../candle-rocm-vulkan/candle-nn" }
+
+[patch."https://github.com/Qntology/candle-rocm-vulkan"]
+candle-core = { path = "../../candle-rocm-vulkan/candle-core" }
+candle-nn = { path = "../../candle-rocm-vulkan/candle-nn" }
+
+[patch."https://github.com/Qntology/premium-discount"]
+premium-discount-quant = { path = "../../premium-discount/crates/premium-discount-quant" }
+premium-discount-cpu-kernels = { path = "../../premium-discount/crates/premium-discount-cpu-kernels" }
+premium-discount-manifest = { path = "../../premium-discount/crates/premium-discount-manifest" }
+premium-discount-sds = { path = "../../premium-discount/crates/premium-discount-sds" }
+

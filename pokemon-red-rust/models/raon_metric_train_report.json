@@ -1,0 +1,32 @@
+{
+ "model": "RaonGemmaMetricHead",
+ "base_model": "KRAFTON/Raon-1-nano",
+ "param_count": 6511624,
+ "dtype": "F32",
+ "f16_tensors": 0,
+ "hidden": 2824,
+ "in_dim": 1536,
+ "out_dim": 768,
+ "train_taps": 384,
+ "val_taps": 96,
+ "train_top1_768": 1.0,
+ "val_top1_768": 1.0,
+ "val_top1_mrl256": 1.0,
+ "val_chrome_misselect_rate": 0.0,
+ "val_polarity_confusion_rate": 0.0,
+ "val_mean_cos_pos": 0.9782414436340332,
+ "vha_merge_cos_min": 0.9999998211860657,
+ "vha_singular_value_range": [
+  0.926891458912033,
+  1.1139498485686146
+ ],
+ "watchdog_bounds": [
+  0.6122039556503296,
+  82.54869079589844
+ ],
+ "val_watchdog_triggers": 0,
+ "epochs": 200,
+ "seed": 20260501,
+ "train_seconds": 177.2223961353302,
+ "data": "real Raon-1-nano last-token hidden taps over synthetic text prompts"
+}

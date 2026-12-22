@@ -13,8 +13,8 @@ from pokemon_env.emulator import EmeraldEmulator  # noqa: E402
 from pokemon_env.emerald_utils import ADDRESSES  # noqa: E402
 
 ROM_PATH = ROOT / "Emerald-GBAdvance" / "rom.gba"
-BASE = ROOT / "custom-rust" / "reports" / "manual" / "stage00_manual_clean" / "checkpoints"
-OUT = ROOT / "custom-rust" / "reports" / "manual" / "stage00_manual_clean" / "checkpoint_verification.json"
+BASE = ROOT / "pokemon-emerald-rust" / "reports" / "manual" / "stage00_manual_clean" / "checkpoints"
+OUT = ROOT / "pokemon-emerald-rust" / "reports" / "manual" / "stage00_manual_clean" / "checkpoint_verification.json"
 
 
 def read_var(emu: EmeraldEmulator, var_id: int) -> int:

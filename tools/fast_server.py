@@ -63,7 +63,7 @@ def _atlas_hm_graphics(location_name, x, y):
         if _ATLAS_HM_CACHE is None:
             import os
             root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-            path = os.path.join(root, "custom-rust", "knowledge", "02_world_atlas_518.json")
+            path = os.path.join(root, "pokemon-emerald-rust", "knowledge", "02_world_atlas_518.json")
             with open(path, "r", encoding="utf-8") as f:
                 _ATLAS_HM_CACHE = json.load(f).get("maps", {})
         try:

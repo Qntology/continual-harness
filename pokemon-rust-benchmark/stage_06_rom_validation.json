@@ -1,0 +1,71 @@
+{
+  "stage": "06",
+  "name": "rom_validation",
+  "status": "completed",
+  "timestamp": "2026-12-22T22:40:19+09:00",
+  "repo": "C:\\Users\\HP\\Documents\\GitHub\\continual-harness",
+  "rom_validation": {
+    "supplied_file": "Pokemon Red.gb",
+    "compared_against": "Pokemon - Red Version (USA, Europe).gb",
+    "byte_identical": true,
+    "size_bytes": 1048576,
+    "header_title": "POKEMON RED",
+    "header_checksum_computed": "0x91e6",
+    "header_checksum_stored": "0x91e6",
+    "header_checksum_valid": true,
+    "cart_type": "0x13",
+    "cgb_flag": "0x00",
+    "mode": "DMG",
+    "sha256": "5ca7ba01642a3b27b0cc0b5349b52792795b62d3ed977e98a09390659af96b7b",
+    "sha1": "ea9bcae617fdf159b045185467ae58b2e4a48b9a",
+    "verdict": "expected clean US/EU Pokemon Red ROM"
+  },
+  "ips_patch": {
+    "command": ".venv\\Scripts\\python.exe tools\\apply_red_ips.py --rom \"Pokemon - Red Version (USA, Europe).gb\"",
+    "source_zip": "Pokemon Red GBC.zip",
+    "zip_contents": ["pokered.ips", "README"],
+    "ips_records": 3958,
+    "output_initial": "PokemonRed-GBC/pokered.gbc",
+    "patched_rom_kept_at": "PokemonRed-GBC/pokered_gbc_patched.gbc",
+    "patched_cgb_flag": "0xC0",
+    "patched_header_checksum": "0x4f99",
+    "patched_header_checksum_valid": true,
+    "patched_sha256": "cc1a058eca2d367039510989765925c0f02ce263b46a9dcea5a44cf233c0f1e8",
+    "patched_sha1": "da3cdf9f0b9c3f54fe826cb01385f319bae43023"
+  },
+  "cgb_state_mismatch": {
+    "boot_with_patched_rom_error": "Failed to initialize emulator: Failed to initialize PyBoy: Loading state which *is not* CGB-mode, but PyBoy *is* in CGB mode!",
+    "cause": "pokemon_red_env/red_emulator.py auto-loads PokemonRed-GBC/pokered.gbc.state (DMG savestate); patched ROM is CGB (0xC0).",
+    "resolution": "Kept patched ROM at PokemonRed-GBC/pokered_gbc_patched.gbc and copied the clean DMG ROM to PokemonRed-GBC/pokered.gbc so the DMG savestates load.",
+    "active_rom_path": "PokemonRed-GBC/pokered.gbc",
+    "active_rom_sha256": "5ca7ba01642a3b27b0cc0b5349b52792795b62d3ed977e98a09390659af96b7b"
+  },
+  "boot_check": {
+    "passed": true,
+    "health_http_status": 200,
+    "state": {
+      "location": "RedsHouse2f",
+      "position": [3, 6],
+      "party_count": 0,
+      "is_in_battle": false
+    }
+  },
+  "logs": {
+    "boot_server_stdout": "pokemon-rust-benchmark/stage_06_boot_server.log",
+    "boot_server_stderr": "pokemon-rust-benchmark/stage_06_boot_server.err.log",
+    "live_benchmark_earlier_interrupted": "pokemon-rust-benchmark/stage_06_live_benchmark.log"
+  },
+  "files_created": [
+    "pokemon-rust-benchmark/stage_06_rom_validation.md",
+    "pokemon-rust-benchmark/stage_06_rom_validation.json"
+  ],
+  "files_modified": [
+    "pokemon-rust-benchmark/STAGE_LOG.md",
+    "pokemon-rust-benchmark/README.md"
+  ],
+  "caveats": [
+    "PokemonRed-GBC/pokered.gbc and pokered_gbc_patched.gbc are gitignored.",
+    "User ROM/zip files were not modified and are not git-added.",
+    "stage_06_live_benchmark.log is 0 bytes from an earlier interrupted attempt."
+  ]
+}

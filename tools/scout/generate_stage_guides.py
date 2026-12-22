@@ -2,8 +2,8 @@
 01_pokedex_moves_items.json, 02_world_atlas_518.json, and 04_encounters_trainers_marts.json.
 
 Outputs:
-  - custom-rust/knowledge/05_stages/stages_master.json
-  - custom-rust/knowledge/05_stages/stage_00_intro_to_birch.md .. stage_09_victory_road_e4.md
+  - pokemon-emerald-rust/knowledge/05_stages/stages_master.json
+  - pokemon-emerald-rust/knowledge/05_stages/stage_00_intro_to_birch.md .. stage_09_victory_road_e4.md
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-KDIR = ROOT / "custom-rust" / "knowledge"
+KDIR = ROOT / "pokemon-emerald-rust" / "knowledge"
 SDIR = KDIR / "05_stages"
 
 STAGES = [

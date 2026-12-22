@@ -35,7 +35,7 @@
 ## 1. 증거 보존
 
 트리거가 발생하면 먼저 해당 스테이지 프로세스(또는 공유 원인이면 그룹 전체)를 중단하고,
-`custom-rust/reports/postmortems/<timestamp>_<stage>_<signature>/`를 만들어 다음을 저장한다.
+`pokemon-emerald-rust/reports/postmortems/<timestamp>_<stage>_<signature>/`를 만들어 다음을 저장한다.
 
 - 현재 세이브 상태와 milestone JSON (`/save_state`, 개발용)
 - 현재 `/state` JSON과 스크린샷
@@ -93,8 +93,8 @@
 - `postmortem.json`: 실패 서명, 계층, 가설, 증거, 재현 명령, 수정 파일,
   테스트 결과, binary/manifest hash, 재검증 결과
 - `README.md`: 사람이 읽는 요약과 남은 위험
-- `custom-rust/reports/model_improvement_ledger.jsonl`: 변경 이력
-- `custom-rust/reports/parallel/manual_reviews.jsonl`: 다층 리뷰와 의사결정
+- `pokemon-emerald-rust/reports/model_improvement_ledger.jsonl`: 변경 이력
+- `pokemon-emerald-rust/reports/parallel/manual_reviews.jsonl`: 다층 리뷰와 의사결정
 
 ### postmortem.json 템플릿
 

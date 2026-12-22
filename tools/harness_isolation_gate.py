@@ -48,11 +48,11 @@ SELF_TEST_SCRIPTS = [
 ]
 
 ROUTER_SOURCES = [
-    "custom-rust/crates/pp-types/src/situation_router.rs",
-    "custom-rust/crates/pp-app/src/situation_router.rs",
-    "custom-rust/crates/pp-app/src/sds_nav.rs",
-    "custom-rust/crates/pp-app/src/cognitive.rs",
-    "custom-rust/crates/pp-app/src/world_nav.rs",
+    "pokemon-emerald-rust/crates/pp-types/src/situation_router.rs",
+    "pokemon-emerald-rust/crates/pp-app/src/situation_router.rs",
+    "pokemon-emerald-rust/crates/pp-app/src/sds_nav.rs",
+    "pokemon-emerald-rust/crates/pp-app/src/cognitive.rs",
+    "pokemon-emerald-rust/crates/pp-app/src/world_nav.rs",
 ]
 
 FORBIDDEN_RUNTIME = re.compile(
@@ -109,7 +109,7 @@ def _hardcoding_audit(root: Path) -> tuple[list[dict], list[str]]:
     # pilot.rs keeps the public CANONICAL_GYM1_MILESTONES progression table
     # (telemetry labels, not routing branches). Report it as a scoped warning
     # instead of pretending the whole file is literal-free.
-    pilot = root / "custom-rust/crates/pp-app/src/pilot.rs"
+    pilot = root / "pokemon-emerald-rust/crates/pp-app/src/pilot.rs"
     if pilot.is_file():
         hits = [
             (i, c.strip()[:160])
@@ -151,11 +151,11 @@ def _canary_check(root: Path, report_path: Path) -> tuple[dict, dict]:
     )
     # Freshness: the report must be newer than every input that defines G7.
     inputs = [
-        root / "custom-rust/crates/pp-bench/src/suites.rs",
-        root / "custom-rust/crates/pp-types/src/situation_router.rs",
-        root / "custom-rust/crates/pp-app/src/situation_router.rs",
+        root / "pokemon-emerald-rust/crates/pp-bench/src/suites.rs",
+        root / "pokemon-emerald-rust/crates/pp-types/src/situation_router.rs",
+        root / "pokemon-emerald-rust/crates/pp-app/src/situation_router.rs",
     ]
-    inputs += sorted((root / "custom-rust/fixtures/stage_canaries").glob("*.json"))
+    inputs += sorted((root / "pokemon-emerald-rust/fixtures/stage_canaries").glob("*.json"))
     inputs = [p for p in inputs if p.exists()]
     newest_input = max((p.stat().st_mtime for p in inputs), default=0.0)
     fresh = report_path.stat().st_mtime + 1.0 >= newest_input
@@ -217,7 +217,7 @@ def run_gate(root: Path, *, skip_self_tests: bool = False) -> dict:
                 )
             )
 
-    canary_report = root / "custom-rust/reports/stage_canary_report.json"
+    canary_report = root / "pokemon-emerald-rust/reports/stage_canary_report.json"
     canary_check, canary_scope = _canary_check(root, canary_report)
     checks.append(canary_check)
 
@@ -272,7 +272,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     root = a.root.resolve()
     report = run_gate(root, skip_self_tests=a.skip_self_tests)
-    out = a.out or (root / "custom-rust/reports/harness_isolation_gate.json")
+    out = a.out or (root / "pokemon-emerald-rust/reports/harness_isolation_gate.json")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     for c in report["checks"]:

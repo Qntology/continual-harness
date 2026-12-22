@@ -1,0 +1,130 @@
+{
+  "stage": "03",
+  "name": "red_data",
+  "status": "completed",
+  "timestamp": "2026-12-22T20:43:52+09:00",
+  "files_created": [
+    "pokemon-red-rust/crates/pp-app/src/red_data.rs",
+    "pokemon-red-rust/knowledge/red/RED_HARNESS_NOTES.md",
+    "PokemonRed-GBC/splits/00_init/00_init.state",
+    "PokemonRed-GBC/splits/01_starter/01_starter.state",
+    "PokemonRed-GBC/splits/red_splits.json",
+    "PokemonRed-GBC/splits/README.md",
+    "pokemon-rust-benchmark/stage_03_red_data.md",
+    "pokemon-rust-benchmark/stage_03_red_data.json"
+  ],
+  "files_modified": [
+    "pokemon-red-rust/crates/pp-app/src/main.rs",
+    "pokemon-red-rust/crates/pp-app/src/dex_db.rs",
+    "pokemon-rust-benchmark/STAGE_LOG.md"
+  ],
+  "red_data": {
+    "module": "pokemon-red-rust/crates/pp-app/src/red_data.rs",
+    "wired_in_main_rs": true,
+    "milestones_count": 49,
+    "phase_groups_count": 12,
+    "helpers": [
+      "red_milestone_index",
+      "red_phase_for",
+      "red_location_key"
+    ],
+    "unit_tests": {
+      "passed": 4,
+      "failed": 0
+    }
+  },
+  "dex_db": {
+    "species_comparison": {
+      "red_species_names": 151,
+      "knowledge_species": 386,
+      "mismatches": 4,
+      "aliases": {
+        "GYARDOS": "GYARADOS",
+        "FARFETCH": "FARFETCH'D",
+        "NIDORAN M": "NIDORANM",
+        "NIDORAN F": "NIDORANF"
+      }
+    },
+    "items": {
+      "red_item_entries": 133,
+      "knowledge_items": 309,
+      "raw_name_mismatches": 19,
+      "resolved_by_ascii_accent_folding": 4,
+      "resolved_by_aliases": 15,
+      "ascii_folding_examples": [
+        "POKé BALL -> POKE BALL (PokeBall)",
+        "POKéDEX -> POKEDEX (KeyItem alias)",
+        "POKé DOLL -> POKE DOLL (Other)",
+        "POKé FLUTE -> POKE FLUTE (KeyItem)"
+      ]
+    },
+    "tests": {
+      "total_passed": 3,
+      "failed": 0,
+      "existing_test_preserved": true
+    }
+  },
+  "fixtures": {
+    "manifest": "PokemonRed-GBC/splits/red_splits.json",
+    "schema": "red-splits-manifest/1",
+    "splits": [
+      {
+        "name": "00_init",
+        "state": "PokemonRed-GBC/splits/00_init/00_init.state",
+        "source": "byte copy of PokemonRed-GBC/pokered.gbc.state",
+        "bytes": 167640,
+        "sha256": "c4ec7e3e439a51af0cd7b6b33458ab92747cdf5d25ad9555b0532ee1e10a1ed8",
+        "byte_exact": true,
+        "required": ["GAME_RUNNING", "PALLET_TOWN", "OAKS_LAB", "STARTER_OBTAINED"],
+        "max_iters": 3200
+      },
+      {
+        "name": "01_starter",
+        "state": "PokemonRed-GBC/splits/01_starter/01_starter.state",
+        "source": "PokemonRed-GBC/red_init.zip member 20260326_235655_autonomous_autonomous_objective_creation_create_init/checkpoint.state",
+        "bytes": 167640,
+        "sha256": "0dfb32d0ef19700c16b3579bac9ee91eb18c5458a1e94d78573a96da9a853a0f",
+        "byte_exact": true,
+        "required": ["ROUTE_1", "VIRIDIAN_CITY", "ROUTE_2", "VIRIDIAN_FOREST", "PEWTER_CITY", "PEWTER_GYM", "BOULDER_BADGE"],
+        "max_iters": 3200,
+        "source_milestones_completed": ["GAME_RUNNING", "PALLET_TOWN", "OAKS_LAB", "STARTER_OBTAINED"]
+      }
+    ],
+    "state_sha256": {
+      "PokemonRed-GBC/pokered.gbc.state": "c4ec7e3e439a51af0cd7b6b33458ab92747cdf5d25ad9555b0532ee1e10a1ed8",
+      "PokemonRed-GBC/splits/00_init/00_init.state": "c4ec7e3e439a51af0cd7b6b33458ab92747cdf5d25ad9555b0532ee1e10a1ed8",
+      "PokemonRed-GBC/splits/01_starter/01_starter.state": "0dfb32d0ef19700c16b3579bac9ee91eb18c5458a1e94d78573a96da9a853a0f"
+    }
+  },
+  "verification": {
+    "cargo_test_red_data": {
+      "command": "cargo test -p pp-app red_data --release",
+      "working_directory": "pokemon-red-rust",
+      "passed": 4,
+      "failed": 0,
+      "filtered_out": 200,
+      "result": "pass"
+    },
+    "cargo_test_dex_db": {
+      "command": "cargo test -p pp-app dex_db --release",
+      "working_directory": "pokemon-red-rust",
+      "passed": 3,
+      "failed": 0,
+      "filtered_out": 201,
+      "result": "pass"
+    },
+    "cargo_check_pp_app_release": {
+      "command": "cargo check -p pp-app --release",
+      "working_directory": "pokemon-red-rust",
+      "exit_code": 0,
+      "errors": 0,
+      "warnings": 7,
+      "finished": "Finished `release` profile [optimized] target(s) in 2.98s",
+      "result": "pass"
+    }
+  },
+  "caveats": [
+    "More Red splits require real mid-game savestates; PokemonRed-GBC/pokered.gbc ROM is currently missing.",
+    "Pokemon Red GBC.zip was not touched; no commit or reset performed."
+  ]
+}

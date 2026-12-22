@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 from pokemon_env.emulator import EmeraldEmulator, ffi, lib  # noqa: E402
 from pokemon_env.enums import MapLocation  # noqa: E402
 
-OUT_DIR = ROOT / "custom-rust" / "knowledge"
+OUT_DIR = ROOT / "pokemon-emerald-rust" / "knowledge"
 FRAMES_DIR = OUT_DIR / "fly_audit_frames"
 ROM_PATH = ROOT / "Emerald-GBAdvance" / "rom.gba"
 SPLITS_DIR = ROOT / "Emerald-GBAdvance" / "splits"
@@ -309,7 +309,7 @@ def main() -> int:
         "captures": captures,
     }
     (OUT_DIR / "09_fly_live_captures.json").write_text(json.dumps(out, indent=2), encoding="utf-8")
-    print(f"FLY CAPTURE COMPLETE: {captured_ok}/{len(captures)} -> custom-rust/knowledge/09_fly_live_captures.json")
+    print(f"FLY CAPTURE COMPLETE: {captured_ok}/{len(captures)} -> pokemon-emerald-rust/knowledge/09_fly_live_captures.json")
     return 0 if captured_ok > 0 else 1
 
 

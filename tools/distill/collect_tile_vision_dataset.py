@@ -1,7 +1,7 @@
 """Collect live GBA 16x16 tile dataset + battle/gym UI screenshots (WSL / mGBA offline supervision only).
 
 Outputs:
-- `custom-rust/shards/tile_vision_dataset.npz`:
+- `pokemon-emerald-rust/shards/tile_vision_dataset.npz`:
     - `tiles_u8`: uint8 `[N, 135, 8, 8, 3]` (2x2 box-averaged 16x16 tiles across the 15x9 Emerald camera grid)
     - `labels`: int8 `[N, 135]` in {-1 (ignore), 0..9} where:
         0='.' walkable, 1='#' solid wall/obstacle, 2='~' tall grass, 3='W' water,
@@ -10,7 +10,7 @@ Outputs:
         9='*' special puzzle tile (thin/cracked ice, gym switch, slide)
     - `map_ids`: int32 `[N]` (for leak-free map/frame splitting)
     - `map_names`: S64 array (ASCII unique map keys)
-- Also saves `55_battle_move_anim.png` & `56_battle_exp_gain.png` in `custom-rust/knowledge/ui_frames/`.
+- Also saves `55_battle_move_anim.png` & `56_battle_exp_gain.png` in `pokemon-emerald-rust/knowledge/ui_frames/`.
 """
 from __future__ import annotations
 
@@ -32,8 +32,8 @@ from utils.mapping.porymap_json_builder import build_json_map  # noqa: E402
 from utils.mapping.porymap_state import ROM_TO_PORYMAP_MAP, _get_pokeemerald_root  # noqa: E402
 import generate_stage_checkpoints as G  # noqa: E402
 
-OUT_NPZ = ROOT / "custom-rust" / "shards" / "tile_vision_dataset.npz"
-UI_DIR = ROOT / "custom-rust" / "knowledge" / "ui_frames"
+OUT_NPZ = ROOT / "pokemon-emerald-rust" / "shards" / "tile_vision_dataset.npz"
+UI_DIR = ROOT / "pokemon-emerald-rust" / "knowledge" / "ui_frames"
 MAPS_DIR = ROOT / "pokemon_env" / "porymap" / "data" / "maps"
 
 TILE_CHARS = (".", "#", "~", "W", "D", "N", "↓", "←", "→", "*")

@@ -1,0 +1,47 @@
+{
+  "all_passed": true,
+  "gpu_backend": "vulkan:0 (AMD Radeon RX 6600)",
+  "runner": "raon-pokepilot-rust",
+  "schema": "emerald-rom-benchmark/1",
+  "stages": [
+    {
+      "battles_seen": 8,
+      "end_location": "RUSTBORO CITY GYM",
+      "gpu_infer_ms_total": 13303.54,
+      "in_game_60fps_s": 760.07,
+      "live_vision_family_acc": 0.9833962264150944,
+      "missing": [],
+      "passed": true,
+      "required": [
+        "RUSTBORO_GYM_ENTERED",
+        "STONE_BADGE"
+      ],
+      "stage": "06_road",
+      "steps": 3976,
+      "trap_blocks": 0,
+      "vision_confusion": {
+        "battle": {
+          "battle_moves": 39,
+          "battle_root": 390,
+          "dialog": 7,
+          "field_overworld": 6,
+          "party_menu": 28
+        },
+        "dialog": {
+          "dialog": 222
+        },
+        "field_overworld": {
+          "battle_root": 4,
+          "field_overworld": 624,
+          "modal_confirm": 5
+        }
+      },
+      "vision_head_steps": 1385,
+      "vision_watchdog_triggers": 0,
+      "wall_clock_s": 269.99
+    }
+  ],
+  "stages_passed": 1,
+  "stages_total": 1,
+  "vision_watchdog_triggers": 0
+}

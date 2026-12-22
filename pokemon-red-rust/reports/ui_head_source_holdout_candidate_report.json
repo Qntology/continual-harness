@@ -1,0 +1,40 @@
+{
+  "params": 5913600,
+  "device": "privateuseone:0",
+  "split_strategy": "v3_contiguous_run_and_ui_whole_source_tag",
+  "train_scene_top1": 0.988963,
+  "train_crop_top1": 0.993789,
+  "val_scene_top1": 0.910256,
+  "val_crop_top1": 0.924746,
+  "val_global_cos": 0.89427,
+  "live_train_top1": 0.983178,
+  "live_val_top1": 0.793313,
+  "v3_run_val_top1": 0.965812,
+  "ui_source_val_top1": 0.698113,
+  "per_class_val_top1": {
+    "battle_fight": 0.977273,
+    "battle_move_super_eff": 1.0,
+    "battle_party_switch": 1.0,
+    "field_path_progress": 0.980392,
+    "bag_use_potion": 1.0,
+    "bag_use_ball": 1.0,
+    "bag_pocket_switch": 1.0,
+    "shop_safe_buy_single": 0.0,
+    "modal_confirm_yes": 0.052632,
+    "modal_cancel_no": 0.0,
+    "dialog_wait_spinner": 1.0
+  },
+  "field_val_false_ui_rate": 0.019608,
+  "vha_merge_cos_pool": 0.99999982,
+  "vha_merge_cos_patch": 0.99999976,
+  "vha_singular_value_range": [
+    0.9445,
+    1.1039
+  ],
+  "val_watchdog_triggers": 0,
+  "watchdog_bounds": [
+    2.615333080291748,
+    2545.30517578125
+  ],
+  "fp16_tensors": 0
+}

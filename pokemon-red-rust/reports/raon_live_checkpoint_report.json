@@ -1,0 +1,57 @@
+{
+  "schema": "raon-live-checkpoint-report/1",
+  "base_model": "C:\\Users\\lp\\.cache\\raon-1-nano-local",
+  "checkpoints_evaluated": 5,
+  "mean_tap_cosine": 0.998583,
+  "teacher_student_proto_agreement": 0.6,
+  "non_finite_count": 0,
+  "runtime_requires_gemma2": false,
+  "passed": false,
+  "details": [
+    {
+      "stage": "track2_run_1",
+      "tag": "modal_confirm",
+      "intent": "BATTLE",
+      "tap_cosine": 0.998477,
+      "teacher_proto": "modal_confirm_yes",
+      "student_proto": "dialog_advance_a",
+      "agree": false
+    },
+    {
+      "stage": "track2_run_1",
+      "tag": "dialog",
+      "intent": "BATTLE",
+      "tap_cosine": 0.998699,
+      "teacher_proto": "dialog_advance_a",
+      "student_proto": "dialog_advance_a",
+      "agree": true
+    },
+    {
+      "stage": "track2_run_1",
+      "tag": "field_overworld",
+      "intent": "MOVE",
+      "tap_cosine": 0.998887,
+      "teacher_proto": "bag_use_potion",
+      "student_proto": "field_interact_npc_item",
+      "agree": false
+    },
+    {
+      "stage": "track2_run_1",
+      "tag": "battle_root",
+      "intent": "BATTLE",
+      "tap_cosine": 0.999083,
+      "teacher_proto": "battle_fight",
+      "student_proto": "battle_fight",
+      "agree": true
+    },
+    {
+      "stage": "track2_run_1",
+      "tag": "battle_moves",
+      "intent": "BATTLE",
+      "tap_cosine": 0.997769,
+      "teacher_proto": "battle_fight",
+      "student_proto": "battle_fight",
+      "agree": true
+    }
+  ]
+}

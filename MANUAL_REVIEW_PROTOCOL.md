@@ -13,7 +13,7 @@ independent evidence layers, compares stages with each other, and records a deci
   stop decisions use this unified 1-minute cadence.
 - Also review immediately on a process error, report creation, or a visible stall signature.
 - Review all stages in the group in the same pass so shared failures can be identified.
-- Append one record per pass to `custom-rust/reports/parallel/manual_reviews.jsonl`.
+- Append one record per pass to `pokemon-emerald-rust/reports/parallel/manual_reviews.jsonl`.
 - Use the existing-tools execution runbook in
   `HEADLESS_PROGRESSION_ACCELERATION.md` (section `Resume and execution runbook`): recover
   prior context read-only, launch the group, take 60-second snapshots, and append reviews with
@@ -23,7 +23,7 @@ independent evidence layers, compares stages with each other, and records a deci
   `decision=stop` and execute the stop/postmortem/fix cycle in that same review. "Manual" does not
   mean "optional": continuing to append `continue` reviews after a trigger is a protocol violation.
 - Development-only manual play must be logged separately with
-  `tools/manual_play_session.py` under `custom-rust/reports/manual/<session>/`.
+  `tools/manual_play_session.py` under `pokemon-emerald-rust/reports/manual/<session>/`.
   It records input execution, RAM/UI/map before-after state, screenshots, outcomes, and
   improvement hints. Never mix these records into harness `stage_XX_trace.jsonl`.
 
@@ -70,7 +70,7 @@ immediately execute the stop and postmortem/fix cycle:
 1. Write the review record with `decision=stop`, `bottleneck_trigger`, evidence paths, and
    `progress_pct`.
 2. Save the current state (`/save_state`), copy logs/traces/report/snapshot/frozen manifest into
-   `custom-rust/reports/postmortems/<timestamp>_<stage>_<signature>/`, then stop the affected
+   `pokemon-emerald-rust/reports/postmortems/<timestamp>_<stage>_<signature>/`, then stop the affected
    stage process(es) and emulator server. Do not keep monitoring a stopped stage.
 3. Open a postmortem immediately using `HEADLESS_FAILURE_POSTMORTEM.md`: classify the layer,
    reproduce from the preserved state, form one falsifiable hypothesis, make one general fix,

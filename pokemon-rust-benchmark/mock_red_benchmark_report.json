@@ -1,0 +1,51 @@
+{
+  "all_passed": true,
+  "gpu_backend": "state-only (no vision/JEV)",
+  "runner": "raon-pokepilot-red",
+  "schema": "red-rom-benchmark/1",
+  "stages": [
+    {
+      "badges": [],
+      "battles_seen": 0,
+      "end_location": "PalletTown",
+      "in_game_60fps_s": 7.47,
+      "is_champion": false,
+      "missing": [],
+      "passed": true,
+      "required": [
+        "GAME_RUNNING",
+        "PALLET_TOWN",
+        "OAKS_LAB",
+        "STARTER_OBTAINED"
+      ],
+      "stage": "00_init",
+      "steps": 16,
+      "total_frames": 448,
+      "wall_clock_s": 0.02
+    },
+    {
+      "badges": [],
+      "battles_seen": 0,
+      "end_location": "PalletTown",
+      "in_game_60fps_s": 7.47,
+      "is_champion": false,
+      "missing": [],
+      "passed": true,
+      "required": [
+        "ROUTE_1",
+        "VIRIDIAN_CITY",
+        "ROUTE_2",
+        "VIRIDIAN_FOREST",
+        "PEWTER_CITY",
+        "PEWTER_GYM",
+        "BOULDER_BADGE"
+      ],
+      "stage": "01_starter",
+      "steps": 16,
+      "total_frames": 448,
+      "wall_clock_s": 0.02
+    }
+  ],
+  "stages_passed": 2,
+  "stages_total": 2
+}

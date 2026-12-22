@@ -27,8 +27,8 @@ import poke_vha as V  # noqa: E402
 import shard_io as S  # noqa: E402
 
 ROOT = HERE.parents[1]
-SHARDS = ROOT / "custom-rust" / "shards"
-MODELS = ROOT / "custom-rust" / "models"
+SHARDS = ROOT / "pokemon-emerald-rust" / "shards"
+MODELS = ROOT / "pokemon-emerald-rust" / "models"
 
 SCREEN_TO_VIS_CLS = {
     "field_overworld": 8,

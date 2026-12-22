@@ -22,7 +22,7 @@ import poke_ui_synth as U  # noqa: E402
 import shard_io as S  # noqa: E402
 
 ROOT = HERE.parents[1]
-OUT_DIR = ROOT / "custom-rust" / "shards"
+OUT_DIR = ROOT / "pokemon-emerald-rust" / "shards"
 GH, GW, CELL = 4, 6, 28  # 24 patches of 28x28 px (1.75x integer metatile alignment of 16px tiles)
 FEAT_DIM = 184
 

@@ -9,9 +9,9 @@ JEV, neural policies, or runtime gates. Manual control evidence is **not** final
 
 Manual and harness logs are separated:
 
-- Manual: `custom-rust/reports/manual/<session>/`
-- Harness: `custom-rust/reports/parallel/stage_XX_trace.jsonl`
-- Review decisions: `custom-rust/reports/parallel/manual_reviews.jsonl`
+- Manual: `pokemon-emerald-rust/reports/manual/<session>/`
+- Harness: `pokemon-emerald-rust/reports/parallel/stage_XX_trace.jsonl`
+- Review decisions: `pokemon-emerald-rust/reports/parallel/manual_reviews.jsonl`
 
 Every manual record has `control_mode=manual`. Final 50x validation must restart all servers and
 load clean checkpoints so manual state cannot leak into the run.
@@ -95,8 +95,8 @@ button-only headless run completed the authentic early-game sequence:
 
 Evidence:
 
-- `custom-rust/reports/manual/stage00_manual_clean/stage00_completion.json`
-- `custom-rust/reports/manual/stage00_manual_clean/checkpoints/route102_entry.state`
+- `pokemon-emerald-rust/reports/manual/stage00_manual_clean/stage00_completion.json`
+- `pokemon-emerald-rust/reports/manual/stage00_manual_clean/checkpoints/route102_entry.state`
 - `tools/dev_state_diff.py` confirms `VAR_LITTLEROOT_TOWN_STATE` (`0x4050`) `3 -> 4`
   and flags `0x0112`/`0x08C0` set for Running Shoes.
 

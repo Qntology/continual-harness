@@ -12,7 +12,7 @@ Example::
     python tools/dev_replay_stage.py --stage stage_02 \
         --state Emerald-GBAdvance/splits/stage_02_start.state \
         --port 8101 --jev-port 8765 --max-iters 12000 \
-        --out custom-rust/reports/dev_replays/20261220_stage02_arena
+        --out pokemon-emerald-rust/reports/dev_replays/20261220_stage02_arena
 """
 from __future__ import annotations
 

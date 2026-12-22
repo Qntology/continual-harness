@@ -1,0 +1,157 @@
+{
+  "stage": "05",
+  "name": "build_benchmark",
+  "status": "completed",
+  "live_benchmark_status": "blocked_missing_rom",
+  "timestamp": "2026-12-22T21:14:28+09:00",
+  "repo": "C:\\Users\\HP\\Documents\\GitHub\\continual-harness",
+  "builds": {
+    "pokemon-emerald-rust": {
+      "command": "cargo build --release -p pp-app",
+      "working_directory": "pokemon-emerald-rust",
+      "exit_code": 0,
+      "result": "pass",
+      "finished": "Finished `release` profile [optimized] target(s) in 2m 35s",
+      "warnings": 7,
+      "binary_path": "pokemon-emerald-rust\\target\\release\\raon-pokepilot.exe",
+      "binary_size_bytes": 15123968,
+      "binary_sha256": "e797176f42afa7fe93eb721b1db6ff25b6bb81f28307c7d47b71617725197e89",
+      "log": "pokemon-rust-benchmark/stage_05_build_emerald.log"
+    },
+    "pokemon-red-rust": {
+      "command": "cargo build --release -p pp-app",
+      "working_directory": "pokemon-red-rust",
+      "exit_code": 0,
+      "result": "pass",
+      "finished": "Finished `release` profile [optimized] target(s) in 52.70s",
+      "warnings": 7,
+      "binary_path": "pokemon-red-rust\\target\\release\\raon-pokepilot.exe",
+      "binary_size_bytes": 15172608,
+      "binary_sha256": "902de7dd72527a71aca8841cd0dbcb83e4fdf6d4bad3860c6c0d208dfc6591f9",
+      "log": "pokemon-rust-benchmark/stage_05_build_red.log"
+    }
+  },
+  "tests": {
+    "pokemon-red-rust": {
+      "command": "cargo test --release --workspace -j 1",
+      "working_directory": "pokemon-red-rust",
+      "exit_code": 0,
+      "passed": 351,
+      "failed": 0,
+      "ignored": 0,
+      "by_crate": {
+        "pp-app": 209,
+        "pp-bench": 5,
+        "pp-bridge": 6,
+        "pp-model": 20,
+        "pp-nms": 33,
+        "pp-overlay": 10,
+        "pp-runtime": 30,
+        "pp-shard": 12,
+        "pp-types": 12,
+        "pp-vision": 14
+      },
+      "log": "pokemon-rust-benchmark/stage_05_test_red.log"
+    },
+    "pokemon-emerald-rust": {
+      "command": "cargo test --release --workspace -j 1",
+      "working_directory": "pokemon-emerald-rust",
+      "exit_code": 0,
+      "passed": 340,
+      "failed": 0,
+      "ignored": 0,
+      "by_crate": {
+        "pp-app": 198,
+        "pp-bench": 5,
+        "pp-bridge": 6,
+        "pp-model": 20,
+        "pp-nms": 33,
+        "pp-overlay": 10,
+        "pp-runtime": 30,
+        "pp-shard": 12,
+        "pp-types": 12,
+        "pp-vision": 14
+      },
+      "log": "pokemon-rust-benchmark/stage_05_test_emerald.log"
+    },
+    "environment_note": "First runs with default %TEMP% failed only pp-bridge::trace::tests::roundtrip_and_replay (os error 5, access denied writing %TEMP%\\pp_trace_test\\t.jsonl), identically in both workspaces and pre-existing/unrelated to Red changes. Re-ran with TEMP/TMP set to a repo-local writable directory; both full suites passed. Failing logs kept as stage_05_test_red_default_temp_fail.log and stage_05_test_emerald_default_temp_fail.log."
+  },
+  "cli_sanity": {
+    "command": "pokemon-red-rust\\target\\release\\raon-pokepilot.exe red-splits --help",
+    "exit_code": 0,
+    "shows_red_splits_command": true,
+    "shows_args": ["--url <URL>", "--repo <REPO>", "--stage <STAGE>"],
+    "log": "pokemon-rust-benchmark/stage_05_cli_help.log"
+  },
+  "live_prereq_attempt": {
+    "check_command": ".venv\\Scripts\\python.exe tools\\run_red_benchmark.py --check",
+    "check_exit_code": 2,
+    "run_command": ".venv\\Scripts\\python.exe tools\\run_red_benchmark.py",
+    "run_exit_code": 2,
+    "rom_path": "PokemonRed-GBC/pokered.gbc",
+    "rom_present": false,
+    "message": "ROM missing: PokemonRed-GBC/pokered.gbc; Pokemon Red GBC.zip contains ONLY pokered.ips (an IPS patch) and README.txt -- no playable ROM.",
+    "direct_server": {
+      "command": ".venv\\Scripts\\python.exe -m server.app --game red --port 8010 --no-ocr",
+      "env": {
+        "PYTHONUTF8": "1",
+        "PYTHONIOENCODING": "utf-8",
+        "GAME_TYPE": "red",
+        "PYTHONPATH": "repo root"
+      },
+      "waited_seconds": 15,
+      "exited_on_its_own": true,
+      "blocker_line": "Failed to initialize emulator: ROM not found at PokemonRed-GBC/pokered.gbc"
+    },
+    "log": "pokemon-rust-benchmark/stage_05_live_attempt.log",
+    "concrete_blocker": "Failed to initialize emulator: ROM not found at PokemonRed-GBC/pokered.gbc"
+  },
+  "mock_smoke": {
+    "mock_server_command": ".venv\\Scripts\\python.exe tools\\mock_red_server.py --port 8011",
+    "mock_server_url": "http://127.0.0.1:8011",
+    "command": "pokemon-red-rust\\target\\release\\raon-pokepilot.exe red-splits --url http://127.0.0.1:8011 --repo .",
+    "working_directory": "repo root",
+    "stage_filter": null,
+    "exit_code": 0,
+    "stages_passed": 2,
+    "stages_total": 2,
+    "all_passed": true,
+    "split_results": [
+      {"stage": "00_init", "passed": true, "steps": 16, "battles_seen": 0, "in_game_60fps_s": 7.47, "missing": []},
+      {"stage": "01_starter", "passed": true, "steps": 16, "battles_seen": 0, "in_game_60fps_s": 7.47, "missing": []}
+    ],
+    "fixes_needed": [],
+    "log": "pokemon-rust-benchmark/stage_05_mock_smoke.log",
+    "report_copy": "pokemon-rust-benchmark/mock_red_benchmark_report.json",
+    "mock_generated_report_deleted": "pokemon-red-rust/reports/red_rom_benchmark_report.json",
+    "mock_server_stopped": true,
+    "live_report_exists": false
+  },
+  "files_created": [
+    "pokemon-rust-benchmark/stage_05_build_benchmark.md",
+    "pokemon-rust-benchmark/stage_05_build_benchmark.json",
+    "pokemon-rust-benchmark/stage_05_live_attempt.log",
+    "pokemon-rust-benchmark/stage_05_mock_smoke.log",
+    "pokemon-rust-benchmark/mock_red_benchmark_report.json",
+    "pokemon-rust-benchmark/stage_05_build_red.log",
+    "pokemon-rust-benchmark/stage_05_build_emerald.log",
+    "pokemon-rust-benchmark/stage_05_test_red.log",
+    "pokemon-rust-benchmark/stage_05_test_emerald.log",
+    "pokemon-rust-benchmark/stage_05_test_red_default_temp_fail.log",
+    "pokemon-rust-benchmark/stage_05_test_emerald_default_temp_fail.log",
+    "pokemon-rust-benchmark/stage_05_cli_help.log"
+  ],
+  "files_modified": [
+    "pokemon-rust-benchmark/STAGE_LOG.md"
+  ],
+  "caveats": [
+    "Live Red benchmark was NOT executed: PokemonRed-GBC/pokered.gbc is absent and Pokemon Red GBC.zip contains only an IPS patch + README. Pokemon Red GBC.zip was not touched.",
+    "The mock-generated pokemon-red-rust/reports/red_rom_benchmark_report.json was deleted after copying to pokemon-rust-benchmark/mock_red_benchmark_report.json.",
+    "No commit was made; changed files staged with git add only."
+  ],
+  "next_steps_for_user": [
+    "Provide a clean US Pokemon Red (or Blue) ROM (.gb, ~1 MiB) that you own.",
+    "Run: python tools/apply_red_ips.py --rom <clean-us-rom.gb>  (writes PokemonRed-GBC/pokered.gbc).",
+    "Run: .venv\\Scripts\\python.exe tools\\run_red_benchmark.py"
+  ]
+}

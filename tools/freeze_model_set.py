@@ -6,19 +6,19 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "custom-rust" / "reports" / "parallel" / "frozen_model_set.json"
+OUT = ROOT / "pokemon-emerald-rust" / "reports" / "parallel" / "frozen_model_set.json"
 
 ARTIFACTS = [
-    "custom-rust/models/raon_jev_head.safetensors",
-    "custom-rust/models/raon_jev_student.safetensors",
-    "custom-rust/models/gemma_dense_poke_ui_head.safetensors",
-    "custom-rust/models/poke_vision_student.safetensors",
-    "custom-rust/models/raon_indoor_policy.safetensors",
-    "custom-rust/models/poke_tile_vision.safetensors",
-    "custom-rust/models/raon_vision_bridge.safetensors",
-    "custom-rust/models/raon_gemma_metric_head.safetensors",
-    "custom-rust/models/raon_text_tap_student.safetensors",
-    "custom-rust/target/release/raon-pokepilot.exe",
+    "pokemon-emerald-rust/models/raon_jev_head.safetensors",
+    "pokemon-emerald-rust/models/raon_jev_student.safetensors",
+    "pokemon-emerald-rust/models/gemma_dense_poke_ui_head.safetensors",
+    "pokemon-emerald-rust/models/poke_vision_student.safetensors",
+    "pokemon-emerald-rust/models/raon_indoor_policy.safetensors",
+    "pokemon-emerald-rust/models/poke_tile_vision.safetensors",
+    "pokemon-emerald-rust/models/raon_vision_bridge.safetensors",
+    "pokemon-emerald-rust/models/raon_gemma_metric_head.safetensors",
+    "pokemon-emerald-rust/models/raon_text_tap_student.safetensors",
+    "pokemon-emerald-rust/target/release/raon-pokepilot.exe",
     # Runtime/source files that affect stage behavior must also be frozen.
     "server/app.py",
     "utils/mapping/porymap_json_builder.py",
@@ -32,14 +32,14 @@ ARTIFACTS = [
 ]
 
 REPORTS = [
-    "custom-rust/models/raon_jev_head_report.json",
-    "custom-rust/models/gemma_dense_train_report.json",
-    "custom-rust/models/poke_vision_student_report.json",
-    "custom-rust/models/raon_indoor_policy_report.json",
-    "custom-rust/models/poke_tile_vision_report.json",
-    "custom-rust/models/raon_vision_bridge_report.json",
-    "custom-rust/models/raon_metric_train_report.json",
-    "custom-rust/models/raon_tap_student_report.json",
+    "pokemon-emerald-rust/models/raon_jev_head_report.json",
+    "pokemon-emerald-rust/models/gemma_dense_train_report.json",
+    "pokemon-emerald-rust/models/poke_vision_student_report.json",
+    "pokemon-emerald-rust/models/raon_indoor_policy_report.json",
+    "pokemon-emerald-rust/models/poke_tile_vision_report.json",
+    "pokemon-emerald-rust/models/raon_vision_bridge_report.json",
+    "pokemon-emerald-rust/models/raon_metric_train_report.json",
+    "pokemon-emerald-rust/models/raon_tap_student_report.json",
 ]
 
 
@@ -68,9 +68,9 @@ def main() -> int:
         "artifacts": artifacts,
         "reports": reports,
         "dataset": {
-            "jev": "custom-rust/shards/hoenn_jev_dataset.jsonl",
-            "ui": "custom-rust/shards/live_emerald_frames_v4.npz",
-            "split_audit": "custom-rust/reports/split_leakage_audit.json",
+            "jev": "pokemon-emerald-rust/shards/hoenn_jev_dataset.jsonl",
+            "ui": "pokemon-emerald-rust/shards/live_emerald_frames_v4.npz",
+            "split_audit": "pokemon-emerald-rust/reports/split_leakage_audit.json",
         },
         "runtime": {
             "turbo": "50x",

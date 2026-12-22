@@ -1,0 +1,130 @@
+{
+  "stage": "02",
+  "name": "copy",
+  "status": "completed",
+  "timestamp": "2026-12-22T20:30:46+09:00",
+  "source": "pokemon-emerald-rust",
+  "destination": "pokemon-red-rust",
+  "copy": {
+    "method": "Python shutil.copytree (copy2), top-level target/ excluded",
+    "source_files_excluding_target": 445,
+    "destination_files_excluding_target": 445,
+    "file_lists_match": true,
+    "total_bytes": 552386971,
+    "sha256_mismatches": 0,
+    "target_copied": false,
+    "target_absent_immediately_after_copy": true,
+    "dock_js_copied": true
+  },
+  "reference_replacement": {
+    "from": "pokemon-emerald-rust",
+    "to": "pokemon-red-rust",
+    "scope": "pokemon-red-rust only",
+    "files_changed": 64,
+    "occurrences_replaced": 733,
+    "non_utf8_skipped": 0,
+    "encoding": "strict UTF-8 validation, byte-exact replacement preserving CRLF/BOM"
+  },
+  "code_changes": {
+    "pilot_rs": {
+      "function_renamed": {
+        "from": "run_emerald_splits",
+        "to": "run_red_splits"
+      },
+      "game_title_replacements": {
+        "from": "GameTitle::Emerald",
+        "to": "GameTitle::Red",
+        "count": 4
+      }
+    },
+    "main_rs": {
+      "enum_variant": {
+        "from": "EmeraldSplits",
+        "to": "RedSplits"
+      },
+      "dispatch_target": {
+        "from": "pilot::run_emerald_splits",
+        "to": "pilot::run_red_splits"
+      },
+      "serve_bridge_game_default": {
+        "from": "emerald",
+        "to": "red"
+      }
+    },
+    "not_changed": [
+      "split state paths",
+      "milestone constants",
+      "report file names",
+      "schemas",
+      "parse_game emerald mapping",
+      "other crates' Emerald tests/fixtures"
+    ]
+  },
+  "verification": {
+    "cargo_metadata": {
+      "command": "cargo metadata --no-deps --format-version 1",
+      "working_directory": "pokemon-red-rust",
+      "exit_code": 0,
+      "workspace_packages": 10,
+      "all_manifest_paths_under_pokemon_red_rust": true,
+      "result": "pass"
+    },
+    "cargo_check_pp_app_release": {
+      "command": "cargo check -p pp-app --release",
+      "working_directory": "pokemon-red-rust",
+      "exit_code": 0,
+      "elapsed_seconds": 45.38,
+      "cargo_finished": "Finished `release` profile [optimized] target(s) in 45.20s",
+      "errors": 0,
+      "warnings": 7,
+      "result": "pass",
+      "tail": [
+        "warning: `pp-app` (bin \"raon-pokepilot\") generated 7 warnings (run `cargo fix --bin \"raon-pokepilot\" -p pp-app` to apply 3 suggestions)",
+        "    Finished `release` profile [optimized] target(s) in 45.20s"
+      ]
+    },
+    "git_grep_pokemon_emerald_rust": {
+      "command": "git grep -n -I \"pokemon-emerald-rust\" -- pokemon-red-rust",
+      "exit_code": 1,
+      "matches": 0,
+      "result": "pass"
+    },
+    "git_grep_cached_pokemon_emerald_rust": {
+      "command": "git grep --cached -n -I \"pokemon-emerald-rust\" -- pokemon-red-rust",
+      "exit_code": 1,
+      "matches": 0,
+      "result": "pass"
+    },
+    "filesystem_scan_pokemon_emerald_rust": {
+      "scope": "pokemon-red-rust excluding target/",
+      "files_with_match": 0,
+      "result": "pass"
+    },
+    "target_directory": {
+      "absent_immediately_after_copy": true,
+      "exists_after_cargo_check": true,
+      "ignored": true,
+      "ignore_rule": "pokemon-red-rust/.gitignore:1:target/"
+    },
+    "staging": {
+      "command": "git add -A pokemon-red-rust",
+      "exit_code": 0,
+      "staged_files": 444,
+      "tracked_files_in_emerald": 444,
+      "tracked_files_in_red": 444,
+      "unstaged_changes_in_red": 0,
+      "unstaged_changes_in_emerald": 0,
+      "ignored_files_present": [
+        "crates/pp-overlay/assets/dock.js",
+        "target/"
+      ],
+      "result": "pass"
+    }
+  },
+  "caveats": [
+    "pokemon-red-rust/crates/pp-overlay/assets/dock.js was copied (on disk) and is required by pp-overlay include_str!, but root .gitignore line 3 (*.js) ignores it, so git add -A pokemon-red-rust staged 444 files and left dock.js ignored/untracked; it is present in the working tree.",
+    "cargo check recreated ignored pokemon-red-rust/target/; it was not present in the copy and was not staged.",
+    "Stage 02 intentionally leaves Red split state paths, milestone constants, report file names, and schemas for Stages 03/04.",
+    "Existing staged Stage 01 changes, untracked pokemon-rust-benchmark records, and Pokemon Red GBC.zip were not modified; no commit or reset performed."
+  ]
+}

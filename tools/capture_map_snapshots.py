@@ -7,7 +7,7 @@ Party data is dropped: the canary replays the navigation decision only.
 It sends no input and never writes a save state.
 
     python tools/capture_map_snapshots.py --stage stage_04 --port 8111 \
-        --out custom-rust/reports/dev_replays/<run>/maps.jsonl
+        --out pokemon-emerald-rust/reports/dev_replays/<run>/maps.jsonl
 """
 from __future__ import annotations
 

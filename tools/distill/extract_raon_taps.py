@@ -22,7 +22,7 @@ import poke_shard_dump as D  # noqa: E402
 import shard_io as S  # noqa: E402
 
 ROOT = HERE.parents[1]
-OUT = ROOT / "custom-rust" / "shards"
+OUT = ROOT / "pokemon-emerald-rust" / "shards"
 DIAG_SEED, HOLDOUT_SEED = 20260501, 20261126
 PID = D.PID
 
@@ -464,7 +464,7 @@ def v4_master_obs(
 
 
 def make_v4_master_scenarios(seed: int, start_sid: int):
-    """24-family (256 scenarios = 512 taps) grounded in custom-rust/knowledge/07_distillation_spec.json."""
+    """24-family (256 scenarios = 512 taps) grounded in pokemon-emerald-rust/knowledge/07_distillation_spec.json."""
     rng = random.Random(seed ^ 0x2026D4)
     out = []
     sid = start_sid

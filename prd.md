@@ -1,6 +1,6 @@
 # Raon-PokePilot 제품 요구사항 문서 (PRD)
 
-> **Historical Proposal (v0.2)** — 현재 벤치마크 런타임의 규범이 아니다. `HARNESS_ISOLATION_CONTRACT.md` 와 `custom-rust/SPEC_FREEZE.md` 가 이 문서를 대체한다.
+> **Historical Proposal (v0.2)** — 현재 벤치마크 런타임의 규범이 아니다. `HARNESS_ISOLATION_CONTRACT.md` 와 `pokemon-emerald-rust/SPEC_FREEZE.md` 가 이 문서를 대체한다.
 
 > 문서 버전: 0.2  
 > 작성일: 2026-12-15  
@@ -288,7 +288,7 @@ T0는 MVP-A보다 먼저 수행할 수 있는 **테스트 인프라 작업**이�
                         │ HTTP / WebSocket
                         ▼
 ┌────────────────────────────────────────────────┐
-│ custom-rust/                                  │
+│ pokemon-emerald-rust/                                  │
 │                                                │
 │ pp-bridge  → pp-vision → pp-nms → pp-model     │
 │     │                         │                │
@@ -536,7 +536,7 @@ T0-C는 필수가 아니다. PowerShell만으로 요구를 충족하면 네이�
 ### 8.1 디렉터리
 
 ```text
-custom-rust/
+pokemon-emerald-rust/
 ├── Cargo.toml
 ├── crates/
 │   ├── pp-types/

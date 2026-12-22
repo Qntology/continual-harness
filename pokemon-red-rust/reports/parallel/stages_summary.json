@@ -1,0 +1,99 @@
+{
+  "schema": "parallel-stages-summary/1",
+  "stages_passed": 3,
+  "stages_total": 3,
+  "all_passed": true,
+  "auto_stopped": 0,
+  "total_wall_clock_s": 599.55,
+  "clear_counts": {
+    "stage_01": 1,
+    "stage_02": 1,
+    "stage_03": 1,
+    "stage_04": 1,
+    "stage_05": 1,
+    "stage_06": 1,
+    "stage_07": 1,
+    "stage_08": 1,
+    "stage_09": 1
+  },
+  "results": [
+    {
+      "stage": "stage_08",
+      "port": 8022,
+      "rc": 0,
+      "passed": true,
+      "auto_stopped": false,
+      "stall_reason": null,
+      "report": {
+        "badges": 8,
+        "battles_seen": 1,
+        "cognitive_calls": 1,
+        "cognitive_fallbacks": 0,
+        "cognitive_hits_live": 1,
+        "cognitive_hits_vulkan": 0,
+        "in_game_60fps_s": 194.3,
+        "is_champion": false,
+        "offset_frames": 0,
+        "passed": true,
+        "saved_next_state": "pokemon-red-rust/reports/parallel/cleared_stage_08.state",
+        "schema": "stage-run/1",
+        "stage": "stage_08",
+        "steps": 1182,
+        "vision_watchdog_triggers": 0,
+        "wall_clock_s": 72.54
+      }
+    },
+    {
+      "stage": "stage_07",
+      "port": 8021,
+      "rc": 0,
+      "passed": true,
+      "auto_stopped": false,
+      "stall_reason": null,
+      "report": {
+        "badges": 7,
+        "battles_seen": 8,
+        "cognitive_calls": 10,
+        "cognitive_fallbacks": 0,
+        "cognitive_hits_live": 10,
+        "cognitive_hits_vulkan": 0,
+        "in_game_60fps_s": 543.05,
+        "is_champion": false,
+        "offset_frames": 0,
+        "passed": true,
+        "saved_next_state": "pokemon-red-rust/reports/parallel/cleared_stage_07.state",
+        "schema": "stage-run/1",
+        "stage": "stage_07",
+        "steps": 2966,
+        "vision_watchdog_triggers": 0,
+        "wall_clock_s": 255.41
+      }
+    },
+    {
+      "stage": "stage_09",
+      "port": 8023,
+      "rc": 0,
+      "passed": true,
+      "auto_stopped": false,
+      "stall_reason": null,
+      "report": {
+        "badges": 8,
+        "battles_seen": 14,
+        "cognitive_calls": 21,
+        "cognitive_fallbacks": 0,
+        "cognitive_hits_live": 21,
+        "cognitive_hits_vulkan": 0,
+        "in_game_60fps_s": 1582.5,
+        "is_champion": true,
+        "offset_frames": 0,
+        "passed": true,
+        "saved_next_state": "pokemon-red-rust/reports/parallel/cleared_stage_09.state",
+        "schema": "stage-run/1",
+        "stage": "stage_09",
+        "steps": 9527,
+        "vision_watchdog_triggers": 0,
+        "wall_clock_s": 598.53
+      }
+    }
+  ]
+}

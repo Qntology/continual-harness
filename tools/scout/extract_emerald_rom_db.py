@@ -1,8 +1,8 @@
 """Extract complete ground-truth Pokemon Emerald (BPEE) databases from rom.gba + Porymap scripts.inc.
 
 Outputs:
-  - custom-rust/knowledge/01_pokedex_moves_items.json
-  - custom-rust/knowledge/04_encounters_trainers_marts.json
+  - pokemon-emerald-rust/knowledge/01_pokedex_moves_items.json
+  - pokemon-emerald-rust/knowledge/04_encounters_trainers_marts.json
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ROM_PATH = ROOT / "rom.gba"
 MAPS_DIR = ROOT / "pokemon_env" / "porymap" / "data" / "maps"
 MAP_GROUPS_JSON = MAPS_DIR / "map_groups.json"
-OUT_DIR = ROOT / "custom-rust" / "knowledge"
+OUT_DIR = ROOT / "pokemon-emerald-rust" / "knowledge"
 
 # Verified BPEE (US Pokemon Emerald) ROM offsets
 OFF_TRAINER_CLASS_NAMES = 0x30FCD4  # 13 bytes each

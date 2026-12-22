@@ -27,7 +27,7 @@ Second source: `포켓몬 루프 하네스 설계 개선.md` (2026-12-22).
   1F↔2F 197 times in 1629 steps. Postmortem hypothesis (planning_sds): fast_server's IWRAM
   scan fallback minted phantom runtime objects at 2F (8,2)/(4,2); SDS repeatedly chose
   Interact goals on them and never reached the wall clock (5,1).
-- Postmortem: `custom-rust/reports/postmortems/20261220_1047_stage01_brendanhouse_1f2f_warp_pingpong/`.
+- Postmortem: `pokemon-emerald-rust/reports/postmortems/20261220_1047_stage01_brendanhouse_1f2f_warp_pingpong/`.
 - Official clear evidence is currently all-or-nothing: any runtime change resets counts. This
   plan replaces that with Track D (dev/canary) / Track R (release seal).
 
@@ -35,7 +35,7 @@ Second source: `포켓몬 루프 하네스 설계 개선.md` (2026-12-22).
 
 | Axis | Where it lives | What is isolated | Never allowed |
 |---|---|---|---|
-| Data / gates | `tools/distill/`, `custom-rust/fixtures/stage_canaries/`, `custom-rust/crates/pp-bench` | datasets, offline slice gates, static canary fixtures | leaking a holdout slice into training |
+| Data / gates | `tools/distill/`, `pokemon-emerald-rust/fixtures/stage_canaries/`, `pokemon-emerald-rust/crates/pp-bench` | datasets, offline slice gates, static canary fixtures | leaking a holdout slice into training |
 | Distillation model | `tools/distill/*`, model artifacts | per-stage slice adapters on a frozen anchor base; calibrated ABSTAIN | global all-source refit that rotates the base when a slice regresses |
 | Runtime decision | `sds_nav.rs`, `cognitive.rs`, `world_nav.rs`, `pilot.rs` | domain-neutral situation topology (T0..T5) → active partial matrix + handler | stage/map/coordinate literals in runtime |
 
@@ -68,8 +68,8 @@ Second source: `포켓몬 루프 하네스 설계 개선.md` (2026-12-22).
 - [x] `tools/distill/check_slice_non_inferiority.py`: offline gate over slice metrics
       (per-slice floor −2.00pp, false-UI rate no worse than +0.50pp, seeds 20260501+i).
 - [x] stage-canary fixtures + pp-bench `POKE-G7 stage-canary` (static parity gate):
-      27 fixtures across stage_01..09, `custom-rust/fixtures/stage_canaries/`,
-      report `custom-rust/reports/stage_canary_report.json` (all flip counts 0).
+      27 fixtures across stage_01..09, `pokemon-emerald-rust/fixtures/stage_canaries/`,
+      report `pokemon-emerald-rust/reports/stage_canary_report.json` (all flip counts 0).
       The pure router moved to `pp-types` so the runtime and the bench share one
       implementation (no gate/runtime drift).
 - Acceptance: docs consistent; gate script self-test passes; canary baseline records current
@@ -192,7 +192,7 @@ New guards must be registered with blast radius and expiry condition.
   mandatory no_progress_3 trigger: stage_01 looped in PETALBURG CITY for 3 reviews (step
   6296→7144, Mudkip Lv10 hp32 money 1778 unchanged; COG_PLAN stall GOTO_MAP:ROUTE104 →
   ev=blocked → WALLYSHOUSE). stage_03 fresh PASS on this manifest (1/9, 11.1%). Postmortem:
-  `custom-rust/reports/postmortems/20261220_1223_stage01_petalburg_city_object_loop/`.
+  `pokemon-emerald-rust/reports/postmortems/20261220_1223_stage01_petalburg_city_object_loop/`.
   Track D replay from the locked stop state: 279 steps, FAIL, reproduced the local building
   loop (House1/PC/Mart/Gym/Wally) with no ROUTE104 goal in 150 iterations.
 
@@ -200,29 +200,29 @@ New guards must be registered with blast radius and expiry condition.
   stage_02 no_progress_3: Rusturf Tunnel ALT loop (goal TraverseEdge VERDANTURFTOWN@29,16
   behind the blocking Aqua grunt at (14,5); max x=13; row-6 bypass never used; COG_PLAN
   picks Petalburg Woods). stage_03 fresh PASS (1/9); stage_01 reached Rustboro Gym.
-  Postmortem: custom-rust/reports/postmortems/20261220_1343_stage02_rusturf_tunnel_loop/.
+  Postmortem: pokemon-emerald-rust/reports/postmortems/20261220_1343_stage02_rusturf_tunnel_loop/.
 
 - 2026-12-20 15:25 KST — Track R Group A (3rd run, manifest b6f25919, binary ab2ae01a) stopped on
   stage_02 no_progress_3: after grunt win (money 3400) + HM gate fix, Rusturf Tunnel ALT exit loop
   (goal TraverseEdge ROUTE116@4,10, stuck=3, 182 wild-battle states; at (4,6) wild battle 6063-6126,
   after battle retreats right). stage_03 fresh PASS (1/9); stage_01 reached Rustboro Gym.
-  Postmortem: custom-rust/reports/postmortems/20261220_1525_stage02_rusturf_tunnel_after_grunt_loop/.
+  Postmortem: pokemon-emerald-rust/reports/postmortems/20261220_1525_stage02_rusturf_tunnel_after_grunt_loop/.
 
 - 2026-12-20 15:54 KST — **stage_01 PASSED** in Track R Group A (4th run, manifest b6f25919):
   Stone badge, Marshtomp Lv16, money 8836 → official 2/9 (22.2%, with stage_03).
   Same review #11: stage_02 no_progress_3 (Littleroot houses loop) → Group A stopped for postmortem:
-  custom-rust/reports/postmortems/20261220_1555_stage02_littleroot_houses_loop/.
+  pokemon-emerald-rust/reports/postmortems/20261220_1555_stage02_littleroot_houses_loop/.
 
 - 2026-12-20 16:36 KST — Track R Group A (5th run, manifest b6f25919, PP_NAV_DEBUG=1): stage_01 PASSED
   (review #15, Stone), stage_03 PASSED -> official 2/9 (22.2%). stage_02 FAILED rc=1 at max-iters 5000
   (steps 11502, wall 1653s, battles 72, cog 47) after Rusturf Tunnel 4826->9354 loop and
   Rustboro/Route104/Petalburg cycling. Postmortem:
-  custom-rust/reports/postmortems/20261220_1636_stage02_iter_limit_after_tunnel_loops/.
+  pokemon-emerald-rust/reports/postmortems/20261220_1636_stage02_iter_limit_after_tunnel_loops/.
 
 - 2026-12-20 16:54 KST — stage_02-only retry (max-iters 8000, manifest b6f25919) stopped at review #31
   no_progress_3: ROUTE 103 step 4411, SDS candidate collapse (SDS_PICK top1=0.010 n=1, Route103->border down Oldale),
   no new map, stats unchanged. stage_01 and stage_03 remain cleared -> official 2/9 (22.2%). Postmortem:
-  custom-rust/reports/postmortems/20261220_1654_stage02_retry_no_progress3_route103_loop/.
+  pokemon-emerald-rust/reports/postmortems/20261220_1654_stage02_retry_no_progress3_route103_loop/.
 
 
 ## Final status (2026-12-20 17:00 KST, round 40/40)
@@ -247,10 +247,10 @@ New guards must be registered with blast radius and expiry condition.
 ## 19:20 KST — W0 canary + W2 slice-routing decision layer
 
 - **W0 stage-canary (POKE-G7) implemented.** `pp-bench --suite stage-canary` reads
-  `custom-rust/fixtures/stage_canaries/{manifest.json,stage_01..09.json}` (27 fixtures,
+  `pokemon-emerald-rust/fixtures/stage_canaries/{manifest.json,stage_01..09.json}` (27 fixtures,
   9 stages) and checks `route_nav_situation` topology + SDS row mask against locked
   golden values. Result: PASS, `topology_route_flip_count=0`, `row_mask_flip_count=0`,
-  `stages_covered=9`, report `custom-rust/reports/stage_canary_report.json`.
+  `stages_covered=9`, report `pokemon-emerald-rust/reports/stage_canary_report.json`.
   The pure router moved from `pp-app` to `pp-types` (shim kept in pp-app) so runtime
   and gate share one implementation. pp-types 12 tests, pp-app 152 tests pass.
 - **W2 slice-routing decision layer.** `tools/distill/slice_routing.py` maps a
@@ -283,7 +283,7 @@ New guards must be registered with blast radius and expiry condition.
   (clears pending/frontier/retreat flags) instead of waiting for a second exit.
   Battle/heal/progress exits unchanged. `cargo test -p pp-app` 152/152.
 - **Replay.** Track D replay from `stage_02_start.state` (dev port 8101, shared JEV
-  8765, max-iters 14000) → `custom-rust/reports/dev_replays/20261220_1938_stage02_arena_exhaustion/`.
+  8765, max-iters 14000) → `pokemon-emerald-rust/reports/dev_replays/20261220_1938_stage02_arena_exhaustion/`.
   New helper: `tools/dev_replay_stage.py` (writes only to --out; never touches
   frozen_model_set / stage_clear_counts).
 
@@ -302,7 +302,7 @@ New guards must be registered with blast radius and expiry condition.
   row 5 is exempt from the local ledger multiplier/friction at scoring time.
   New test `macro_directed_choice_is_exempt_from_no_progress_ledger`;
   pp-app 153/153.
-- Replay #2: `custom-rust/reports/dev_replays/20261220_2003_stage02_macro_ledger/`.
+- Replay #2: `pokemon-emerald-rust/reports/dev_replays/20261220_2003_stage02_macro_ledger/`.
 
 ## 20:45 KST — replay #2: arena_retreat survived via heal_committed
 
@@ -316,7 +316,7 @@ New guards must be registered with blast radius and expiry condition.
   the heal/progress branch (heal-only is not a failed attempt); `pilot.rs`
   arena_retreat insert also requires `battled_inside || whiteout`.
   pp-app 153/153.
-- Replay #3: `custom-rust/reports/dev_replays/20261220_2045_stage02_heal_arena/`.
+- Replay #3: `pokemon-emerald-rust/reports/dev_replays/20261220_2045_stage02_heal_arena/`.
 
 ## 21:07 KST — replay #3: arena row gone, Briney reached, sail not triggered
 
@@ -438,7 +438,7 @@ New guards must be registered with blast radius and expiry condition.
 
 - stage_04 port 8101 / JEV 8765, stage_05 port 8102 / JEV 8766, stage_06 port
   8103 / JEV 8767; max-iters 14000; outputs
-  `custom-rust/reports/dev_replays/20261221_0130_groupB_stage0{4,5,6}/`.
+  `pokemon-emerald-rust/reports/dev_replays/20261221_0130_groupB_stage0{4,5,6}/`.
 - `dev_replay_stage.py` watcher duration 600s → 3600s (replay #8's DEWFORD
   watcher had already timed out after 10 min).
 
@@ -1694,7 +1694,7 @@ badges=8, steps=1307, wall=158.1s, wd=0, battles_seen=1.
 
 - **W0/W1/W2 static gate passes.** New entry point
   `python tools/harness_isolation_gate.py` writes
-  `custom-rust/reports/harness_isolation_gate.json`:
+  `pokemon-emerald-rust/reports/harness_isolation_gate.json`:
   `passed=true`, 12/12 checks. It runs the four slice/adapter self-tests, checks
   the authority documents, verifies the POKE-G7 report is fresh with 9/9 stages
   and 0 route/mask flips, and scans routing sources for stage/map literals.

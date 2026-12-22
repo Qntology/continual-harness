@@ -14,10 +14,10 @@ sys.path.insert(0, str(ROOT / "tools" / "distill"))
 import distill_poke_vision_student as DV  # noqa: E402
 import shard_io as S  # noqa: E402
 
-KDIR = ROOT / "custom-rust" / "knowledge"
+KDIR = ROOT / "pokemon-emerald-rust" / "knowledge"
 FRAMES_DIR = KDIR / "ui_frames"
-MODELS = ROOT / "custom-rust" / "models"
-SHARDS = ROOT / "custom-rust" / "shards"
+MODELS = ROOT / "pokemon-emerald-rust" / "models"
+SHARDS = ROOT / "pokemon-emerald-rust" / "shards"
 
 EXPECTED_CLASSES: dict[str, str] = {
     "01_title_screen":          "modal_confirm_yes",

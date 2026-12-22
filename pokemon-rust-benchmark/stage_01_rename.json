@@ -1,0 +1,66 @@
+{
+  "stage": "01",
+  "name": "rename",
+  "status": "completed",
+  "timestamp": "2026-12-22T20:17:26+09:00",
+  "renamed_files": 444,
+  "references_updated": 1001,
+  "references_updated_files": 128,
+  "reference_files_inside_renamed_dir": 64,
+  "reference_files_outside_renamed_dir": 64,
+  "verification": {
+    "git_grep_custom_rust": {
+      "command": "git grep -n -I \"custom-rust\"",
+      "exit_code": 1,
+      "matches": 0,
+      "result": "pass"
+    },
+    "other_spellings": {
+      "patterns": ["custom_rust", "customrust", "custom rust"],
+      "exit_code": 1,
+      "matches": 0,
+      "result": "pass"
+    },
+    "git_status": {
+      "total_lines": 513,
+      "renamed_files": 444,
+      "status_renames_detected": 441,
+      "status_delete_add_pairs": 3,
+      "moved_files_with_content_edits": 64,
+      "modified_outside_renamed_dir": 64,
+      "all_tracked_changes_staged": true,
+      "untracked": ["Pokemon Red GBC.zip", "pokemon-rust-benchmark/"]
+    },
+    "content_integrity": {
+      "moved_files_checked": 444,
+      "reference_files_checked": 128,
+      "binary_files_verified_unchanged": 123,
+      "mismatches": 0,
+      "result": "pass",
+      "notes": "Exact HEAD blob with custom-rust -> pokemon-emerald-rust replacement; UTF-8 and CRLF preserved."
+    },
+    "cargo_metadata": {
+      "command": "cargo metadata --no-deps --format-version 1",
+      "working_directory": "pokemon-emerald-rust",
+      "exit_code": 0,
+      "workspace_packages": 10,
+      "result": "pass"
+    },
+    "cargo_check_pp_app_release": {
+      "command": "cargo check -p pp-app --release",
+      "working_directory": "pokemon-emerald-rust",
+      "exit_code": 101,
+      "elapsed_seconds_approx": 34,
+      "result": "failed",
+      "error": "error: couldn't read `crates\\pp-overlay\\src\\../assets/dock.js`: 지정된 파일을 찾을 수 없습니다. (os error 2) at crates\\pp-overlay\\src\\hygiene.rs:5:27",
+      "cause": "crates/pp-overlay/assets/dock.js is missing from HEAD and working tree (pre-existing; include_str! in hygiene.rs).",
+      "scope_note": "Not fixed in stage 01; full build deferred to lead."
+    }
+  },
+  "caveats": [
+    "cargo check failed on pre-existing missing crates/pp-overlay/assets/dock.js (not caused by rename).",
+    "git status / git diff --cached reports 3 of the 444 renames as delete/add pairs due to similarity threshold after content edits; all 444 files were moved with git mv and verified.",
+    "cargo check created ignored pokemon-emerald-rust/target/; Cargo.lock content unchanged.",
+    "Untracked Pokemon Red GBC.zip untouched; untracked pokemon-rust-benchmark/ contains stage records."
+  ]
+}

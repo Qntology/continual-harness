@@ -1,0 +1,94 @@
+{
+  "schema": "harness-isolation-gate/1",
+  "generated_at": "2026-12-22T09:28:46Z",
+  "root": "C:\\Users\\lp\\Documents\\GitHub\\continual-harness",
+  "passed": true,
+  "summary": {
+    "checks": 12,
+    "passed": 12,
+    "failed": 0
+  },
+  "checks": [
+    {
+      "name": "doc:HARNESS_ISOLATION_CONTRACT.md",
+      "ok": true,
+      "required": true,
+      "detail": "ok"
+    },
+    {
+      "name": "doc:VALIDATION_PROTOCOL.md",
+      "ok": true,
+      "required": true,
+      "detail": "ok"
+    },
+    {
+      "name": "doc:MODEL_DEVELOPMENT_WORKFLOW.md",
+      "ok": true,
+      "required": true,
+      "detail": "ok"
+    },
+    {
+      "name": "doc:STAGE_DIAGNOSTIC_CHECKLIST.md",
+      "ok": true,
+      "required": true,
+      "detail": "ok"
+    },
+    {
+      "name": "doc:HARNESS_IMPROVEMENT_PLAN.md",
+      "ok": true,
+      "required": true,
+      "detail": "ok"
+    },
+    {
+      "name": "self_test:tools/distill/check_slice_non_inferiority.py",
+      "ok": true,
+      "required": true,
+      "detail": "self-test ok"
+    },
+    {
+      "name": "self_test:tools/distill/slice_routing.py",
+      "ok": true,
+      "required": true,
+      "detail": "self-test ok"
+    },
+    {
+      "name": "self_test:tools/distill/build_slice_metrics.py",
+      "ok": true,
+      "required": true,
+      "detail": "self-test ok"
+    },
+    {
+      "name": "self_test:tools/distill/orthogonal_adapter.py",
+      "ok": true,
+      "required": true,
+      "detail": "{\"self_test\": \"ok\", \"anchor_max_logit_diff\": 2.4868995751603507e-14, \"off_anchor_change\": 11.171775825472945}"
+    },
+    {
+      "name": "stage_canary_report",
+      "ok": true,
+      "required": true,
+      "detail": "passed=True stages=9.0 fixtures=27.0 flips={'topology_route_flip_count': 0.0, 'row_mask_flip_count': 0.0, 'required_stages_missing': 0.0, 'bad_canary_files': 0.0} fresh=True"
+    },
+    {
+      "name": "router_zero_hardcoding",
+      "ok": true,
+      "required": true,
+      "detail": "ok"
+    },
+    {
+      "name": "slice_gate_fail_closed_guards",
+      "ok": true,
+      "required": true,
+      "detail": "empty/missing slices and component mismatch must fail"
+    }
+  ],
+  "canary_scope": {
+    "static_router_parity": true,
+    "full_decision_parity": false,
+    "note": "POKE-G7 covers topology_route/row_mask parity only; ui_proto/sds_top1/jev_yes_no/indoor_abstain decision canaries are not yet populated"
+  },
+  "warnings": [
+    "pilot.rs has 7 progress-table literal(s) outside routing code (first: line 46); excluded from router hardcoding gate"
+  ],
+  "scope_note": "Static harness infrastructure only. A shared model is promoted only after real per-sample slice-metrics files pass check_slice_non_inferiority.py; this report does not claim any candidate was trained or promoted."
+}

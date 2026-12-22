@@ -1,0 +1,62 @@
+{
+  "all_passed": true,
+  "gpu_backend": "vulkan:0 (AMD Radeon RX 6600)",
+  "runner": "raon-pokepilot-rust",
+  "runs": [
+    {
+      "battles_seen": 40,
+      "cognitive_calls": 8,
+      "cognitive_fallbacks": 0,
+      "cognitive_hits_live": 8,
+      "cognitive_hits_vulkan": 0,
+      "gpu_infer_ms_total": 35775.53,
+      "in_game_60fps_s": 1799.0,
+      "milestones_completed": 27,
+      "milestones_total": 27,
+      "passed": true,
+      "rng_offset_frames": 0,
+      "run_index": 1,
+      "steps": 9582,
+      "vision_watchdog_triggers": 0,
+      "wall_clock_s": 690.76
+    },
+    {
+      "battles_seen": 30,
+      "cognitive_calls": 7,
+      "cognitive_fallbacks": 0,
+      "cognitive_hits_live": 7,
+      "cognitive_hits_vulkan": 0,
+      "gpu_infer_ms_total": 34721.8,
+      "in_game_60fps_s": 1736.43,
+      "milestones_completed": 27,
+      "milestones_total": 27,
+      "passed": true,
+      "rng_offset_frames": 7,
+      "run_index": 2,
+      "steps": 9023,
+      "vision_watchdog_triggers": 0,
+      "wall_clock_s": 670.99
+    },
+    {
+      "battles_seen": 32,
+      "cognitive_calls": 7,
+      "cognitive_fallbacks": 0,
+      "cognitive_hits_live": 7,
+      "cognitive_hits_vulkan": 0,
+      "gpu_infer_ms_total": 33665.47,
+      "in_game_60fps_s": 1677.08,
+      "milestones_completed": 27,
+      "milestones_total": 27,
+      "passed": true,
+      "rng_offset_frames": 19,
+      "run_index": 3,
+      "steps": 8771,
+      "vision_watchdog_triggers": 0,
+      "wall_clock_s": 634.58
+    }
+  ],
+  "runs_passed": 3,
+  "runs_total": 3,
+  "schema": "track2-speedrun/1",
+  "target_seconds": null
+}

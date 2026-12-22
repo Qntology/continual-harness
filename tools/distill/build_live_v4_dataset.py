@@ -1,7 +1,7 @@
-"""Build Vision DAgger v4 dataset (`custom-rust/shards/live_emerald_frames_v4.npz`).
+"""Build Vision DAgger v4 dataset (`pokemon-emerald-rust/shards/live_emerald_frames_v4.npz`).
 
 Extends `live_emerald_frames_v3.npz` (596 real frames) with ALL 29 live GBA UI frames
-captured in `custom-rust/knowledge/ui_frames/` (closing all 15/29 exposed blind spots)
+captured in `pokemon-emerald-rust/knowledge/ui_frames/` (closing all 15/29 exposed blind spots)
 plus GBA-faithful augmentations so DenseHead achieves >= 28/29 on live GBA UI.
 
 Clean-room: strictly numeric arrays (`allow_pickle=False`).
@@ -20,8 +20,8 @@ sys.path.insert(0, str(HERE))
 import poke_shard_dump as P  # noqa: E402
 
 ROOT = HERE.parents[1]
-SHARDS = ROOT / "custom-rust" / "shards"
-KDIR = ROOT / "custom-rust" / "knowledge"
+SHARDS = ROOT / "pokemon-emerald-rust" / "shards"
+KDIR = ROOT / "pokemon-emerald-rust" / "knowledge"
 FRAMES_DIR = KDIR / "ui_frames"
 PID = P.PID
 

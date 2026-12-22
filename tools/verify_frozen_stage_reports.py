@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "custom-rust" / "reports" / "parallel"
+OUT = ROOT / "pokemon-emerald-rust" / "reports" / "parallel"
 MANIFEST = OUT / "frozen_model_set.json"
 
 

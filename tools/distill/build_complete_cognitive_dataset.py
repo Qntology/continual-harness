@@ -1,4 +1,4 @@
-"""Build 100%-researched Hoenn Cognitive SFT dataset (`custom-rust/shards/hoenn_cognitive_sft.jsonl`).
+"""Build 100%-researched Hoenn Cognitive SFT dataset (`pokemon-emerald-rust/shards/hoenn_cognitive_sft.jsonl`).
 
 Strictly verified:
 - Real Stage 00..09 maps from `stages_master.json` (no fallback!)
@@ -14,8 +14,8 @@ import random
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-KNOW = ROOT / "custom-rust" / "knowledge"
-OUT = ROOT / "custom-rust" / "shards" / "hoenn_cognitive_sft.jsonl"
+KNOW = ROOT / "pokemon-emerald-rust" / "knowledge"
+OUT = ROOT / "pokemon-emerald-rust" / "shards" / "hoenn_cognitive_sft.jsonl"
 SEED = 20260501
 
 GOAL_TYPES = [

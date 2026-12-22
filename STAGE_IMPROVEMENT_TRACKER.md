@@ -19,7 +19,7 @@ runtime or frozen model set. Protocol rules remain in `MANUAL_REVIEW_PROTOCOL.md
 
 | Stage | Start -> Target | Current | Stage % | Official status | Bottleneck / next action |
 |---|---|---:|---:|---|---|
-| stage_01 | 0 -> 1 badge | 0 badges (Mudkip Lv10) | 0.0% | unverified | Stopped at 3-strike no-progress: reached Petalburg City/Route102 then looped Petalburg houses/Oldale without crossing Petalburg -> Route104. Evidence: `custom-rust/reports/postmortems/20261220_0944_stage01_petalburg_route104_exit_loop/`. Next: postmortem/fix Petalburg -> Route104 exit. |
+| stage_01 | 0 -> 1 badge | 0 badges (Mudkip Lv10) | 0.0% | unverified | Stopped at 3-strike no-progress: reached Petalburg City/Route102 then looped Petalburg houses/Oldale without crossing Petalburg -> Route104. Evidence: `pokemon-emerald-rust/reports/postmortems/20261220_0944_stage01_petalburg_route104_exit_loop/`. Next: postmortem/fix Petalburg -> Route104 exit. |
 | stage_02 | 1 -> 2 badges | Stone Badge | 0.0% | unverified | Pending after stage_01 clear. |
 | stage_03 | 2 -> 3 badges | 3 badges | 100.0% | passed (1/9, 11.1%) | Fresh Group A run PASS badges=3 steps=2121 wall=141.4s wd=0 on current manifest `ff81778e...101c0a`; clear count preserved. |
 | stage_04 | 3 -> 4 badges | 3 badges | 0.0% | unverified | Pending Group B. |
@@ -38,7 +38,7 @@ runtime or frozen model set. Protocol rules remain in `MANUAL_REVIEW_PROTOCOL.md
 - **Progress made:** Stage 01 left intro house, obtained Mudkip, visited Route 101/103/102, reached Petalburg City, healed, and leveled Mudkip to Lv10.
 - **Bottleneck:** For 3 consecutive 1-minute reviews stage_01 remained in the Petalburg City/Oldale/Route102 loop; `COG_PLAN` blocked/stall repeatedly selected `ROUTE104` then fell back to `HEAL_AT_CENTER`/`PETALBURGCITYHOUSE1/2`, never crossing Petalburg -> Route 104.
 - **Action:** Stopped immediately under 3-strike rule; saved state/log/trace/snapshot/manifest preserved in
-  `custom-rust/reports/postmortems/20261220_0944_stage01_petalburg_route104_exit_loop/`.
+  `pokemon-emerald-rust/reports/postmortems/20261220_0944_stage01_petalburg_route104_exit_loop/`.
 - **Official progress at stop:** `1/9 (11.1%)` (`stage_03` preserved); stage_01 0.0%.
 
 ## Change log
@@ -47,7 +47,7 @@ runtime or frozen model set. Protocol rules remain in `MANUAL_REVIEW_PROTOCOL.md
 
 - **Observed:** Group A `stage_01` and `stage_02` spent 3+ consecutive 1-minute reviews revisiting
   known Littleroot/Petalburg houses without new badges, party levels, or quest flags.
-- **Evidence:** `custom-rust/reports/postmortems/20261220_0745_group_A_stage01_stage02_repeat_houses/`
+- **Evidence:** `pokemon-emerald-rust/reports/postmortems/20261220_0745_group_A_stage01_stage02_repeat_houses/`
 - **Generic fix applied:**
   - Exclude pending-object maps with `visit_counts >= 3` from cognitive `GOTO_MAP` candidates
     unless they are an arena retreat or have a fresh open frontier.
@@ -64,7 +64,7 @@ runtime or frozen model set. Protocol rules remain in `MANUAL_REVIEW_PROTOCOL.md
   (`WalkTile (0,15) <-> (4,12)`) with unchanged `STALL_DIAG`; `stage_01` returned to
   Littleroot/Oldale houses; `stage_02` wandered Petalburg/Oldale/Route 102/104 without a new
   badge, party level, or quest flag.
-- **Evidence:** `custom-rust/reports/postmortems/20261220_0811_group_A_stage03_gym_stall_stage01_02_wander/`
+- **Evidence:** `pokemon-emerald-rust/reports/postmortems/20261220_0811_group_A_stage03_gym_stall_stage01_02_wander/`
   - `stage_01.log`, `stage_02.log`, `stage_03.log`, traces, saved states, snapshot, manifests.
 - **Root causes found (generic):**
   1. **Runtime NPC object reader fell back to a noisy IWRAM coordinate scan** because
@@ -81,11 +81,11 @@ runtime or frozen model set. Protocol rules remain in `MANUAL_REVIEW_PROTOCOL.md
     filter, hide-flag filtering, trainer_type read).
   - `utils/mapping/porymap_json_builder.py`: fallback `local_id = index + 1` when map JSON has no
     explicit local_id, matching runtime ObjectEventTemplate localId.
-  - `custom-rust/crates/pp-app/src/world_nav.rs`: exclude visited dead-end rooms (no unvisited
+  - `pokemon-emerald-rust/crates/pp-app/src/world_nav.rs`: exclude visited dead-end rooms (no unvisited
     neighbor, no fresh pending objects, no unfinished arena, no open frontier) from cognitive
     `GOTO_MAP` candidates; regression test
     `rank_cognitive_candidates_excludes_visited_dead_end_rooms`.
-  - `custom-rust/crates/pp-app/src/pilot.rs`: only allow `model_indoor_policy` local override
+  - `pokemon-emerald-rust/crates/pp-app/src/pilot.rs`: only allow `model_indoor_policy` local override
     when SDS has no active goal (`goal_opt.is_none()`); SDS owns goal-directed indoor movement.
 - **Validation so far:**
   - `cargo test -p pp-app` debug: 150/150 passed.

@@ -1,18 +1,18 @@
 """Full-Game (Stage 00-09) 3-Tier Split & Live Fly-Mode Empirical Audit.
 
 Cross-checks ALL four evidence sources BEFORE SDS refactoring:
-  1. Live mGBA Fly-Mode Captures (custom-rust/knowledge/09_fly_live_captures.json)
+  1. Live mGBA Fly-Mode Captures (pokemon-emerald-rust/knowledge/09_fly_live_captures.json)
      evaluated through real v4 Vision (PokeVisionStudent + GemmaDensePatchHead) & CaptureGuard.
   2. Complete 518-map Porymap walkability BFS (connected components, split-zone maps,
      Group 0x18 MapLocation/porymap_state resolution gaps, Gyms vs Trainer Dungeons, small rooms).
   3. Script/Puzzle/HM Database (08_complete_scripts_quests_hms_puzzles.json) vs current
      L0 mechanics (CaptureGuard, HM field use, puzzles, 4-move replace, multichoice scroll).
-  4. L3 Vulkan JEV Dataset (custom-rust/shards/hoenn_jev_dataset.jsonl, 320 scenarios) vs
+  4. L3 Vulkan JEV Dataset (pokemon-emerald-rust/shards/hoenn_jev_dataset.jsonl, 320 scenarios) vs
      all 217 yes/no + 14 engine yes/no + 156 multichoice prompts + Stage 00-09 macro jumps.
 
 Outputs:
-  - custom-rust/knowledge/09_fly_3tier_audit.json
-  - custom-rust/knowledge/09_fly_3tier_audit.md
+  - pokemon-emerald-rust/knowledge/09_fly_3tier_audit.json
+  - pokemon-emerald-rust/knowledge/09_fly_3tier_audit.md
 """
 from __future__ import annotations
 
@@ -48,9 +48,9 @@ from utils.mapping.pokeemerald_parser import PokeemeraldLayoutParser  # noqa: E4
 import distill_poke_vision_student as DV  # noqa: E402
 import shard_io as S  # noqa: E402
 
-KDIR = ROOT / "custom-rust" / "knowledge"
-MODELS = ROOT / "custom-rust" / "models"
-SHARDS = ROOT / "custom-rust" / "shards"
+KDIR = ROOT / "pokemon-emerald-rust" / "knowledge"
+MODELS = ROOT / "pokemon-emerald-rust" / "models"
+SHARDS = ROOT / "pokemon-emerald-rust" / "shards"
 PORYMAP_ROOT = ROOT / "pokemon_env" / "porymap"
 MAPS_DIR = PORYMAP_ROOT / "data" / "maps"
 
@@ -361,8 +361,8 @@ def audit_l3_jev_coverage(scripts_db: dict) -> dict:
     yn_story_covered = sum(1 for y in yn_story if (y.get("text", "").strip()[:110] in jev_dlgs or y.get("text", "").strip() in jev_dlgs or canon_key(y.get("map", "")) in jev_maps))
     mc_story_covered = sum(1 for m in mc_story if canon_key(m.get("map", "")) in jev_maps)
 
-    pilot_src = (ROOT / "custom-rust" / "crates" / "pp-app" / "src" / "pilot.rs").read_text(encoding="utf-8")
-    cog_src = (ROOT / "custom-rust" / "crates" / "pp-app" / "src" / "cognitive.rs").read_text(encoding="utf-8")
+    pilot_src = (ROOT / "pokemon-emerald-rust" / "crates" / "pp-app" / "src" / "pilot.rs").read_text(encoding="utf-8")
+    cog_src = (ROOT / "pokemon-emerald-rust" / "crates" / "pp-app" / "src" / "cognitive.rs").read_text(encoding="utf-8")
 
     return {
         "jev_total_rows": len(jev_rows),
@@ -478,7 +478,7 @@ def main() -> int:
     print("Split-component maps (land / surf):", l0_l2["split_component_maps"]["land_only_count"], "/", l0_l2["split_component_maps"]["even_with_surf_count"])
     print("Non-gym grass multi-trainer:", l0_l2["indoor_multi_trainer_separation"]["non_gyms_with_tall_grass"])
     print("L3 wiring:", l3["rust_runtime_wiring"])
-    print("WROTE: custom-rust/knowledge/09_fly_3tier_audit.{json,md}")
+    print("WROTE: pokemon-emerald-rust/knowledge/09_fly_3tier_audit.{json,md}")
     return 0
 
 

@@ -10,8 +10,8 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
-IN_JSONL = ROOT / "custom-rust" / "shards" / "hoenn_jev_dataset.jsonl"
-OUT_NPZ = ROOT / "custom-rust" / "shards" / "hoenn_jev_cache.npz"
+IN_JSONL = ROOT / "pokemon-emerald-rust" / "shards" / "hoenn_jev_dataset.jsonl"
+OUT_NPZ = ROOT / "pokemon-emerald-rust" / "shards" / "hoenn_jev_cache.npz"
 LOCAL_RAON = Path(r"C:\Users\lp\.cache\raon-1-nano-local")
 
 CATS = ["stages", "yes_no", "multichoice", "hm", "puzzles", "recovery"]
@@ -47,7 +47,7 @@ def pool_option_spans(
 
 
 def pack_from_vulkan() -> int:
-    shards = ROOT / "custom-rust" / "shards"
+    shards = ROOT / "pokemon-emerald-rust" / "shards"
     meta_path = shards / "hoenn_jev_meta.json"
     hq_path = shards / "hoenn_jev_hq.f32"
     ho_path = shards / "hoenn_jev_ho.f32"

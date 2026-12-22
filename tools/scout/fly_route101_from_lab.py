@@ -15,8 +15,8 @@ sys.path.insert(0, str(ROOT / "tools" / "scout"))
 import generate_stage_checkpoints as G  # noqa: E402
 from pokemon_env.emulator import EmeraldEmulator  # noqa: E402
 
-LAB_STATE = ROOT / "custom-rust" / "reports" / "manual" / "stage01_lab" / "lab_exit_door.state"
-OUT_STATE = ROOT / "custom-rust" / "reports" / "manual" / "stage01_lab" / "route101_fly.state"
+LAB_STATE = ROOT / "pokemon-emerald-rust" / "reports" / "manual" / "stage01_lab" / "lab_exit_door.state"
+OUT_STATE = ROOT / "pokemon-emerald-rust" / "reports" / "manual" / "stage01_lab" / "route101_fly.state"
 
 
 def main() -> int:

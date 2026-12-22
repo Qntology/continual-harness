@@ -1,0 +1,501 @@
+{
+  "schema": "frozen-model-set/1",
+  "artifacts": {
+    "pokemon-emerald-rust/models/raon_jev_head.safetensors": {
+      "sha256": "a8355a11a00665dda8114847c8af9a9d687c516e334d4a8921c7960e3a313e3d",
+      "bytes": 7346892
+    },
+    "pokemon-emerald-rust/models/raon_jev_student.safetensors": {
+      "sha256": "5e93b4bd29c281aebe6da6b4523566dcd5bce18c6035eee68f09881871b63b95",
+      "bytes": 4723404
+    },
+    "pokemon-emerald-rust/models/gemma_dense_poke_ui_head.safetensors": {
+      "sha256": "d5d61d00422d082dc357dd749a3c517b8d2a42ec8fb44f05b0cb04bc7f95d90e",
+      "bytes": 23655816
+    },
+    "pokemon-emerald-rust/models/poke_vision_student.safetensors": {
+      "sha256": "1db63bef0f09ae61a68c574b604aff087221866a5cbb5bfaffd4422fdb36567d",
+      "bytes": 3497136
+    },
+    "pokemon-emerald-rust/models/raon_indoor_policy.safetensors": {
+      "sha256": "f9b5d5ef3060af40ca1519f79e15ee5f1af0c1abacdff84e548f817f9cc3a514",
+      "bytes": 3461260
+    },
+    "pokemon-emerald-rust/models/poke_tile_vision.safetensors": {
+      "sha256": "6964c05d7dc7eba3d17b6eaa87b9154662afa8d763bb18c1ebbda9ac3bfc5daf",
+      "bytes": 248976
+    },
+    "pokemon-emerald-rust/models/raon_vision_bridge.safetensors": {
+      "sha256": "9689d89ce7f0b52d505033088c6a4566c59f118b7368265557b50d8a106e86c5",
+      "bytes": 9459160
+    },
+    "pokemon-emerald-rust/models/raon_gemma_metric_head.safetensors": {
+      "sha256": "7634651be3677d694cf4760e8949b1a4b9830035ca1ccd30ee7d858b357a1bce",
+      "bytes": 26046984
+    },
+    "pokemon-emerald-rust/models/raon_text_tap_student.safetensors": {
+      "sha256": "659c221338eac937a229ca15ea14988a3d42c6d3ee613a5f9712e9725c690494",
+      "bytes": 7352784
+    },
+    "pokemon-emerald-rust/target/release/raon-pokepilot.exe": {
+      "sha256": "ab2ae01aaeb4662fe8916665ccc074421e27d9c7de2843c2ce68c8056baa49df",
+      "bytes": 14865920
+    },
+    "server/app.py": {
+      "sha256": "7054f45d31593fbdf8403fc16a80a30332d38bfcf2c30a9ec16cfc542d32dfec",
+      "bytes": 228676
+    },
+    "utils/mapping/porymap_json_builder.py": {
+      "sha256": "c807c49feb5b0afbb2266ab8a4cb75afdaaa59215c798c83abcd27ab9b67c89a",
+      "bytes": 28895
+    },
+    "utils/mapping/porymap_state.py": {
+      "sha256": "39e4724c4640b1c672a474fde647ea5630f6a9d681cdf414f168bb6d56b2eed2",
+      "bytes": 67024
+    },
+    "utils/mapping/ascii_map_loader.py": {
+      "sha256": "e505943f107ef18255c3b0259dafa7f0b6bf6aa95549bd49a88f7064574b2654",
+      "bytes": 21383
+    },
+    "pokemon_env/memory_reader.py": {
+      "sha256": "6dc383efa5818820e86baa052bb674112a3a3ffd1efe45028f0557125e9d186d",
+      "bytes": 246449
+    },
+    "tools/fast_server.py": {
+      "sha256": "f824b40773a1904e2f15913a5bc237b0485dc0c1df49fa319248dd5544c49608",
+      "bytes": 22882
+    },
+    "tools/run_parallel_stages.py": {
+      "sha256": "b18bd68c1caf220bbc3614cb83a7a80824011d44a46db777bb2aacfa3474d4cd",
+      "bytes": 31708
+    },
+    "tools/trace_stage_state.py": {
+      "sha256": "9708d425646a805738e950e8a9447f856e44fde808ad509d2c8bac7bb3d37481",
+      "bytes": 4970
+    },
+    "tools/manual_review_snapshot.py": {
+      "sha256": "ba23fb4ab36117df4bb1f3371d35cbf522d3e02d981dc2554c0a7fe601626d7e",
+      "bytes": 4977
+    }
+  },
+  "reports": {
+    "pokemon-emerald-rust/models/raon_jev_head_report.json": {
+      "schema": "raon-jev-head-report/1",
+      "head_params": 1836545,
+      "student_params": 1180673,
+      "fp16_tensors": 0,
+      "train_samples": 924,
+      "val_samples": 208,
+      "val_top1": 0.9471,
+      "per_category_val_top1": {
+        "stages": 0.9386,
+        "yes_no": 0.9833,
+        "multichoice": 1.0,
+        "hm": 1.0,
+        "puzzles": 1.0,
+        "recovery": 0.7857
+      },
+      "val_ece": 0.0822,
+      "student_val_top1": 0.976,
+      "train_seconds": 414.7,
+      "passed": true
+    },
+    "pokemon-emerald-rust/models/gemma_dense_train_report.json": {
+      "params": 5913600,
+      "val_scene_top1": 0.995049,
+      "val_crop_top1": 0.993907,
+      "val_global_cos": 0.974434,
+      "vha_merge_cos_pool": 0.99999982,
+      "vha_merge_cos_patch": 0.99999976,
+      "vha_singular_value_range": [
+        0.969,
+        1.1368
+      ],
+      "val_watchdog_triggers": 0,
+      "watchdog_bounds": [
+        1.0476956367492676,
+        629.6769409179688
+      ],
+      "fp16_tensors": 0
+    },
+    "pokemon-emerald-rust/models/poke_vision_student_report.json": {
+      "params": 874168,
+      "val_patch_cos": 0.746926,
+      "val_gram_cos": 0.950884,
+      "elapsed_s": 30.84
+    },
+    "pokemon-emerald-rust/models/raon_indoor_policy_report.json": {
+      "schema": "raon-indoor-policy-report/3",
+      "samples": 1132,
+      "core_samples": 623,
+      "funnel_samples": 509,
+      "cleared_samples": 1132,
+      "ood_train_samples": 2148,
+      "ood_val_samples": 283,
+      "unseen_indoor_maps_total": 437,
+      "id_maps": [
+        "EVERGRANDECITYDRAKESROOM",
+        "EVERGRANDECITYGLACIASROOM",
+        "EVERGRANDECITYHALL1",
+        "EVERGRANDECITYHALL2",
+        "EVERGRANDECITYHALL3",
+        "EVERGRANDECITYHALL4",
+        "EVERGRANDECITYHALL5",
+        "EVERGRANDECITYPHOEBESROOM",
+        "EVERGRANDECITYPOKEMONLEAGUE1F",
+        "EVERGRANDECITYSIDNEYSROOM",
+        "FORTREECITYGYM",
+        "LAVARIDGETOWNGYM1F",
+        "LAVARIDGETOWNGYMB1F",
+        "MAUVILLECITYGYM",
+        "MOSSDEEPCITYGYM",
+        "PETALBURGCITYGYM",
+        "SOOTOPOLISCITYGYM1F"
+      ],
+      "n_ood_protos": 17,
+      "ood_cos_thresh": 0.5715,
+      "p01_id_cos": 0.8573,
+      "p99_ood_cos": 0.2857,
+      "id_cos_pass_rate": 1.0,
+      "ood_val_abstain_acc": 1.0,
+      "ood_softmax_only_acc": 1.0,
+      "ood_cos_only_acc": 1.0,
+      "train_samples": 4784,
+      "val_samples": 452,
+      "train_top1": 1.0,
+      "unseen_val_top1": 0.8805,
+      "unseen_val_hi80_acc": 0.9239,
+      "unseen_val_hi80_cov": 0.8717,
+      "all_fit_top1": 1.0,
+      "core_fit_top1": 1.0,
+      "core_conf_ge_0.80": 1.0,
+      "frac_conf_ge_0.80": 1.0,
+      "pert_all_top1": 0.9779,
+      "pert_core_top1": 0.9775,
+      "pert_hi80_acc": 0.9961,
+      "params": 865159,
+      "train_seconds": 120.85,
+      "passed": true
+    },
+    "pokemon-emerald-rust/models/poke_tile_vision_report.json": {
+      "schema": "poke-tile-vision-report/1",
+      "frames_total": 1798,
+      "frames_train": 1529,
+      "frames_val": 269,
+      "params": 61962,
+      "fp16_tensors": 0,
+      "train_top1": 0.9951,
+      "val_top1": 0.9732,
+      "val_walk_vs_block": 0.9759,
+      "val_door_recall": 0.9488,
+      "val_npc_recall": 0.9342,
+      "val_per_class": {
+        ".": {
+          "n": 15178,
+          "recall": 0.9806
+        },
+        "#": {
+          "n": 9791,
+          "recall": 0.9712
+        },
+        "~": {
+          "n": 820,
+          "recall": 0.9171
+        },
+        "W": {
+          "n": 1016,
+          "recall": 0.9567
+        },
+        "D": {
+          "n": 332,
+          "recall": 0.9488
+        },
+        "N": {
+          "n": 380,
+          "recall": 0.9342
+        },
+        "\u2193": {
+          "n": 260,
+          "recall": 0.9423
+        },
+        "\u2190": {
+          "n": 39,
+          "recall": 0.9744
+        },
+        "\u2192": {
+          "n": 38,
+          "recall": 1.0
+        },
+        "*": {
+          "n": 36,
+          "recall": 0.9722
+        }
+      },
+      "class_weights": [
+        0.354,
+        0.354,
+        0.581,
+        0.617,
+        0.801,
+        0.772,
+        0.909,
+        1.723,
+        1.797,
+        2.093
+      ],
+      "train_seconds": 454.17,
+      "passed": true,
+      "dewford_val_frames": 6,
+      "dewford_val_top1": 0.9639,
+      "dewford_val_door_recall": 1.0,
+      "dewford_val_per_class": {
+        ".": {
+          "n": 585,
+          "recall": 0.9607
+        },
+        "#": {
+          "n": 197,
+          "recall": 0.9695
+        },
+        "~": {
+          "n": 0,
+          "recall": 1.0
+        },
+        "W": {
+          "n": 0,
+          "recall": 1.0
+        },
+        "D": {
+          "n": 15,
+          "recall": 1.0
+        },
+        "N": {
+          "n": 7,
+          "recall": 1.0
+        },
+        "\u2193": {
+          "n": 0,
+          "recall": 1.0
+        },
+        "\u2190": {
+          "n": 0,
+          "recall": 1.0
+        },
+        "\u2192": {
+          "n": 0,
+          "recall": 1.0
+        },
+        "*": {
+          "n": 0,
+          "recall": 1.0
+        }
+      },
+      "dewford_hall_val_frames": 2,
+      "dewford_hall_val_top1": 1.0,
+      "dewford_hall_val_per_class": {
+        ".": {
+          "n": 88,
+          "recall": 1.0
+        },
+        "#": {
+          "n": 31,
+          "recall": 1.0
+        },
+        "~": {
+          "n": 0,
+          "recall": 1.0
+        },
+        "W": {
+          "n": 0,
+          "recall": 1.0
+        },
+        "D": {
+          "n": 1,
+          "recall": 1.0
+        },
+        "N": {
+          "n": 7,
+          "recall": 1.0
+        },
+        "\u2193": {
+          "n": 0,
+          "recall": 1.0
+        },
+        "\u2190": {
+          "n": 0,
+          "recall": 1.0
+        },
+        "\u2192": {
+          "n": 0,
+          "recall": 1.0
+        },
+        "*": {
+          "n": 0,
+          "recall": 1.0
+        }
+      },
+      "dewford_gym_val_frames": 48,
+      "dewford_gym_val_top1": 0.9818,
+      "dewford_gym_val_walk_vs_block": 0.983,
+      "dewford_gym_val_per_class": {
+        ".": {
+          "n": 690,
+          "recall": 0.9797
+        },
+        "#": {
+          "n": 987,
+          "recall": 0.9848
+        },
+        "~": {
+          "n": 0,
+          "recall": 1.0
+        },
+        "W": {
+          "n": 0,
+          "recall": 1.0
+        },
+        "D": {
+          "n": 9,
+          "recall": 1.0
+        },
+        "N": {
+          "n": 20,
+          "recall": 0.9
+        },
+        "\u2193": {
+          "n": 0,
+          "recall": 1.0
+        },
+        "\u2190": {
+          "n": 0,
+          "recall": 1.0
+        },
+        "\u2192": {
+          "n": 0,
+          "recall": 1.0
+        },
+        "*": {
+          "n": 0,
+          "recall": 1.0
+        }
+      }
+    },
+    "pokemon-emerald-rust/models/raon_vision_bridge_report.json": {
+      "bridge_params": 2364672,
+      "metric_params": 6511624,
+      "val_text_top1": 0.965385,
+      "val_mm_top1": 0.957692,
+      "val_chrome_misselect_rate": 0.0,
+      "val_polarity_confusion_rate": 0.007692,
+      "vha_merge_cos_min": 0.999999821,
+      "vha_singular_value_range": [
+        0.9295,
+        1.1027
+      ],
+      "val_watchdog_triggers_txt": 0,
+      "val_watchdog_triggers_mm": 0,
+      "watchdog_bounds": [
+        0.5226039290428162,
+        144.27923583984375
+      ],
+      "elapsed_s": 359.25,
+      "fp16_tensors": 0
+    },
+    "pokemon-emerald-rust/models/raon_metric_train_report.json": {
+      "model": "RaonGemmaMetricHead",
+      "base_model": "KRAFTON/Raon-1-nano",
+      "param_count": 6511624,
+      "dtype": "F32",
+      "f16_tensors": 0,
+      "hidden": 2824,
+      "in_dim": 1536,
+      "out_dim": 768,
+      "train_taps": 384,
+      "val_taps": 96,
+      "train_top1_768": 1.0,
+      "val_top1_768": 1.0,
+      "val_top1_mrl256": 1.0,
+      "val_chrome_misselect_rate": 0.0,
+      "val_polarity_confusion_rate": 0.0,
+      "val_mean_cos_pos": 0.9782414436340332,
+      "vha_merge_cos_min": 0.9999998211860657,
+      "vha_singular_value_range": [
+        0.926891458912033,
+        1.1139498485686146
+      ],
+      "watchdog_bounds": [
+        0.6122039556503296,
+        82.54869079589844
+      ],
+      "val_watchdog_triggers": 0,
+      "epochs": 200,
+      "seed": 20260501,
+      "train_seconds": 177.2223961353302,
+      "data": "real Raon-1-nano last-token hidden taps over synthetic text prompts"
+    },
+    "pokemon-emerald-rust/models/raon_tap_student_report.json": {
+      "schema": "raon-tap-student-report/1",
+      "params": 1838080,
+      "fp16_tensors": 0,
+      "train_tap_cosine": 0.99907,
+      "val_tap_cosine": 0.998594,
+      "train_e2e_top1_768": 1.0,
+      "val_e2e_top1_768": 0.973077,
+      "passed": true
+    }
+  },
+  "dataset": {
+    "jev": "pokemon-emerald-rust/shards/hoenn_jev_dataset.jsonl",
+    "ui": "pokemon-emerald-rust/shards/live_emerald_frames_v4.npz",
+    "split_audit": "pokemon-emerald-rust/reports/split_leakage_audit.json"
+  },
+  "runtime": {
+    "turbo": "50x",
+    "slam": false,
+    "jev_advisory_scale": 0.5,
+    "jev_goto_map_macro_target": "stall_blocked_only",
+    "empty_party_dialog_requires_ram_text": true,
+    "empty_party_transient_map_wait": true,
+    "strong_visual_dialog_evidence": "dialog_wait_spinner_score_0.80_bottom_geometry",
+    "post_clock_empty_party_wall_sweep": false,
+    "arrival_warp_tile_cooldown_steps": 12,
+    "trainer_is_not_service_attendant": true,
+    "gym_coord_trigger_tiles": true,
+    "full_object_event_template_reader": true,
+    "dead_end_room_goto_map_exclusion": true,
+    "indoor_policy_requires_no_sds_goal": true,
+    "automatic_watchdog": false,
+    "manual_review_interval_seconds": 60,
+    "manual_review_protocol": "MANUAL_REVIEW_PROTOCOL.md",
+    "progress_percentage_reporting": "official_clear_and_live_run"
+  },
+  "validation_groups": [
+    {
+      "stages": [
+        "stage_01",
+        "stage_02",
+        "stage_03"
+      ],
+      "base_port": 8001,
+      "jev_port": 8765
+    },
+    {
+      "stages": [
+        "stage_04",
+        "stage_05",
+        "stage_06"
+      ],
+      "base_port": 8011,
+      "jev_port": 8766
+    },
+    {
+      "stages": [
+        "stage_07",
+        "stage_08",
+        "stage_09"
+      ],
+      "base_port": 8021,
+      "jev_port": 8767
+    }
+  ]
+}

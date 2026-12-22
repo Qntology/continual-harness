@@ -2,8 +2,8 @@
 
 Clean-room: talks to the running 50x turbo server over loopback HTTP only.
 Outputs strictly numeric arrays (`allow_pickle=False` compatible):
-  - custom-rust/shards/live_emerald_frames_v2.npz
-  - custom-rust/shards/live_emerald_frames_v2_summary.json
+  - pokemon-emerald-rust/shards/live_emerald_frames_v2.npz
+  - pokemon-emerald-rust/shards/live_emerald_frames_v2_summary.json
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ sys.path.insert(0, str(HERE))
 import poke_shard_dump as P  # noqa: E402
 
 ROOT = HERE.parents[1]
-SHARDS = ROOT / "custom-rust" / "shards"
+SHARDS = ROOT / "pokemon-emerald-rust" / "shards"
 PID = P.PID
 
 SPLITS = [

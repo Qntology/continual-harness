@@ -1,0 +1,6 @@
+﻿>>> pokemon-red-rust\target\release\raon-pokepilot.exe red-splits --url http://127.0.0.1:8011 --repo .
+timestamp: 2026-12-22T21:14:04+09:00
+[RUST RED SPLIT 00_init] PASS steps=16 battles=0 in_game_60fps=7.5s wall=0.0s missing=[]
+[RUST RED SPLIT 01_starter] PASS steps=16 battles=0 in_game_60fps=7.5s wall=0.0s missing=[]
+RUST RED SPLITS SUMMARY: 2/2 -> .\pokemon-red-rust\reports\red_rom_benchmark_report.json
+exit_code: 0

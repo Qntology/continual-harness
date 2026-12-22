@@ -1,0 +1,308 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling pp-app v0.1.0 (C:\Users\HP\Documents\GitHub\continual-harness\pokemon-emerald-rust\crates\pp-app)
+warning: unused variable: `is_intra_map`
+    --> crates\pp-app\src\sds_nav.rs:1763:17
+     |
+1763 |                 is_intra_map,
+     |                 ^^^^^^^^^^^^ help: try ignoring the field: `is_intra_map: _`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `comp_uses`
+    --> crates\pp-app\src\sds_nav.rs:1764:17
+     |
+1764 |                 comp_uses,
+     |                 ^^^^^^^^^ help: try ignoring the field: `comp_uses: _`
+
+warning: unused variable: `dest_comp_unvisited`
+    --> crates\pp-app\src\sds_nav.rs:1765:17
+     |
+1765 |                 dest_comp_unvisited,
+     |                 ^^^^^^^^^^^^^^^^^^^ help: try ignoring the field: `dest_comp_unvisited: _`
+
+warning: field `initial` is never read
+  --> crates\pp-app\src\rotating_puzzle.rs:32:9
+   |
+24 | pub struct RotatingPuzzle {
+   |            -------------- field in this struct
+...
+32 |     pub initial: Vec<Tile>,
+   |         ^^^^^^^
+   |
+   = note: `RotatingPuzzle` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `adjacent_to_leader` is never used
+   --> crates\pp-app\src\rotating_puzzle.rs:242:8
+    |
+ 79 | impl RotatingPuzzle {
+    | ------------------- method in this implementation
+...
+242 |     fn adjacent_to_leader(&self, comp: &HashSet<Tile>) -> bool {
+    |        ^^^^^^^^^^^^^^^^^^
+
+warning: `pp-app` (bin "raon-pokepilot" test) generated 5 warnings (run `cargo fix --bin "raon-pokepilot" -p pp-app --tests` to apply 3 suggestions)
+   Compiling pp-bench v0.1.0 (C:\Users\HP\Documents\GitHub\continual-harness\pokemon-emerald-rust\crates\pp-bench)
+   Compiling pp-bridge v0.1.0 (C:\Users\HP\Documents\GitHub\continual-harness\pokemon-emerald-rust\crates\pp-bridge)
+   Compiling pp-runtime v0.1.0 (C:\Users\HP\Documents\GitHub\continual-harness\pokemon-emerald-rust\crates\pp-runtime)
+   Compiling pp-model v0.1.0 (C:\Users\HP\Documents\GitHub\continual-harness\pokemon-emerald-rust\crates\pp-model)
+   Compiling pp-nms v0.1.0 (C:\Users\HP\Documents\GitHub\continual-harness\pokemon-emerald-rust\crates\pp-nms)
+   Compiling pp-vision v0.1.0 (C:\Users\HP\Documents\GitHub\continual-harness\pokemon-emerald-rust\crates\pp-vision)
+   Compiling pp-shard v0.1.0 (C:\Users\HP\Documents\GitHub\continual-harness\pokemon-emerald-rust\crates\pp-shard)
+   Compiling pp-overlay v0.1.0 (C:\Users\HP\Documents\GitHub\continual-harness\pokemon-emerald-rust\crates\pp-overlay)
+   Compiling pp-types v0.1.0 (C:\Users\HP\Documents\GitHub\continual-harness\pokemon-emerald-rust\crates\pp-types)
+    Finished `release` profile [optimized] target(s) in 1m 54s
+     Running unittests src\lib.rs (target\release\deps\pp_app-7b9b19413e95fd60.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (target\release\deps\raon_pokepilot-81d3f448564dfa0e.exe)
+
+running 198 tests
+test cognitive::tests::blocked_event_triggers_and_emits_goto_map_options ... ok
+test cognitive::tests::jev_goto_map_is_advisory_and_never_exports_a_macro_target ... ok
+test cognitive::tests::goto_map_hop_watchdog_extends_on_progress_and_expires_on_stall_or_unreachable ... ok
+test cognitive::tests::cognitive_jev_confidence_produces_continuous_sds_row_bias ... ok
+test cognitive::tests::episode_journal_caps_rings_dedups_and_clears_blocked_hint ... ok
+test cognitive::tests::full_hp_stall_options_hard_mask_heal_at_center ... ok
+test cognitive::tests::milestone_epoch_keeps_goto_map_target_and_restarts_hop_watchdog ... ok
+test cognitive::tests::multi_option_confidence_scales_smoothly_above_uniform ... ok
+test cognitive::tests::trigger_gates_normal_frames_and_fires_on_events ... ok
+test ice_puzzle::tests::cracked_ice_resets_the_count ... ok
+test ice_puzzle::tests::from_map_json_parses_and_rejects_empty ... ok
+test ice_puzzle::tests::next_target_advances_only_when_player_reaches_the_plan_tile ... ok
+test ice_puzzle::tests::stepping_thin_ice_counts_and_unlocks_stairs_at_threshold ... ok
+test jev_vulkan::tests::render_pointer_prompt_matches_python_format_and_closing_quote_offsets ... ok
+test macro_planner::tests::capability_unlock_reopens_hm_gated_maps ... ok
+test macro_planner::tests::large_multiwarp_indoor_arena_exposes_pending_obj ... ok
+test pilot::battle_tests::advance_indoor_memory_state_tracks_truth_and_handles_interrupts_and_jumps ... ok
+test macro_planner::tests::grind_or_detour_does_not_seal_room_edges ... ok
+test macro_planner::tests::bedroom_2f_detects_wall_sweep_before_stairs ... ok
+test pilot::battle_tests::bag_heal_retry_cooldown_scans_all_start_slots_then_backs_off ... ok
+test pilot::battle_tests::battle_anchor_prevents_false_exit_after_wild_encounter_step_and_exits_on_subsequent_move ... ok
+test pilot::battle_tests::battle_heal_needs_a_move_in_between ... ok
+test pilot::battle_tests::capture_guard_allows_dewford_spotlight_blocks_black_fade ... ok
+test pilot::battle_tests::capture_guard_is_exempt_only_when_ram_location_matches_cached_map ... ok
+test pilot::battle_tests::dialog_counters_reset_on_new_page_text_for_multipage_dialog ... ok
+test pilot::battle_tests::door_is_not_judged_while_its_text_box_is_up ... ok
+test pilot::battle_tests::door_prompt_is_accepted_only_right_after_pressing_the_door ... ok
+test pilot::battle_tests::effective_screen_family_rejects_battle_ui_outside_battle ... ok
+test pilot::battle_tests::empty_party_dialog_requires_ram_text ... ok
+test pilot::battle_tests::false_visual_dialog_sidesteps_instead_of_button_spam ... ok
+test pilot::battle_tests::hidden_window_after_talking_is_confirmed_a_bounded_number_of_times ... ok
+test pilot::battle_tests::is_map_pos_out_of_bounds_allows_in_bounds_vertical_drop ... ok
+test pilot::battle_tests::missing_grid_during_a_battle_does_not_mark_the_map_as_gridless ... ok
+test pilot::battle_tests::party_heal_targets_detects_fainted_and_lowest_alive_and_active_battler ... ok
+test pilot::battle_tests::party_stats_uses_whole_party_hp_when_lead_fainted ... ok
+test pilot::battle_tests::party_heal_targets_ignores_fainted_stale_battle_info ... ok
+test pilot::battle_tests::proto_family_maps_battle_bag_heal_to_bag_menu ... ok
+test pilot::battle_tests::refilled_hp_on_the_same_map_is_not_a_lost_battle ... ok
+test pilot::battle_tests::repeated_visual_yes_no_escalates_to_yes ... ok
+test pilot::battle_tests::revive_is_for_the_last_mon_standing ... ok
+test pilot::battle_tests::start_menu_bag_downs_learns_offset_and_uses_remembered_cursor ... ok
+test pilot::battle_tests::select_sidestep_dir_prefers_unvisited_branch_over_revisited_ping_pong ... ok
+test pilot::battle_tests::step_vis_in_battle_rejects_overridden_overworld_score_and_dewford_beach_stays_overworld ... ok
+test pilot::battle_tests::story_opponent_is_adjacent_scripted_character_not_route_trainer ... ok
+test pilot::battle_tests::unbox_false_ui_falls_through_to_sidestep_after_repeated_b ... ok
+test pilot::battle_tests::transition_settle_ignores_weak_visual_only_dialog ... ok
+test pilot::battle_tests::unbox_reset_streak_persists_until_player_moves ... ok
+test pilot::battle_tests::vis_in_battle_hysteresis_rejects_single_frame_glitch_and_self_heals ... ok
+test pilot::battle_tests::vision_battle_helper_distinguishes_overworld_bag_from_battle ... ok
+test pilot::battle_tests::visual_only_ui_does_not_suppress_stuck_counter ... ok
+test pilot::battle_tests::visual_yes_no_and_bright_editor_layouts_are_generic ... ok
+test pilot::battle_tests::warp_settle_done_waits_for_dark_fade_and_post_arrival_stability ... ok
+test pilot::battle_tests::warp_ui_evidence_requires_ram_dialog_text ... ok
+test rotating_gate::tests::fortree_initial_orientations_from_temp_vars ... ok
+test rotating_gate::tests::fortree_up_from_4_19_is_blocked_but_left_rotates_gate2 ... ok
+test rotating_puzzle::tests::blocked_switches_for_plan_excludes_target_and_player_tile ... ok
+test rotating_puzzle::tests::from_map_json_parses_rotating_tiles ... ok
+test rotating_puzzle::tests::from_map_json_rejects_tile_range_without_switches ... ok
+test rotating_puzzle::tests::press_moves_statues_along_their_arrow ... ok
+test rotating_puzzle::tests::solver_returns_switch_sequence_and_observe_applies_it ... ok
+test sds_nav::axis1_arena_tests::battle_arbiter_escapes_wild_and_switches_to_fight_when_blocked ... ok
+test sds_nav::axis1_arena_tests::entry_warp_cooldown_skips_only_the_arrival_warp_not_a_nearby_warp ... ok
+test sds_nav::axis1_arena_tests::first_visit_does_not_uturn_over_entry_border_before_meeting_characters ... ok
+test sds_nav::axis1_arena_tests::indoor_live_visual_npc_beats_nearby_empty_frontier_before_npc_leaves ... ok
+test sds_nav::axis1_arena_tests::fresh_indoor_frontier_beats_visited_entry_backtrack_even_at_long_corridor ... ok
+test sds_nav::axis1_arena_tests::live_visual_npc_on_walked_floor_is_not_skipped_by_walked_on_filter ... ok
+test sds_nav::axis1_arena_tests::maze_goes_back_for_the_passage_never_used ... ok
+test sds_nav::axis1_arena_tests::menu_arbiter_breaks_nested_menu_cycle_and_resets_after_dialog ... ok
+test sds_nav::axis1_arena_tests::menu_arbiter_rejects_same_map_walk_false_positive ... ok
+test sds_nav::axis1_arena_tests::open_frontier_macro_target_beats_new_route_frontiers_to_finish_hub ... ok
+test sds_nav::axis1_arena_tests::open_frontier_maps_pulls_navigation_and_cognitive_tier1 ... ok
+test sds_nav::axis1_arena_tests::row0_heal_discover_skips_retreated_arena_and_picks_unvisited_town_door ... ok
+test sds_nav::axis1_arena_tests::row0_heal_inside_arena_without_reachable_hub_exits_to_town_over_npc_and_frontier ... ok
+test sds_nav::axis1_arena_tests::row0_heal_inspects_unmapped_non_arena_building_before_exiting_or_taking_stairs ... ok
+test sds_nav::axis1_arena_tests::sds_arena_ignores_external_macro_and_ghost_object_at_player ... ok
+test sds_nav::axis1_arena_tests::sds_arena_prefers_floor_trigger_over_outside_exit ... ok
+test sds_nav::axis1_arena_tests::sds_arena_prefers_unvisited_component_portal_over_revisited_portal ... ok
+test sds_nav::axis1_arena_tests::sds_bipartite_displacement_never_picks_strictly_dominated_column ... ok
+test sds_nav::axis1_arena_tests::sds_floor_trigger_never_drops_to_none_after_many_uses ... ok
+test sds_nav::axis1_arena_tests::sds_frontier_decays_and_exhausts_on_revisited_void_edge ... ok
+test sds_nav::axis1_arena_tests::sds_frontier_skips_warp_doormats_and_phantom_tiles_behind_warps ... ok
+test sds_nav::axis1_arena_tests::sds_interfloor_arena_portal_switches_away_from_revisited_portal ... ok
+test pilot::battle_tests::best_move_slot_never_falls_back_to_zero_pp_slot_when_only_status_move_has_pp ... ok
+test sds_nav::axis1_arena_tests::sds_selects_frontier_on_partially_observed_slam_map ... ok
+test sds_nav::axis1_arena_tests::sds_puzzle_tiles_keeps_player_inside_zero_trainer_room ... ok
+test sds_nav::axis1_arena_tests::sds_service_facility_prefers_unvisited_north_door_over_south_exit ... ok
+test sds_nav::axis1_arena_tests::sds_service_facility_prefers_visited_north_door_when_forward_goal_exists ... ok
+test sds_nav::axis1_arena_tests::split_map_anti_uturn_avoids_entry_and_same_component_loop_exits ... ok
+test dex_db::tests::loads_rom_pokedex_moves_and_item_pockets ... ok
+test sds_nav::axis1_arena_tests::stale_macro_target_yields_to_local_and_open_frontier_maps_while_urgent_macro_retains_priority ... ok
+test pilot::battle_tests::best_move_slot_rotates_away_from_stale_blocked_slot ... ok
+test pilot::battle_tests::double_battle_does_not_pick_ally_hitting_spread_move ... ok
+test sds_nav::axis1_arena_tests::walking_over_the_template_tile_does_not_erase_a_patrolling_character ... ok
+test sds_nav::tests::arena_return_only_for_retreat_maps_not_locked_gym ... ok
+test sds_nav::tests::brendans_house_2f_with_objects_sweeps_north_wall_before_stairs ... ok
+test sds_nav::tests::facility_partial_matrix_excludes_other_rows_before_centering ... ok
+test sds_nav::tests::continuous_heal_urgency_hysteresis_and_instant_service_exit ... ok
+test sds_nav::tests::continuous_passthrough_attenuation_and_blocking_obj_utility ... ok
+test pilot::battle_tests::arena_stab_move_beats_non_stab_when_foe_unknown ... ok
+test sds_nav::axis1_arena_tests::forest_far_door_beats_advice_to_walk_back ... ok
+test sds_nav::axis1_arena_tests::town_hub_finishes_fresh_local_frontiers_before_border_exit ... ok
+test sds_nav::tests::ledger_discounts_zero_progress_loop_edges_automatically ... ok
+test sds_nav::tests::macro_directed_choice_is_exempt_from_no_progress_ledger ... ok
+test sds_nav::tests::menu_arbiter_refreshes_epoch_after_stalled_exhaustion_to_retry_unlocked_cancel ... ok
+test sds_nav::tests::menu_arbiter_discounts_rejected_cancel_and_discovers_required_slot ... ok
+test sds_nav::tests::pokemon_center_npc_blocking_nurse_tile_keeps_ground_service_and_hides_2f_stairs ... ok
+test sds_nav::tests::menu_arbiter_submits_text_entry_only_after_every_other_action_failed ... ok
+test sds_nav::tests::outdoor_non_leaf_npc_damped_below_frontier_while_indoor_leaf_preserved ... ok
+test sds_nav::axis1_arena_tests::single_exit_double_doormat_and_experience_arena_sweep_interior_npc_over_exit ... ok
+test sds_nav::tests::large_enclosed_hub_skips_room_sweep_and_row5_macro_yields_row4 ... ok
+test sds_nav::tests::split_component_ledger_isolates_route104_south_and_north ... ok
+test sds_nav::tests::row5_macro_prefers_closer_reachable_warp_to_same_destination ... ok
+test sds_nav::tests::rustboro_low_hp_prefers_local_unvisited_town_building_then_local_center ... ok
+test sds_nav::tests::split_map_bridges_through_dungeon_and_global_unvis_beats_visited_pend ... ok
+test sds_nav::tests::sweep_room_hm_obstacle_and_wall_clock_win_purely_via_sds ... ok
+test sds_nav::tests::ready_arena_beats_unvisited_town_buildings_and_non_arena_macro ... ok
+test sds_nav::tests::unvisited_frontier_entry_edge_beats_visited_epoch_backtrack ... ok
+test world_nav::axis1_live_ram_tests::active_interact_goal_drops_when_moving_npc_vacates_tile ... ok
+test sds_nav::tests::wall_sweep_skips_warp_tiles_and_post_starter_house_returns_none ... ok
+test world_nav::axis1_live_ram_tests::astar_path_field_allows_doorway_mat_adjacent_to_border_door_goal ... ok
+test world_nav::axis1_live_ram_tests::astar_path_field_avoids_unlisted_door_tiles_from_shifted_border_warps ... ok
+test world_nav::axis1_live_ram_tests::astar_path_field_blocks_intermediate_warp_tiles ... ok
+test world_nav::axis1_live_ram_tests::build_indoor_policy_prompt_from_vision_emits_15x9_tokens ... ok
+test world_nav::axis1_live_ram_tests::clearable_blockers_include_stale_object_tiles ... ok
+test world_nav::axis1_live_ram_tests::cur_map_has_frontier_ignores_warp_tiles_and_tiles_behind_warps ... ok
+test world_nav::axis1_live_ram_tests::diagonal_ghost_warp_suppressed_and_unexplored_oscillation_blocked ... ok
+test world_nav::axis1_live_ram_tests::from_json_drops_non_triggerable_warp_events ... ok
+test world_nav::axis1_live_ram_tests::epoch_reset_skipped_when_current_map_has_frontier_and_preserves_current_interacted_keys ... ok
+test world_nav::axis1_live_ram_tests::lab_runtime_ghost_does_not_seal_exit_but_stationary_npc_still_blocks ... ok
+test world_nav::axis1_live_ram_tests::indoor_zero_progress_exits_suppress_locked_room_until_epoch_while_battle_preserves_gym ... ok
+test world_nav::axis1_live_ram_tests::live_map_from_json_and_visual_map_parse_grid_warps_objects_and_puzzles ... ok
+test world_nav::axis1_live_ram_tests::observe_component_tracks_portal_dest_and_special_triggers ... ok
+test world_nav::axis1_live_ram_tests::mark_false_oob_permanently_suppresses_phantom_border_edge ... ok
+test world_nav::axis1_live_ram_tests::observe_frame_dark_room_seals_cardinal_void_and_clears_transient_ghost ... ok
+test world_nav::axis1_live_ram_tests::observe_map_keeps_intra_map_warps_in_non_service_rooms ... ok
+test world_nav::axis1_live_ram_tests::observe_map_service_facility_keeps_north_door_hides_mid_room_warp ... ok
+test world_nav::axis1_live_ram_tests::record_bump_rejects_unconfirmed_false_warp_after_two_bumps_and_preserves_confirmed_warp ... ok
+test world_nav::axis1_live_ram_tests::plan_next_goal_sds_unfinished_arena_exit_yields_to_new_frontier ... ok
+test world_nav::axis1_live_ram_tests::record_transition_doormat_down_never_snaps_south_void_warp ... ok
+test world_nav::axis1_live_ram_tests::record_transition_doormat_exit_seals_unwalked_ahead_cell ... ok
+test world_nav::axis1_live_ram_tests::record_transition_door_warp_at_y4_never_misclassified_as_seamless_border ... ok
+test world_nav::axis1_live_ram_tests::record_transition_scripted_non_move_teleport_skips_phantom_warp ... ok
+test world_nav::axis1_live_ram_tests::resolve_warp_tile_handles_horizontal_staircase ... ok
+test world_nav::axis1_live_ram_tests::resolve_warp_tile_pushes_down_when_player_stands_on_boxed_exit_mat ... ok
+test world_nav::axis1_live_ram_tests::resolve_warp_tile_snaps_boxed_door_to_adjacent_door_mat ... ok
+test world_nav::axis1_live_ram_tests::rotating_plan_detour_uses_walkable_closure_not_raw_cell ... ok
+test world_nav::axis1_live_ram_tests::script_barriers_survive_map_scoped_retain_when_reapplied ... ok
+test world_nav::axis1_live_ram_tests::rotating_puzzle_press_clears_stale_bump_obstacles ... ok
+test world_nav::axis1_live_ram_tests::service_counter_detected_even_when_attendant_marked_visual_live_npc ... ok
+test world_nav::axis1_live_ram_tests::shop_counter_rejects_false_runtime_object_on_wall_tile ... ok
+test world_nav::axis1_live_ram_tests::slam_padded_minor_cottage_clears_and_reopens_on_milestone_epoch ... ok
+test sds_nav::tests::whiteout_recovery_goes_directly_to_gym_and_stays_inside_gym_for_boss ... ok
+test world_nav::axis1_live_ram_tests::visual_slam_cardinal_observation_resists_oblique_spotlight_rim_overwrite ... ok
+test world_nav::axis1_live_ram_tests::symmetric_oscillation_reject_penalizes_both_directions_and_clears_leaf_room ... ok
+test world_nav::axis1_live_ram_tests::visual_slam_clear_bumps_near_unboxes_bumped_neighbors_preserving_visual_walls ... ok
+test world_nav::axis1_live_ram_tests::visual_slam_detects_pokecenter_and_pokemart_from_visual_geometry ... ok
+test world_nav::axis1_live_ram_tests::visual_slam_fl6_21_lit_cells_skips_dim_rim_floors ... ok
+test world_nav::axis1_live_ram_tests::visual_slam_grows_grid_at_native_origin_and_discovers_warp_and_border ... ok
+test world_nav::axis1_live_ram_tests::visual_slam_marks_batched_straight_line_intermediate_tiles_walked ... ok
+test world_nav::axis1_live_ram_tests::visual_slam_live_npcs_detects_moving_npc_on_walked_floor_and_clears_when_gone ... ok
+test world_nav::axis1_live_ram_tests::visual_slam_raw_doors_prefers_floor_adjacent_entrance_over_upper_awning ... ok
+test world_nav::axis1_live_ram_tests::visual_slam_live_npcs_detects_adjacent_north_occlusion_on_known_floor ... ok
+test world_nav::axis1_live_ram_tests::visual_slam_preserves_unknown_frontier_in_dark_spotlight_room ... ok
+test world_nav::axis1_live_ram_tests::visual_slam_record_transition_handles_multi_step_border_overshoot ... ok
+test sds_nav::tests::town_spawn_at_south_border_stays_in_town_for_buildings_instead_of_uturning ... ok
+test world_nav::axis1_live_ram_tests::visual_slam_rollback_recent_at_erases_battle_transition_stamp ... ok
+test world_nav::axis1_live_ram_tests::visual_slam_skips_dark_spotlight_penumbra_rim_hallucinations ... ok
+test world_nav::warp_tests_2::arriving_through_a_door_clears_its_blocked_mark ... ok
+test world_nav::warp_tests_2::discovered_map_keys_and_rank_include_unvisited_warp_destinations_in_tier1 ... ok
+test world_nav::warp_tests_2::finished_training_reopens_the_arena_that_was_lost_twice ... ok
+test world_nav::warp_tests_2::map_transition_blocks_arrival_return_warp_tile_during_entry_cooldown ... ok
+test world_nav::warp_tests_2::mark_interacted_preserves_blocked_edge_when_other_exits_remain_open ... ok
+test world_nav::warp_tests_2::milestone_epoch_reopens_previously_visited_story_room_for_cognitive_planning ... ok
+test world_nav::connection_offset_tests::offset_border_targets_connected_overlap_not_map_midpoint ... ok
+test world_nav::warp_tests_2::numeric_walking_loop_is_recognised_as_a_patrol ... ok
+test world_nav::warp_tests_2::multi_map_cycle_clears_blocked_edges_after_12_transitions ... ok
+test world_nav::warp_tests_2::oscillation_clears_non_arena_pending_object_maps ... ok
+test world_nav::warp_tests_2::rank_cognitive_candidates_excludes_stale_repeated_pending_rooms ... ok
+test world_nav::warp_tests_2::rank_cognitive_candidates_excludes_visited_dead_end_rooms ... ok
+test world_nav::warp_tests_2::rank_cognitive_candidates_prefers_frontier_over_distant_alphabetical ... ok
+test world_nav::warp_tests_2::rank_cognitive_candidates_reserves_distant_unvisited_border ... ok
+test world_nav::warp_tests_2::resolve_warp_tile_bottom_exit_never_pushes_sideways ... ok
+test world_nav::warp_tests_2::resolve_warp_tile_north_s_pad_pushes_down ... ok
+test world_nav::warp_tests_2::resolve_warp_tile_south_s_pad_pushes_up ... ok
+test world_nav::warp_tests_2::resume_goes_to_the_right_half_of_a_route_cut_by_a_forest ... ok
+test world_nav::warp_tests_2::rock_with_numeric_movement_type_still_closes_the_corridor ... ok
+test world_nav::warp_tests_2::slam_discovers_door_and_border_while_leaving_rank_clean ... ok
+test world_nav::warp_tests_2::split_map_observe_merges_edges_across_components ... ok
+test world_nav::warp_tests_2::trainer_behind_counter_geometry_is_not_a_service_attendant ... ok
+test world_nav::warp_tests_2::untried_exit_is_judged_per_door_even_when_both_lead_to_the_same_route ... ok
+test world_nav::warp_tests_2::wild_battle_forgets_only_the_step_it_interrupted ... ok
+test world_nav::warp_tests_2::unreachable_character_is_given_up_even_when_battles_reset_the_attempt_count ... ok
+test sds_nav::axis1_arena_tests::rematch_door_beats_an_older_advice_to_travel_away ... ok
+test sds_nav::axis1_arena_tests::rematch_door_is_not_buried_by_the_losses_that_caused_it ... ok
+test pilot::battle_tests::menu_scope_separates_start_pokenav_and_match_call ... ok
+test pilot::battle_tests::eval_frame_all_56_ui_frames_preserve_battle_and_prevent_dialog_overworld_false_battle ... ok
+test world_nav::decision_canary_tests::sds_top1_goal_flip_count_is_zero ... ok
+test cognitive::tests::unreachable_url_falls_back_gracefully_without_panicking ... ok
+
+test result: ok. 198 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.05s
+
+     Running unittests src\lib.rs (target\release\deps\pp_bench-2db2d0fc0663471c.exe)
+
+running 5 tests
+test synth::tests::scroll_boundary_creates_partial_rows ... ok
+test util::tests::iso_format_and_rng_determinism ... ok
+test synth::tests::every_screen_generates_and_trap_is_the_attractive_slot ... ok
+test bootstrap::tests::clear_improvement_is_superior_and_noise_is_not ... ok
+test pathfinding_mini::tests::astar_matches_bfs_on_synthetic_maps ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (target\release\deps\pp_bench-de71bb1983508830.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\release\deps\pp_bridge-90532c3164b11795.exe)
+
+running 6 tests
+test tx::tests::new_generation_cancels_in_flight_actions ... ok
+test tx::tests::visible_change_completes_and_no_change_expected_completes ... ok
+test tx::tests::queue_drain_alone_is_not_success ... ok
+test trace::tests::roundtrip_and_replay ... FAILED
+test mock_server::tests::strict_buttons_and_websocket_frames ... ok
+test mock_server::tests::health_frame_action_and_invisible_wall ... ok
+
+failures:
+
+---- trace::tests::roundtrip_and_replay stdout ----
+
+thread 'trace::tests::roundtrip_and_replay' (8992) panicked at crates\pp-bridge\src\trace.rs:78:49:
+called `Result::unwrap()` on an `Err` value: 액세스가 거부되었습니다. (os error 5)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    trace::tests::roundtrip_and_replay
+
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+error: test failed, to rerun pass `-p pp-bridge --lib`

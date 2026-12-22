@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT_DIR = ROOT / "custom-rust" / "reports" / "parallel"
+OUT_DIR = ROOT / "pokemon-emerald-rust" / "reports" / "parallel"
 
 
 def last_state_and_actions(stage: str) -> tuple[dict | None, list[dict]]:

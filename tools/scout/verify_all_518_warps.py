@@ -57,7 +57,7 @@ def resolve_warp_tile(grid: list[str], w: int, h: int, wx: int, wy: int):
 
 
 def main() -> int:
-    atlas = json.loads((ROOT / "custom-rust" / "knowledge" / "02_world_atlas_518.json").read_text(encoding="utf-8"))
+    atlas = json.loads((ROOT / "pokemon-emerald-rust" / "knowledge" / "02_world_atlas_518.json").read_text(encoding="utf-8"))
     pory_root = ROOT / "pokemon_env" / "porymap"
     total_maps = 0
     total_warps = 0

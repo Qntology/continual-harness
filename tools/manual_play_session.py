@@ -1,6 +1,6 @@
 """Manual developer play with synchronized RAM/UI/map/action evidence.
 
-This is development-only tooling. It writes to custom-rust/reports/manual/<session>/
+This is development-only tooling. It writes to pokemon-emerald-rust/reports/manual/<session>/
 and never writes the harness stage traces under reports/parallel/.
 """
 from __future__ import annotations
@@ -19,7 +19,7 @@ from PIL import Image
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_OUT = ROOT / "custom-rust" / "reports" / "manual"
+DEFAULT_OUT = ROOT / "pokemon-emerald-rust" / "reports" / "manual"
 
 
 def get_json(base: str, path: str, timeout: float = 5.0) -> dict[str, Any]:
@@ -74,8 +74,8 @@ class UIClassifier:
         import shard_io as S
 
         self.DV, self.P, self.S = DV, P, S
-        models = ROOT / "custom-rust" / "models"
-        shards = ROOT / "custom-rust" / "shards"
+        models = ROOT / "pokemon-emerald-rust" / "models"
+        shards = ROOT / "pokemon-emerald-rust" / "shards"
         self.student = DV.PokeVisionStudent()
         wsd = S.read_safetensors_f32(models / "poke_vision_student.safetensors")
         self.student.load_state_dict(

@@ -14,7 +14,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-CUSTOM = ROOT / "custom-rust"
+CUSTOM = ROOT / "pokemon-emerald-rust"
 MODELS = CUSTOM / "models"
 SHARDS = CUSTOM / "shards"
 REPORTS = CUSTOM / "reports"

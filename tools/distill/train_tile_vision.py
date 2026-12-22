@@ -1,7 +1,7 @@
 """Train GpuTileVisionNet (~61.7K F32 params): 15x9 Emerald tile grid -> 10 semantic tile classes.
 
-Input : custom-rust/shards/tile_vision_dataset.npz
-Output: custom-rust/models/poke_tile_vision.safetensors + poke_tile_vision_report.json
+Input : pokemon-emerald-rust/shards/tile_vision_dataset.npz
+Output: pokemon-emerald-rust/models/poke_tile_vision.safetensors + poke_tile_vision_report.json
 """
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ from safetensors.torch import save_file
 from torch import nn
 
 ROOT = Path(__file__).resolve().parents[2]
-DATA_PATH = ROOT / "custom-rust" / "shards" / "tile_vision_dataset.npz"
-MODELS = ROOT / "custom-rust" / "models"
+DATA_PATH = ROOT / "pokemon-emerald-rust" / "shards" / "tile_vision_dataset.npz"
+MODELS = ROOT / "pokemon-emerald-rust" / "models"
 
 GH, GW, CELLS = 9, 15, 135
 IN_DIM, HID, N_CLS = 192, 128, 10

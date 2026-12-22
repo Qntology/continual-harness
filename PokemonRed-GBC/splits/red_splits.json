@@ -1,0 +1,18 @@
+{
+  "schema": "red-splits-manifest/1",
+  "game": "red",
+  "splits": [
+    {
+      "name": "00_init",
+      "state": "PokemonRed-GBC/splits/00_init/00_init.state",
+      "required": ["GAME_RUNNING", "PALLET_TOWN", "OAKS_LAB", "STARTER_OBTAINED"],
+      "max_iters": 3200
+    },
+    {
+      "name": "01_starter",
+      "state": "PokemonRed-GBC/splits/01_starter/01_starter.state",
+      "required": ["ROUTE_1", "VIRIDIAN_CITY", "ROUTE_2", "VIRIDIAN_FOREST", "PEWTER_CITY", "PEWTER_GYM", "BOULDER_BADGE"],
+      "max_iters": 3200
+    }
+  ]
+}

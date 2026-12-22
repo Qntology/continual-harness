@@ -3,9 +3,9 @@ from offline EmbeddingGemma-2 teacher targets (`gemma2_vision_teacher.npz`).
 
 ZERO EmbeddingGemma-2 weights are included in any exported .safetensors file.
 Exports F32-only:
-  - custom-rust/models/poke_vision_student.safetensors
-  - custom-rust/models/gemma_dense_poke_ui_head.safetensors (5,913,600 params, VHA absorbed in FP64)
-  - custom-rust/shards/ui_vision_dataset.npz (updated with student_taps & new EmbeddingGemma-2 protos)
+  - pokemon-emerald-rust/models/poke_vision_student.safetensors
+  - pokemon-emerald-rust/models/gemma_dense_poke_ui_head.safetensors (5,913,600 params, VHA absorbed in FP64)
+  - pokemon-emerald-rust/shards/ui_vision_dataset.npz (updated with student_taps & new EmbeddingGemma-2 protos)
 """
 from __future__ import annotations
 
@@ -32,8 +32,8 @@ import shard_io as S  # noqa: E402
 from torch_optim_utils import AdamWNoLerp  # noqa: E402
 
 ROOT = HERE.parents[1]
-SHARDS = ROOT / "custom-rust" / "shards"
-MODELS = ROOT / "custom-rust" / "models"
+SHARDS = ROOT / "pokemon-emerald-rust" / "shards"
+MODELS = ROOT / "pokemon-emerald-rust" / "models"
 DEVICE = torch.device("cpu")
 
 

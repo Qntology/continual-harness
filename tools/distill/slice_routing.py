@@ -144,7 +144,7 @@ def bind_adapters(
         {"schema": "slice-adapter-artifacts/1", "artifacts": [
           {"component": "indoor_policy", "topology": "T3_cross_testimony",
            "adapter_id": "indoor_policy@T3_cross_testimony",
-           "path": "custom-rust/models/indoor_policy_T3.safetensors",
+           "path": "pokemon-emerald-rust/models/indoor_policy_T3.safetensors",
            "sha256": "<hex>"}
         ]}
 
@@ -216,14 +216,14 @@ def _self_test() -> int:
         "failures": [],
         "thresholds": {"floor": -0.02, "false_ui_slack": 0.005, "seed": 20260501},
     }
-    shared = decide("indoor_policy", base, "custom-rust/models/raon_indoor_policy.safetensors")
+    shared = decide("indoor_policy", base, "pokemon-emerald-rust/models/raon_indoor_policy.safetensors")
     assert shared["mode"] == "shared" and shared["by_topology"] == {}
     assert validate_router(shared) == []
 
     reg = dict(base)
     reg["verdict"] = "regressed"
     reg["failures"] = [{"slice": "gym_switch_barrier", "reason": "slice regressed"}]
-    d = decide("indoor_policy", reg, "custom-rust/models/raon_indoor_policy.safetensors")
+    d = decide("indoor_policy", reg, "pokemon-emerald-rust/models/raon_indoor_policy.safetensors")
     assert d["mode"] == "per_slice_required"
     assert d["required_topologies"] == ["T3_cross_testimony"], d["required_topologies"]
     assert d["by_topology"]["T3_cross_testimony"]["adapter_id"] == (
@@ -232,7 +232,7 @@ def _self_test() -> int:
     assert "stage" not in json.dumps(list(d["by_topology"])).lower()
     # Artifact must still be assigned before the router is valid (fail closed).
     assert any("artifact not assigned" in p for p in validate_router(d))
-    d["by_topology"]["T3_cross_testimony"]["artifact"] = "custom-rust/models/indoor_T3.safetensors"
+    d["by_topology"]["T3_cross_testimony"]["artifact"] = "pokemon-emerald-rust/models/indoor_T3.safetensors"
     assert validate_router(d) == []
 
     # Artifact binding: a real file with a matching hash is accepted; a bad

@@ -20,8 +20,8 @@ import poke_shard_dump as P  # noqa: E402
 import shard_io as S  # noqa: E402
 
 ROOT = HERE.parents[1]
-MODELS = ROOT / "custom-rust" / "models"
-SHARDS = ROOT / "custom-rust" / "shards"
+MODELS = ROOT / "pokemon-emerald-rust" / "models"
+SHARDS = ROOT / "pokemon-emerald-rust" / "shards"
 
 
 def http_json(url: str, data: dict | None = None) -> dict:

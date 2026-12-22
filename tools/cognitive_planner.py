@@ -54,7 +54,7 @@ class JevPlannerEngine:
 
         self.stage_hints: dict[int, str] = {}
         if self.rag:
-            st_path = ROOT / "custom-rust" / "knowledge" / "05_stages" / "stages_master.json"
+            st_path = ROOT / "pokemon-emerald-rust" / "knowledge" / "05_stages" / "stages_master.json"
             if st_path.exists():
                 for idx, st in enumerate(json.loads(st_path.read_text(encoding="utf-8"))):
                     cc = st.get("clear_conditions", [])
@@ -157,7 +157,7 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=8009)
     ap.add_argument("--rag", choices=["off", "on"], default="off")
     ap.add_argument("--model", type=Path, default=Path(r"C:\Users\lp\.cache\raon-1-nano-local"))
-    ap.add_argument("--jev-head", type=Path, default=ROOT / "custom-rust" / "models" / "raon_jev_head.safetensors")
+    ap.add_argument("--jev-head", type=Path, default=ROOT / "pokemon-emerald-rust" / "models" / "raon_jev_head.safetensors")
     a = ap.parse_args()
 
     engine = JevPlannerEngine(a.model, a.jev_head, rag=(a.rag == "on"))

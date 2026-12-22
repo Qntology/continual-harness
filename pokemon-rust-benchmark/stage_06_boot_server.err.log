@@ -1,0 +1,2 @@
+WARNING:utils.data_persistence.llm_logger:⚠️  LLM Logger initialized WITHOUT cumulative metrics - starting fresh
+UserWarning: Using SDL2 binaries from pysdl2-dll 2.32.10

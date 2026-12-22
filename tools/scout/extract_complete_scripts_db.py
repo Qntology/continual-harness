@@ -1,8 +1,8 @@
 """Extract 100% complete Hoenn scripts, Yes/No, Multichoice, Flags, HM Learnsets (rom.gba), and Gym/Dungeon Puzzles.
 
 Outputs:
-  - custom-rust/knowledge/08_complete_scripts_quests_hms_puzzles.json
-  - custom-rust/knowledge/08_complete_scripts_quests_hms_puzzles.md
+  - pokemon-emerald-rust/knowledge/08_complete_scripts_quests_hms_puzzles.json
+  - pokemon-emerald-rust/knowledge/08_complete_scripts_quests_hms_puzzles.md
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 ROM_PATH = ROOT / "rom.gba"
 MAPS_DIR = ROOT / "pokemon_env" / "porymap" / "data" / "maps"
-KNOW = ROOT / "custom-rust" / "knowledge"
+KNOW = ROOT / "pokemon-emerald-rust" / "knowledge"
 
 HM_NAMES = [
     ("HM01", "CUT"),

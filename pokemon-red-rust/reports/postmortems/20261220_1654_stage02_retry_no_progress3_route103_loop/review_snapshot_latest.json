@@ -1,0 +1,138 @@
+﻿{
+  "stage_02": {
+    "state": {
+      "location": "ROUTE 103",
+      "position": {
+        "x": 8,
+        "y": 21
+      },
+      "step_number": 4411,
+      "badges": [
+        "Stone"
+      ],
+      "party": [
+        {
+          "species": "Combusken",
+          "level": 22,
+          "hp": 67,
+          "max_hp": 67
+        }
+      ],
+      "money": 3228,
+      "dialog": "",
+      "in_battle": false,
+      "progress": {
+        "badges_obtained": 1,
+        "badge_names": [
+          "Stone"
+        ],
+        "party_size": 1,
+        "has_pokedex": true,
+        "is_champion": false,
+        "visited_locations": [
+          "visited_littleroot",
+          "visited_oldale",
+          "visited_petalburg",
+          "visited_rustboro"
+        ],
+        "littleroot_intro_state": 7,
+        "littleroot_town_state": 4,
+        "clock_set": true,
+        "flags": {
+          "badge_01": true,
+          "badge_02": false,
+          "badge_03": false,
+          "badge_04": false,
+          "badge_05": false,
+          "badge_06": false,
+          "badge_07": false,
+          "badge_08": false,
+          "visited_littleroot": true,
+          "visited_oldale": true,
+          "visited_dewford": false,
+          "visited_lavaridge": false,
+          "visited_fallarbor": false,
+          "visited_verdanturf": false,
+          "visited_pacifidlog": false,
+          "visited_petalburg": true,
+          "visited_slateport": false,
+          "visited_mauville": false,
+          "visited_rustboro": true,
+          "visited_fortree": false,
+          "visited_lilycove": false,
+          "visited_mossdeep": false,
+          "visited_sootopolis": false,
+          "visited_ever_grande": false,
+          "is_champion": false,
+          "has_pokedex": true
+        },
+        "party_levels": [
+          22
+        ],
+        "party_species": [
+          "Combusken"
+        ]
+      }
+    },
+    "action_count": 4295,
+    "recent_actions": [
+      {
+        "source": "model_nav_edge",
+        "button": "UP",
+        "count": 15
+      },
+      {
+        "source": "model_nav_edge",
+        "button": "LEFT",
+        "count": 11
+      },
+      {
+        "source": "model_explore_a",
+        "button": "A",
+        "count": 9
+      },
+      {
+        "source": "model_explore_sidestep",
+        "button": "RIGHT",
+        "count": 3
+      },
+      {
+        "source": "model_nav_edge",
+        "button": "DOWN",
+        "count": 1
+      },
+      {
+        "source": "model_warp_push",
+        "button": "UP",
+        "count": 1
+      }
+    ],
+    "log_hits": [
+      "[SDS_CANDS map=ROUTE103 n=0 border=[] blocked_edges=0 macro=None]",
+      "[SDS_EMPTY map=ROUTE103 pos=(11, 21) dims=80x22 objs=13 obj_walked=1 obj_interacted=0 obj_tried=26 obj_hit=0 edges=1 eff_blk=0 virtual=0 blocked_moves=0 visited_heat=1146 warps=1]",
+      "[SDS_CANDS map=ROUTE103 n=0 border=[] blocked_edges=0 macro=None]",
+      "[SDS_CANDS map=ROUTE103 n=1 border=[\"ROUTE103->border:down:OLDALETOWN|path=3\"] blocked_edges=0 macro=None]",
+      "[SDS_PICK map=ROUTE103 win_r=4 key=ROUTE103->border:down:OLDALETOWN top1=0.010 top2=0.000 n=1 macro=None]"
+    ],
+    "progress_pct": 0.0
+  },
+  "progress_pct": {
+    "official_clear_pct": 22.2,
+    "live_run_pct": 22.2,
+    "verified_clear_stages": [
+      "stage_01",
+      "stage_03"
+    ],
+    "stages": {
+      "stage_01": 100.0,
+      "stage_02": 0.0,
+      "stage_03": 100.0,
+      "stage_04": 0.0,
+      "stage_05": 0.0,
+      "stage_06": 0.0,
+      "stage_07": 0.0,
+      "stage_08": 0.0,
+      "stage_09": 0.0
+    }
+  }
+}

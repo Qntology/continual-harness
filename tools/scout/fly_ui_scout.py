@@ -6,9 +6,9 @@ UI screen state, PLUS evaluates our current v3 vision model on every captured sc
 expose any remaining vision blind spots BEFORE distillation!
 
 Outputs:
-  - custom-rust/knowledge/ui_frames/*.png
-  - custom-rust/knowledge/06_ui_states_fly_scout.json
-  - custom-rust/knowledge/06_ui_states_fly_scout.md
+  - pokemon-emerald-rust/knowledge/ui_frames/*.png
+  - pokemon-emerald-rust/knowledge/06_ui_states_fly_scout.json
+  - pokemon-emerald-rust/knowledge/06_ui_states_fly_scout.md
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT))
 
 from pokemon_env.emulator import EmeraldEmulator  # noqa: E402
 
-OUT_DIR = ROOT / "custom-rust" / "knowledge"
+OUT_DIR = ROOT / "pokemon-emerald-rust" / "knowledge"
 FRAMES_DIR = OUT_DIR / "ui_frames"
 ROM_PATH = ROOT / "Emerald-GBAdvance" / "rom.gba"
 SPLITS_DIR = ROOT / "Emerald-GBAdvance" / "splits"

@@ -3,8 +3,8 @@
 Parses every map.json, scripts.inc, layout map.bin, and tileset metatile_attributes.bin directly.
 
 Outputs:
-  - custom-rust/knowledge/02_world_atlas_518.json
-  - custom-rust/knowledge/03_obstacles_npcs_exceptions.md
+  - pokemon-emerald-rust/knowledge/02_world_atlas_518.json
+  - pokemon-emerald-rust/knowledge/03_obstacles_npcs_exceptions.md
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ from utils.mapping.pokeemerald_parser import PokeemeraldLayoutParser  # noqa: E4
 
 PORYMAP_ROOT = ROOT / "pokemon_env" / "porymap"
 MAPS_DIR = PORYMAP_ROOT / "data" / "maps"
-OUT_DIR = ROOT / "custom-rust" / "knowledge"
+OUT_DIR = ROOT / "pokemon-emerald-rust" / "knowledge"
 
 HM_STATIC_KEYWORDS = {
     "CUTTABLE_TREE": "HM01_CUT",

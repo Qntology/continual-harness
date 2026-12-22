@@ -1,10 +1,10 @@
 param(
     [int]$Epochs = 30,
-    [string]$LiveFrames = "custom-rust/shards/live_emerald_frames_v4.npz",
+    [string]$LiveFrames = "pokemon-emerald-rust/shards/live_emerald_frames_v4.npz",
     [string]$InitHead = "",
     [double]$HeadLr = 0.001,
-    [string]$LogOut = "custom-rust/reports/ui_gpu_train.log",
-    [string]$ErrOut = "custom-rust/reports/ui_gpu_train.err"
+    [string]$LogOut = "pokemon-emerald-rust/reports/ui_gpu_train.log",
+    [string]$ErrOut = "pokemon-emerald-rust/reports/ui_gpu_train.err"
 )
 
 $ErrorActionPreference = "Stop"

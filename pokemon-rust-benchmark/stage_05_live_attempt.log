@@ -1,0 +1,41 @@
+﻿=== STAGE 05 LIVE PREREQUISITE ATTEMPT ===
+timestamp: 2026-12-22T21:13:34+09:00
+cwd: C:\Users\HP\Documents\GitHub\continual-harness
+
+>>> .venv\Scripts\python.exe tools\run_red_benchmark.py --check
+[check] ROM      : MISSING C:\Users\HP\Documents\GitHub\continual-harness\PokemonRed-GBC\pokered.gbc
+[check] manifest : OK C:\Users\HP\Documents\GitHub\continual-harness\PokemonRed-GBC\splits\red_splits.json
+[check] binary   : OK C:\Users\HP\Documents\GitHub\continual-harness\pokemon-red-rust\target\release\raon-pokepilot.exe
+[check] splits   : 00_init, 01_starter
+exit_code: 2
+
+>>> .venv\Scripts\python.exe tools\run_red_benchmark.py
+
+PREREQUISITE FAILURE:
+  - ROM missing: PokemonRed-GBC/pokered.gbc
+    The supplied 'Pokemon Red GBC.zip' contains ONLY pokered.ips (an IPS patch)
+    and README.txt -- no playable ROM.  Apply it to a clean US Pokemon Red/Blue
+    ROM that you own:
+      python tools/apply_red_ips.py --rom <clean-us-pokemon-red.gb>
+[check] ROM      : MISSING C:\Users\HP\Documents\GitHub\continual-harness\PokemonRed-GBC\pokered.gbc
+[check] manifest : OK C:\Users\HP\Documents\GitHub\continual-harness\PokemonRed-GBC\splits\red_splits.json
+[check] binary   : OK C:\Users\HP\Documents\GitHub\continual-harness\pokemon-red-rust\target\release\raon-pokepilot.exe
+[check] splits   : 00_init, 01_starter
+exit_code: 2
+
+RESULT: live Red benchmark blocked - PokemonRed-GBC/pokered.gbc missing (Pokemon Red GBC.zip contains only pokered.ips + README).
+
+=== DIRECT RED SERVER START ATTEMPT ===
+env: PYTHONUTF8=1 PYTHONIOENCODING=utf-8 GAME_TYPE=red PYTHONPATH=<repo>
+>>> .venv\Scripts\python.exe -m server.app --game red --port 8010 --no-ocr  (waited 15s; process exited on its own)
+Game type: red
+🔄 Checkpoint loading enabled by default - will restore LLM metrics from cumulative_metrics.json if available
+Starting Fixed Simple Pokemon Emerald Server
+📁 Run data directory: run_data\run_20261222_211335
+📁 Legacy run directory (deprecated): .pokeagent_cache\run_20261222_211335
+Server mode - headless operation, display handled by client
+OCR dialogue detection disabled
+Press Ctrl+C to stop
+Failed to initialize emulator: ROM not found at PokemonRed-GBC/pokered.gbc
+Failed to initialize emulator
+LIVE BLOCKER: Failed to initialize emulator: ROM not found at PokemonRed-GBC/pokered.gbc

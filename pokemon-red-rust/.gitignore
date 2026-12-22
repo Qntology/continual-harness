@@ -1,0 +1,7 @@
+target/
+shards/gemma2_vision_teacher.npz
+shards/ui_vision_dataset.npz
+shards/live_emerald_frames_v2.npz
+shards/live_vision_pooled_v2.npz
+shards/live_dump_v2/
+reports/parity/

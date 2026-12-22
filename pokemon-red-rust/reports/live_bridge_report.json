@@ -1,0 +1,17 @@
+{
+  "schema": "live-bridge/1",
+  "endpoint": "http://127.0.0.1:8000",
+  "ws_ok": true,
+  "ws_frame_payload_len": 10195,
+  "location": "PETALBURG CITY",
+  "pos_before": {
+    "x": 15,
+    "y": 9
+  },
+  "pos_after_LEFT": {
+    "x": 14,
+    "y": 9
+  },
+  "moved": true,
+  "passed": true
+}

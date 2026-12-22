@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-20T15:30:00+09:00",
+  "stage": "stage_02",
+  "signature": "rusturf_tunnel_exit_loop_after_grunt_win_wild_battle_interrupt",
+  "layer": "planning_sds",
+  "trigger": "no_progress_3: reviews #7 (15:21:05, step 4743), #8 (15:22:41, step 5698), #9 (15:24:51, step 6871) all no strict progress; decision stop_group",
+  "evidence": [
+    "pokemon-emerald-rust/reports/postmortems/20261220_1525_stage02_rusturf_tunnel_after_grunt_loop/review_snapshot_latest.json",
+    "pokemon-emerald-rust/reports/postmortems/20261220_1525_stage02_rusturf_tunnel_after_grunt_loop/stage_02_trace.jsonl",
+    "pokemon-emerald-rust/reports/postmortems/20261220_1525_stage02_rusturf_tunnel_after_grunt_loop/stage_02.log",
+    "pokemon-emerald-rust/reports/postmortems/20261220_1525_stage02_rusturf_tunnel_after_grunt_loop/stage_02.state",
+    "pokemon-emerald-rust/reports/postmortems/20261220_1525_stage02_rusturf_tunnel_after_grunt_loop/manual_reviews.jsonl",
+    "pokemon-emerald-rust/reports/postmortems/20261220_1525_stage02_rusturf_tunnel_after_grunt_loop/frozen_model_set.json"
+  ],
+  "hypothesis": "After winning the grunt battle (money 3180->3400, grunt removed) and the HM gate fix (rock goals gone), stage_02 re-enters Rusturf Tunnel ALT at 4738 and stays until 6871. Goal is TraverseEdge ROUTE116@4,10 (exit warp) with stuck=3 iters=600-720; 182 battle states (wild encounters). After arrival the player only reached (4,10) once (entry); at 6062 it reached (4,6) -> wild battle 6063-6126 -> after battle it retreats to (4,5)/(5,5)/(7,5)... right again, never descending (4,7)..(4,10). Goal also flips to Interact (25,5) obj:25,4 (Wanda).",
+  "reproduction": [
+    "fast_server on 8102 --load-state pokemon-emerald-rust/reports/postmortems/20261220_1525_stage02_rusturf_tunnel_after_grunt_loop/stage_02.state",
+    "PP_NAV_DEBUG=1 raon-pokepilot.exe stage-run ... --max-iters 600 --target-badges 2"
+  ],
+  "reproduction_result": "pending (not yet replayed)",
+  "fix": [],
+  "tests": {"debug": "not run (no change)", "release": "not run (no change)", "pp_model": "not run (no change)", "replay": "pending"},
+  "binary_sha256": "ab2ae01aaeb4662fe8916665ccc074421e27d9c7de2843c2ce68c8056baa49df",
+  "manifest_sha256": "b6f25919fb28d422ff58f0fdfc32178794c6e0c80fcb17c1a9a46b55d7f6c7ec",
+  "counts_reset": false,
+  "validation_result": "pending",
+  "follow_up": [
+    "Replay from the stop state with PP_NAV_DEBUG + tracer: inspect goals around (4,6) before/after the wild battle.",
+    "Check whether battle-exit resets the goal and whether blocked_moves/virtual obstacles after a wild battle block the descent.",
+    "Fix owning layer; re-freeze; restart Track R Group A."
+  ]
+}
