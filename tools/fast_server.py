@@ -11,6 +11,7 @@ v4 improvements over v3:
 """
 import io
 import json
+import os
 import threading
 import time as _real_time
 
@@ -405,12 +406,46 @@ _JSON_MAP_CACHE = {}
 _orig_build_json_map = _pjb.build_json_map_for_llm
 
 
+def _close_false_floor(json_map):
+    """Draw solid tiles as walls.
+
+    The shared formatter picks the symbol from the tile behaviour alone, so a
+    cave wall (behaviour CAVE, collision 1) came out as floor: about 9,000 cells
+    on 100 maps. Only '.' with a set collision bit changes; doors, ledges, water,
+    grass and object markers keep their symbols.
+    """
+    raw = json_map.get("raw_tiles")
+    if not raw:
+        return json_map
+
+    def fix(rows):
+        if len(rows) != len(raw):
+            return rows
+        out = []
+        for row, tiles in zip(rows, raw):
+            out.append([
+                "#" if c == "." and x < len(tiles) and tiles[x][2] else c
+                for x, c in enumerate(row)
+            ])
+        return out
+
+    if isinstance(json_map.get("ascii"), str):
+        json_map["ascii"] = "\n".join("".join(r) for r in fix(json_map["ascii"].split("\n")))
+    if isinstance(json_map.get("grid"), list):
+        json_map["grid"] = [
+            r if isinstance(old, list) else "".join(r)
+            for old, r in zip(json_map["grid"], fix(json_map["grid"]))
+        ]
+    return json_map
+
+
 def _cached_build_json_map_for_llm(map_name, pokeemerald_root, badge_count=0, *args, **kwargs):
     key = (str(map_name), str(pokeemerald_root), int(badge_count or 0))
     cached = _JSON_MAP_CACHE.get(key)
     if cached is None:
         cached = _orig_build_json_map(map_name, pokeemerald_root, badge_count=badge_count, *args, **kwargs)
         if cached is not None:
+            cached = _close_false_floor(dict(cached))
             _JSON_MAP_CACHE[key] = cached
     if cached is None:
         return None
@@ -539,6 +574,45 @@ def _synced_invalidate_map_cache(self, clear_buffer_address=True):
 
 _pe_mr.PokemonEmeraldReader.invalidate_map_cache = _synced_invalidate_map_cache
 
+# The map-buffer search walks all 32 KB of IWRAM in Python and runs about four
+# times per state request. The header sits at a fixed address, so remember where
+# the full scan found the preferred buffer and re-check that slot first with the
+# scan's own acceptance test. Anything unexpected falls back to the full scan.
+# PP_MAP_SLOT_HINT=0 disables the hint.
+_PREFERRED_MAP_PTR = 0x02032318
+_MAP_SLOT_HINT = os.environ.get("PP_MAP_SLOT_HINT", "1") != "0"
+_orig_find_map_buffer = _pe_mr.PokemonEmeraldReader._find_map_buffer_addresses
+
+
+def _map_header_at(reader, addr):
+    width, height = reader._read_u32(addr), reader._read_u32(addr + 4)
+    if 10 <= width <= 200 and 10 <= height <= 200 and reader._read_u32(addr + 8) == _PREFERRED_MAP_PTR:
+        return width, height
+    return None
+
+
+def _hinted_find_map_buffer(self):
+    slot = getattr(self, "_map_header_slot", None) if _MAP_SLOT_HINT else None
+    if slot is not None:
+        try:
+            dims = _map_header_at(self, slot)
+        except Exception:
+            dims = None
+        if dims is not None:
+            self._map_buffer_addr = _PREFERRED_MAP_PTR
+            self._map_width, self._map_height = dims
+            return True
+    found = _orig_find_map_buffer(self)
+    if _MAP_SLOT_HINT and slot is None and found and self._map_buffer_addr == _PREFERRED_MAP_PTR:
+        for addr in range(0x03000000, 0x03000000 + 0x8000 - 12, 4):
+            if _map_header_at(self, addr) is not None:
+                self._map_header_slot = addr
+                break
+    return found
+
+
+_pe_mr.PokemonEmeraldReader._find_map_buffer_addresses = _hinted_find_map_buffer
+
 _orig_read_map = _pe_mr.PokemonEmeraldReader.read_map
 
 
@@ -573,6 +647,59 @@ def _synced_get_all_metatile_behaviors(self):
 
 
 _pe_mr.PokemonEmeraldReader.get_all_metatile_behaviors = _synced_get_all_metatile_behaviors
+
+# The upstream reader reports party slot 0 as the active battler. After a switch
+# that is the fainted lead, so the pilot saw "active HP 0" for the rest of the
+# fight: it reopened the party menu every turn and skipped heals. gBattleMons
+# follows gBattlersCount (0x0202406C) and holds the mon that is really out.
+_G_BATTLE_MONS = 0x02024084
+_BATTLE_MON_LEVEL, _BATTLE_MON_MAX_HP = 0x2A, 0x2C
+_orig_battle_info = _pe_mr.PokemonEmeraldReader.read_comprehensive_battle_info
+
+
+def _pick_active_mon(party, species, level, max_hp):
+    """The one party mon that matches the battler on the field, or None."""
+    hits = [
+        m
+        for m in party or []
+        if (m.species_id, m.level, m.max_hp) == (species, level, max_hp)
+    ]
+    return hits[0] if len(hits) == 1 else None
+
+
+def _active_battle_info(self):
+    info = _orig_battle_info(self)
+    shown = (info or {}).get("player_pokemon")
+    if not shown:
+        return info
+    try:
+        species = self._read_u16(_G_BATTLE_MONS)
+        level = self._read_u8(_G_BATTLE_MONS + _BATTLE_MON_LEVEL)
+        max_hp = self._read_u16(_G_BATTLE_MONS + _BATTLE_MON_MAX_HP)
+        if (level, max_hp) == (shown["level"], shown["max_hp"]):
+            return info
+        mon = _pick_active_mon(self.read_party_pokemon(), species, level, max_hp)
+    except Exception:
+        return info
+    if mon is None:
+        return info
+    info["player_pokemon"] = {
+        "species": mon.species_name,
+        "nickname": mon.nickname or mon.species_name,
+        "level": mon.level,
+        "current_hp": mon.current_hp,
+        "max_hp": mon.max_hp,
+        "hp_percentage": round(mon.current_hp / mon.max_hp * 100, 1) if mon.max_hp else 0,
+        "status": mon.status.get_status_name() if mon.status else "Normal",
+        "types": [t.name for t in (mon.type1, mon.type2) if t],
+        "moves": mon.moves,
+        "move_pp": mon.move_pp,
+        "is_fainted": mon.current_hp == 0,
+    }
+    return info
+
+
+_pe_mr.PokemonEmeraldReader.read_comprehensive_battle_info = _active_battle_info
 
 _orig_get_state = _pe_emu.EmeraldEmulator.get_comprehensive_state
 

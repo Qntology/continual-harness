@@ -38,20 +38,20 @@
       "bytes": 7352784
     },
     "custom-rust/target/release/raon-pokepilot.exe": {
-      "sha256": "a23129f05877c1bb759ca448ce772043511b027f40603ae56edace2c6a429cc1",
-      "bytes": 15024128
+      "sha256": "b84c1de67813c81b53839024e9cb273e8b965ea01e7551843b4a791789f7002d",
+      "bytes": 15083008
     },
     "server/app.py": {
       "sha256": "950b4f75a23911aba5eeb675f9f2e462f2996362da14c45f0d82720d177bfa2b",
       "bytes": 228828
     },
     "utils/mapping/porymap_json_builder.py": {
-      "sha256": "6f158f83654402e40bcb4ed9f2007966c0d103e204544ca8136142b149671a46",
-      "bytes": 40966
+      "sha256": "797024f0c2b8efaecdf5be168b59c0d405eca6358296a55d93df2bb0465f1504",
+      "bytes": 42292
     },
     "utils/mapping/porymap_state.py": {
-      "sha256": "4d06985ba040695c0a32a58248c5be6b06170e9a54b379c9f34022db6b18b2a9",
-      "bytes": 67479
+      "sha256": "64c12e8d5cf5b6c519c8909cc5a9ff51a8baae574950c46e8e694eb0b8739713",
+      "bytes": 67673
     },
     "utils/mapping/ascii_map_loader.py": {
       "sha256": "e9e9f6f89194ba358b78191ccaf600461ce9f54981725b3e61b6db4f2dbde864",
@@ -62,8 +62,8 @@
       "bytes": 247492
     },
     "tools/fast_server.py": {
-      "sha256": "f824b40773a1904e2f15913a5bc237b0485dc0c1df49fa319248dd5544c49608",
-      "bytes": 22882
+      "sha256": "e489d936245086a63b208739553f1263a1766764f73207b450499e366cfb8d89",
+      "bytes": 28498
     },
     "tools/run_parallel_stages.py": {
       "sha256": "c2e06801478eb4cdd4e0ee075c9f79fdcceadabfe0212d5eed38f330d7a9fe62",

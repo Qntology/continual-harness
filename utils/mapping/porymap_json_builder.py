@@ -13,6 +13,7 @@ The JSON structure includes:
 - Dimensions and metadata
 """
 
+import re
 import sys
 import json
 import copy
@@ -50,6 +51,33 @@ SCRIPTED_DOOR_MAPS = frozenset({
     "EverGrandeCity_DrakesRoom",
     "EverGrandeCity_ChampionsRoom",
 })
+
+_SCRIPTED_DOOR_RE = re.compile(r"^\s*setmetatile\s+(\d+)\s*,\s*(\d+)\s*,\s*(\w+)", re.M)
+
+
+@lru_cache(maxsize=None)
+def scripted_door_tiles(pokeemerald_root: Path, map_name: str) -> frozenset:
+    """Tiles that the map's own script turns into a door or room entrance.
+
+    The static layout shows such a door closed (behavior NORMAL), so the
+    behavior check alone would drop a warp the player can use later.
+    """
+    folder = Path(pokeemerald_root) / "data" / "maps" / map_name
+    try:
+        text = (folder / "scripts.inc").read_text(encoding="utf-8", errors="replace")
+        signs = json.loads((folder / "map.json").read_text(encoding="utf-8")).get("bg_events") or []
+    except (OSError, ValueError):
+        return frozenset()
+    entrances = {
+        (int(x), int(y))
+        for x, y, tile in _SCRIPTED_DOOR_RE.findall(text)
+        if "RoomEntrance" in tile
+    }
+    # A sign on the warp tile itself whose script runs `warpdoor`: pressing A
+    # opens the door and moves the player.
+    if re.search(r"^\s*warpdoor\s", text, re.M):
+        entrances |= {(s["x"], s["y"]) for s in signs if s.get("type") == "sign"}
+    return frozenset(entrances)
 
 
 def tile_to_symbol(tile_tuple: Tuple[int, Any, int, int], location_name: str = "") -> str:
@@ -352,7 +380,9 @@ def build_json_map(map_name: str, pokeemerald_root: Path,
             has_offset = bool(
                 override and (override.get('offset_x') or override.get('offset_y'))
             )
-            if map_name in SCRIPTED_DOOR_MAPS:
+            if map_name in SCRIPTED_DOOR_MAPS or (
+                original_warp_x, original_warp_y
+            ) in scripted_door_tiles(pokeemerald_root, map_name):
                 triggerable = True
             elif not has_offset and layout_beh_metatiles is not None:
                 beh = layout_beh_metatiles[original_warp_y][original_warp_x][1]

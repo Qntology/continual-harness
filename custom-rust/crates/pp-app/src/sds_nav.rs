@@ -54,7 +54,15 @@ pub struct SdsNavState {
     pub last_topology: Option<NavTopology>,
     /// How often each candidate key was selected (tie rotation).
     pub pick_counts: std::collections::HashMap<String, u32>,
+    /// Arena passages by arrival: passage walked through -> passages reachable
+    /// from where it lets out. Ledges make this differ per arrival, so a map or
+    /// component key is too coarse.
+    pub arena_reach: std::collections::HashMap<String, std::collections::BTreeSet<String>>,
 }
+
+/// An arena passage picked this often without ever letting the player through
+/// is treated as shut.
+const MAX_PASSAGE_PICKS: u32 = 4;
 
 impl Default for SdsNavState {
     fn default() -> Self {
@@ -81,6 +89,7 @@ impl SdsNavState {
             last_map_has_fresh_frontier: None,
             last_topology: None,
             pick_counts: std::collections::HashMap::new(),
+            arena_reach: std::collections::HashMap::new(),
         }
     }
 
@@ -92,6 +101,7 @@ impl SdsNavState {
         self.last_map_has_fresh_frontier = None;
         self.last_topology = None;
         self.pick_counts.clear();
+        self.arena_reach.clear();
     }
 
     pub fn record_selected(&mut self, scope_primary: String, cand_key: String) {
@@ -110,6 +120,36 @@ impl SdsNavState {
             cand_key,
             macro_directed,
         });
+    }
+
+    fn is_untried_passage(&self, edge: &str) -> bool {
+        !self.arena_reach.contains_key(edge) && self.pick_count(edge) < MAX_PASSAGE_PICKS
+    }
+
+    /// Passage to take now, out of `here` (nearest first), on the shortest known
+    /// way to one that was never used. `None` once everything known was tried.
+    fn hop_to_untried_passage(
+        &self,
+        here: &[&str],
+        blocked: &std::collections::HashSet<String>,
+    ) -> Option<String> {
+        if let Some(e) = here.iter().find(|e| self.is_untried_passage(e)) {
+            return Some(e.to_string());
+        }
+        let mut seen: HashSet<&str> = here.iter().copied().collect();
+        let mut q: VecDeque<(&str, &str)> = here.iter().map(|e| (*e, *e)).collect();
+        while let Some((edge, hop)) = q.pop_front() {
+            for next in self.arena_reach.get(edge).into_iter().flatten() {
+                if blocked.contains(next) || !seen.insert(next) {
+                    continue;
+                }
+                if self.is_untried_passage(next) {
+                    return Some(hop.to_string());
+                }
+                q.push_back((next, hop));
+            }
+        }
+        None
     }
 
     pub fn pick_count(&self, cand_key: &str) -> u32 {
@@ -171,6 +211,9 @@ pub enum MenuAction {
     CancelB,
     ConfirmBurst,
     WrapUp,
+    /// `Start` then `A`: leaves a text-entry keyboard, where `B` only erases and
+    /// `A` only types. Lowest prior, so other menus are tried the usual way first.
+    SubmitStart,
     Slot(usize),
 }
 
@@ -335,6 +378,9 @@ impl SdsMenuArbiter {
         actions.push(MenuAction::WrapUp);
         keys.push("wrap_up".to_string());
         priors.push(0.48f32);
+        actions.push(MenuAction::SubmitStart);
+        keys.push("submit_start".to_string());
+        priors.push(0.44f32);
 
         for attempt in 0..2 {
             let mut row = Vec::with_capacity(keys.len());
@@ -817,8 +863,13 @@ fn enumerate_candidates(
         }
         let is_live_npc = o.movement_type == "VISUAL_LIVE_NPC";
         // Skip hidden static templates on previously traversed tiles, but never drop a currently observed live NPC
+        // A patrol leaves its template tile, so walking over that tile says
+        // nothing about the character (indoors only: routes keep the rule).
+        let is_room_patrol =
+            map.connections.is_empty() && o.movement_type.contains("WALK_SEQUENCE");
         let walked_on = (o.x, o.y) == map.player
             || (!is_live_npc
+                && !is_room_patrol
                 && graph
                     .visit_heat
                     .get(&(map.map_key.clone(), o.x, o.y))
@@ -1402,6 +1453,31 @@ fn enumerate_candidates(
         }
     }
 
+    // HD-04 for borders: on the first visit to a map, the border just crossed
+    // is at path 0 and narrowly outranks every distant character, so the agent
+    // left without looking. Hold back that one edge for a bounded time while a
+    // reachable character is untouched. Healing and macro trips that
+    // lead back through it are never held.
+    if graph.current_step < graph.entry_border_hold_until
+        && !graph.prev_map.is_empty()
+        && graph.visit_counts.get(&map.map_key).copied().unwrap_or(0) <= 1
+        && ctx.heal_urgency < 0.50
+        && ctx.recovery_target.is_none()
+        && cands
+            .iter()
+            .any(|c| matches!(c.kind, CandKind::InteractObj { .. }))
+    {
+        cands.retain(|c| {
+            !matches!(
+                &c.kind,
+                CandKind::Edge { edge, d_macro, .. }
+                    if matches!(edge.kind, DynamicEdgeKind::Border { .. })
+                        && edge.dest_key == graph.prev_map
+                        && *d_macro >= 99
+            )
+        });
+    }
+
     if cands.is_empty() && std::env::var_os("PP_NAV_DEBUG").is_some() {
         eprintln!(
             "[SDS_EMPTY map={} pos={:?} dims={}x{} objs={} obj_walked={} obj_interacted={} obj_tried={} obj_hit={} edges={} eff_blk={} virtual={} blocked_moves={} visited_heat={} warps={}]",
@@ -1424,6 +1500,10 @@ fn enumerate_candidates(
     }
     cands
 }
+
+/// Doors at least this far (Manhattan) from the entry are on the other side of
+/// a pass-through map. Twin doors of one building are 1-3 tiles apart.
+const FAR_SIDE_DOOR_DIST: i32 = 15;
 
 /// Choose next `ExploreGoal` using continuous matrix utilities, `Ledger`, `double_center_with_none`, `lapjv`, and `route`.
 pub fn select_goal_sds(
@@ -1704,7 +1784,13 @@ pub fn select_goal_sds(
             _ => false,
         });
     let service_interior_f = in_service as u8 as f32;
+    let resume_hop = if grind_mode {
+        None
+    } else {
+        graph.resume_first_hop(&map.map_key, compute_component_id(map))
+    };
     let arena_f = (grind_mode
+        || resume_hop.is_some()
         || ctx.recovery_target.is_some()
         || !graph.arena_retreat_maps.is_empty()
         || arena_unfinished) as u8 as f32;
@@ -1810,6 +1896,24 @@ pub fn select_goal_sds(
     };
     let mut dest_exit_counts: HashMap<&str, usize> = HashMap::new();
     let mut dest_has_alt_exit: HashSet<&str> = HashSet::new();
+    let untried_far_side = |edge: &crate::world_nav::DynamicEdge, is_entry: bool| -> bool {
+        map.connections.is_empty()
+            && edge.dest_key == graph.prev_map
+            && !is_entry
+            && !graph.service_maps.contains(&edge.dest_key)
+            && match edge.kind {
+                DynamicEdgeKind::Warp { x, y } => {
+                    graph.warp_doorway_visits(&map.map_key, &edge.dest_key, x, y) == 0
+                        && entry.is_some_and(|(ex, ey)| {
+                            (x - ex).abs() + (y - ey).abs() >= FAR_SIDE_DOOR_DIST
+                        })
+                }
+                DynamicEdgeKind::Border { .. } => false,
+            }
+    };
+    let has_untried_far_side = cands.iter().any(|c| {
+        matches!(&c.kind, CandKind::Edge { edge, is_entry, .. } if untried_far_side(edge, *is_entry))
+    });
     for c in &cands {
         if let CandKind::Edge {
             edge,
@@ -2034,7 +2138,9 @@ pub fn select_goal_sds(
                             * ((!outside_eff) as u8 as f32)
                             * (0.94 * unvis_f + 0.46 * (1.0 - unvis_f))
                             / (1.0 + 0.015 * cand.path_len as f32 + 0.65 * *comp_uses as f32);
-                        let s2 = f_rec.max(f_ret).max(f_prog);
+                        let f_resume =
+                            0.98 * (resume_hop.as_deref() == Some(edge.edge_id.as_str())) as u8 as f32;
+                        let s2 = f_rec.max(f_ret).max(f_prog).max(f_resume);
                         if s2 > 0.01 {
                             s2
                         } else {
@@ -2150,6 +2256,11 @@ pub fn select_goal_sds(
                     && edge.dest_key != graph.prev_map
                     && is_svc_f < 0.5
                     && is_cleared_f < 0.5;
+                // A forest or tunnel can join two halves of one route: both doors
+                // lead to the map we came from, but a door far from the way in
+                // is the way through, not the way back.
+                let is_untried_far_side = untried_far_side(edge, *is_entry);
+                let is_untried_distinct_door = is_untried_distinct_door || is_untried_far_side;
                 let eff_vc = if is_untried_distinct_door { 0 } else { vc };
 
                 let sup_f = (!graph.arena_needs_grind(&edge.dest_key, ctx.party_lv)) as u8 as f32;
@@ -2298,7 +2409,19 @@ pub fn select_goal_sds(
                             && !graph.arena_maps.contains(&edge.dest_key));
                     let outside_damp =
                         if has_interior_action && outside_eff { 0.0 } else { 1.0 };
-                    raw[5][c_idx] = (0.94 * bridge_damp * outside_damp * same_comp_uturn_damp)
+                    // The advice names a map, not a door. While a way through is
+                    // still unused, doors already used only lead back.
+                    let walk_back_damp =
+                        if has_untried_far_side && !untried_far_side(edge, *is_entry) {
+                            0.6
+                        } else {
+                            1.0
+                        };
+                    raw[5][c_idx] = (0.94
+                        * bridge_damp
+                        * outside_damp
+                        * same_comp_uturn_damp
+                        * walk_back_damp)
                         / (1.0 + 0.08 * (*d_macro + 1) as f32 + 0.004 * cand.path_len as f32);
                 }
             }
@@ -2306,6 +2429,14 @@ pub fn select_goal_sds(
 
         // Apply Row Weight + Per-(map, component_id, cand_key) SDS Ledger Premium/Discount
         let (mult, friction) = sds.candidate_sds_adjustment(&scope_primary, &cand.key);
+        let is_rematch = matches!(
+            &cand.kind,
+            CandKind::Edge { edge, .. }
+                if (graph.arena_retreat_maps.contains(&edge.dest_key)
+                    && graph.arena_whiteouts.contains_key(&edge.dest_key)
+                    && !graph.completed_map_keys.contains(&edge.dest_key))
+                    || resume_hop.as_deref() == Some(edge.edge_id.as_str())
+        );
         for r in 0..6 {
             if row_weights[r] < TAU_ACTIVE {
                 raw[r][c_idx] = ABSENT;
@@ -2320,7 +2451,15 @@ pub fn select_goal_sds(
                 // sweeps houses forever (stage_02 replay 19:57: Littleroot
                 // Town, macro=PETALBURGCITYHOUSE2, top1=top2=0.010, picked a
                 // house). Row 5 keeps its raw macro score.
-                let (mult_r, friction_r) = if r == 5 { (1.0, 0.0) } else { (mult, friction) };
+                // The same holds for a rematch: every lost match is a trip
+                // without progress, so the ledger buried exactly the door the
+                // agent had to take. Losing twice asks for training instead,
+                // which bounds the exemption.
+                let (mult_r, friction_r) = if r == 5 || (r == 2 && is_rematch) {
+                    (1.0, 0.0)
+                } else {
+                    (mult, friction)
+                };
                 raw[r][c_idx] = (row_weights[r] * v * mult_r - friction_r).clamp(0.01, 1.0);
             }
         }
@@ -2438,6 +2577,38 @@ pub fn select_goal_sds(
             {
                 if sds.pick_count(&cands[j].key) < sds.pick_count(&cands[win_c].key) {
                     win_c = j;
+                }
+            }
+        }
+    }
+    // Inside an unfinished arena, do not circle through passages already used
+    // while an unused one is known (Lavaridge-type hole maze: 43 laps of the
+    // same rooms with the leader's hole never taken).
+    if arena_inside {
+        let mut inner: Vec<(usize, usize)> = cands
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| {
+                matches!(&c.kind, CandKind::Edge { edge, .. }
+                    if edge.dest_key == map.map_key || graph.arena_maps.contains(&edge.dest_key))
+            })
+            .map(|(i, c)| (c.path_len, i))
+            .collect();
+        inner.sort_unstable();
+        if let Some(came) = &graph.arrived_by {
+            sds.arena_reach
+                .entry(came.clone())
+                .or_default()
+                .extend(inner.iter().map(|&(_, i)| cands[i].key.clone()));
+        }
+        if resume_hop.is_none()
+            && inner.iter().any(|&(_, i)| i == win_c)
+            && !sds.is_untried_passage(&cands[win_c].key)
+        {
+            let here: Vec<&str> = inner.iter().map(|&(_, i)| cands[i].key.as_str()).collect();
+            if let Some(hop) = sds.hop_to_untried_passage(&here, &graph.blocked_edges) {
+                if let Some(&(_, i)) = inner.iter().find(|&&(_, i)| cands[i].key == hop) {
+                    win_c = i;
                 }
             }
         }
@@ -3620,7 +3791,26 @@ mod tests {
         );
         assert_eq!(fp.select_action(fp_scope, 2), Some(MenuAction::Slot(1)));
         assert_eq!(fp.select_action(fp_scope, 2), Some(MenuAction::WrapUp));
+        assert_eq!(
+            fp.select_action(fp_scope, 2),
+            Some(MenuAction::SubmitStart)
+        );
         assert_eq!(fp.select_action(fp_scope, 2), None);
+    }
+
+    #[test]
+    fn menu_arbiter_submits_text_entry_only_after_every_other_action_failed() {
+        let mut arb = SdsMenuArbiter::new();
+        let mut tried = Vec::new();
+        while let Some(act) = arb.select_action("KEYBOARD", 6) {
+            tried.push(act);
+            assert!(tried.len() < 20, "arbiter must exhaust a dead scope");
+        }
+        assert_eq!(tried.last(), Some(&MenuAction::SubmitStart), "{tried:?}");
+        assert_eq!(
+            tried.iter().filter(|a| **a == MenuAction::SubmitStart).count(),
+            1
+        );
     }
 
     #[test]
@@ -3638,6 +3828,10 @@ mod tests {
         );
         assert_eq!(arb.select_action(trap_sc, 2), Some(MenuAction::Slot(1)));
         assert_eq!(arb.select_action(trap_sc, 2), Some(MenuAction::WrapUp));
+        assert_eq!(
+            arb.select_action(trap_sc, 2),
+            Some(MenuAction::SubmitStart)
+        );
 
         // First 4 stalled calls yield None (overworld probe window).
         for _ in 0..4 {
@@ -4341,6 +4535,32 @@ mod axis1_arena_tests {
     }
 
     #[test]
+    fn maze_goes_back_for_the_passage_never_used() {
+        let mut sds = SdsNavState::new();
+        let mut leads = |from: &str, to: &[&str]| {
+            sds.arena_reach
+                .insert(from.into(), to.iter().map(|s| s.to_string()).collect());
+        };
+        // a <-> b is the lap the agent repeats; "leader" lies behind c, then d.
+        leads("a", &["b", "c"]);
+        leads("b", &["a"]);
+        leads("c", &["d", "a"]);
+        leads("d", &["leader", "b"]);
+        let none = HashSet::new();
+        assert_eq!(sds.hop_to_untried_passage(&["a"], &none).as_deref(), Some("a"));
+        assert_eq!(sds.hop_to_untried_passage(&["b", "c"], &none).as_deref(), Some("c"));
+        assert_eq!(
+            sds.hop_to_untried_passage(&["b", "leader"], &none).as_deref(),
+            Some("leader")
+        );
+        // A shut or blocked passage is no reason to walk the maze.
+        let blocked: HashSet<String> = ["leader".to_string()].into();
+        assert_eq!(sds.hop_to_untried_passage(&["b", "c"], &blocked), None);
+        sds.pick_counts.insert("leader".into(), MAX_PASSAGE_PICKS);
+        assert_eq!(sds.hop_to_untried_passage(&["b", "c"], &none), None);
+    }
+
+    #[test]
     fn sds_puzzle_tiles_keeps_player_inside_zero_trainer_room() {
         let rows = [
             "#########",
@@ -4715,6 +4935,228 @@ mod axis1_arena_tests {
                 panic!("expected exit to RUSTBOROCITY after frontier exhaustion, got {other:?}")
             }
         }
+    }
+
+    #[test]
+    fn walking_over_the_template_tile_does_not_erase_a_patrolling_character() {
+        let house = |movement: serde_json::Value| {
+            LiveMapData::from_json(&serde_json::json!({
+                "success": true, "location": "HOUSE", "player": {"x": 1, "y": 1},
+                "grid": ["#####", "#P..#", "#...#", "#...#", "#####"],
+                "warps": [], "connections": [],
+                "objects": [{"x": 3, "y": 3, "graphics_id": 21, "movement_type": movement}]
+            }))
+            .unwrap()
+        };
+        let offered = |m: &LiveMapData| {
+            let mut g = DynamicWorldGraph::new();
+            g.observe_map(m, 1);
+            g.visit_heat.insert(("HOUSE".into(), 3, 3), 1.0);
+            enumerate_candidates(&g, m, &ctx())
+                .iter()
+                .any(|c| c.key == "obj:HOUSE:3,3")
+        };
+        assert!(offered(&house(50.into())));
+        assert!(!offered(&house("MOVEMENT_TYPE_FACE_DOWN".into())));
+    }
+
+    #[test]
+    fn rematch_door_beats_an_older_advice_to_travel_away() {
+        let text = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/decision_canaries/stage_01.jsonl"),
+        )
+        .unwrap();
+        let mut m = text
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .filter_map(|v| LiveMapData::from_json(&v["map"]))
+            .find(|m| m.map_key == "RUSTBOROCITY")
+            .expect("captured city");
+        m.player = (12, 59);
+        let gym = "RUSTBOROCITYGYM";
+        let mut g = DynamicWorldGraph::new();
+        g.current_map = "ROUTE104".into();
+        g.observe_map(&m, 1);
+        g.observe_component(&m);
+        for k in ["ROUTE104", "FARTOWN", gym, "RUSTBOROCITY"] {
+            g.visit_counts.insert(k.into(), 4);
+            g.epoch_visited.insert(k.into());
+        }
+        g.edges.insert(
+            "ROUTE104".into(),
+            vec![crate::world_nav::DynamicEdge {
+                edge_id: "ROUTE104->border:right:FARTOWN".into(),
+                dest_key: "FARTOWN".into(),
+                kind: DynamicEdgeKind::Border { dir: "right".into() },
+            }],
+        );
+        g.arena_maps.insert(gym.into());
+        g.arena_whiteouts.insert(gym.into(), (1, 15));
+        g.arena_retreat_maps.insert(gym.into());
+        let mut c = ctx();
+        c.party_lv = 16;
+        c.macro_target = Some("FARTOWN");
+        let mut sds = std::mem::take(&mut g.sds);
+        let (_, key, _, _) = select_goal_sds(&g, &mut sds, &m, &c).expect("a goal");
+        assert!(key.contains(gym), "rematch expected, got {key}");
+    }
+
+    #[test]
+    fn rematch_door_is_not_buried_by_the_losses_that_caused_it() {
+        let text = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/decision_canaries/stage_01.jsonl"),
+        )
+        .unwrap();
+        let mut m = text
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .filter_map(|v| LiveMapData::from_json(&v["map"]))
+            .find(|m| m.map_key == "RUSTBOROCITY")
+            .expect("captured city");
+        m.player = (16, 39);
+        let gym = "RUSTBOROCITYGYM";
+        let door = "RUSTBOROCITY->warp:0:RUSTBOROCITYGYM@27,19";
+        let mut g = DynamicWorldGraph::new();
+        g.observe_map(&m, 1);
+        g.observe_component(&m);
+        g.arena_maps.insert(gym.into());
+        g.visit_counts.insert(gym.into(), 4);
+        g.arena_whiteouts.insert(gym.into(), (1, 14));
+        g.arena_retreat_maps.insert(gym.into());
+        let mut sds = std::mem::take(&mut g.sds);
+        // Each trip to the gym ended without progress, as after every loss.
+        for _ in 0..6 {
+            let (_, key, _, _) = select_goal_sds(&g, &mut sds, &m, &ctx()).expect("a goal");
+            assert_eq!(key, door, "the lost arena must stay the goal");
+            sds.observe_outcome(false, "RUSTBOROCITY", gym);
+        }
+        // Once training is demanded the door is closed again.
+        g.arena_whiteouts.insert(gym.into(), (2, 30));
+        let (_, key, _, _) = select_goal_sds(&g, &mut sds, &m, &ctx()).expect("a goal");
+        assert_ne!(key, door);
+    }
+
+    /// Petalburg Woods as captured in replays v8a/v8b: three door pairs, all to
+    /// the same route, entered from the south, everything inside already seen.
+    fn walked_forest() -> (DynamicWorldGraph, LiveMapData) {
+        let text = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/decision_canaries/stage_01.jsonl"),
+        )
+        .unwrap();
+        let mut m = text
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .filter_map(|v| LiveMapData::from_json(&v["map"]))
+            .find(|m| m.map_key == "PETALBURGWOODS")
+            .expect("captured forest");
+        m.objects.clear();
+        for row in &mut m.grid {
+            for c in row.iter_mut().filter(|c| matches!(**c, 'P' | 'N')) {
+                *c = '.';
+            }
+        }
+        m.player = (16, 30);
+        let mut g = DynamicWorldGraph::new();
+        g.current_map = "ROUTE104".into();
+        g.observe_map(&m, 1);
+        g.prev_map = "ROUTE104".into();
+        g.visit_counts.insert("ROUTE104".into(), 4);
+        g.visit_counts.insert("TOWN".into(), 3);
+        g.epoch_visited.insert("ROUTE104".into());
+        g.edges.insert(
+            "ROUTE104".into(),
+            vec![crate::world_nav::DynamicEdge {
+                edge_id: "ROUTE104->border:right:TOWN".into(),
+                dest_key: "TOWN".into(),
+                kind: DynamicEdgeKind::Border {
+                    dir: "right".into(),
+                },
+            }],
+        );
+        g.entry_tile.insert(m.map_key.clone(), (16, 38));
+        g.used_warp_entries.insert(
+            (m.map_key.clone(), "ROUTE104".into()),
+            vec![(16, 39), (36, 39)],
+        );
+        for y in 0..m.height {
+            for x in 0..m.width {
+                g.visit_heat.insert((m.map_key.clone(), x, y), 8.0);
+            }
+        }
+        (g, m)
+    }
+
+    #[test]
+    fn forest_far_door_beats_advice_to_walk_back() {
+        let (mut g, m) = walked_forest();
+        let mut sds = std::mem::take(&mut g.sds);
+        let mut c = ctx();
+        // JEV advice in replay v8b: go back to the town behind us.
+        c.macro_target = Some("TOWN");
+        let (_, key, _, _) = select_goal_sds(&g, &mut sds, &m, &c).expect("a goal");
+        assert!(
+            key.ends_with("@14,4") || key.ends_with("@15,4"),
+            "north door expected, got {key}"
+        );
+    }
+
+    #[test]
+    fn first_visit_does_not_uturn_over_entry_border_before_meeting_characters() {
+        let rows = ["#####", "#...#", "#...#", "#...#", "#...#", "#...#", "#...#"];
+        let grid: Vec<Vec<char>> = rows.iter().map(|r| r.chars().collect()).collect();
+        let mut m = LiveMapData {
+            location: "FIELD".into(),
+            map_key: "FIELD".into(),
+            player: (2, 6),
+            height: grid.len() as i32,
+            width: grid[0].len() as i32,
+            grid,
+            warps: vec![],
+            objects: vec![crate::world_nav::ObjInfo {
+                x: 2,
+                y: 1,
+                graphics_id: "GFX_VAR_0".into(),
+                movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(),
+                trainer_type: "TRAINER_TYPE_NONE".into(),
+                range_x: 0,
+                range_y: 0,
+            }],
+            connections: vec![crate::world_nav::ConnInfo {
+                direction: "down".into(),
+                map: "TOWN".into(),
+                offset: 0,
+            }],
+            has_puzzle_tiles: false,
+        };
+        let mut g = DynamicWorldGraph::new();
+        g.current_map = "TOWN".into();
+        g.current_step = 10;
+        g.observe_map(&m, 1);
+        let has_return = |g: &DynamicWorldGraph, m: &LiveMapData, c: &SdsDecisionCtx| {
+            enumerate_candidates(g, m, c)
+                .iter()
+                .any(|c| c.key.contains("border:down:TOWN"))
+        };
+        assert!(!has_return(&g, &m, &ctx()));
+        // Still held after the arrival cooldown (a wild battle drops the goal).
+        g.current_step = 60;
+        assert!(!has_return(&g, &m, &ctx()));
+        // A heal trip, a macro trip or an elapsed hold keeps the way back.
+        let mut heal = ctx();
+        heal.heal_urgency = 0.95;
+        assert!(has_return(&g, &m, &heal));
+        let mut mac = ctx();
+        mac.macro_target = Some("TOWN");
+        assert!(has_return(&g, &m, &mac));
+        g.current_step = 10 + crate::world_nav::FIRST_VISIT_BORDER_HOLD_STEPS;
+        assert!(has_return(&g, &m, &ctx()));
+        // Nobody to meet: the only exit must stay available.
+        g.current_step = 10;
+        m.objects.clear();
+        assert!(has_return(&g, &m, &ctx()));
     }
 
     #[test]
