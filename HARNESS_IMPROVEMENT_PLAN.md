@@ -1911,3 +1911,29 @@ What this does and does not show: one official clear per stage, each stage from 
 continuous playthrough). Weak points: stage_01 always needs retries because a single starter meets a rock gym
 before it evolves; stage_09 is won on the first try in about half of the runs and once lost with 30+ items left.
 Decision canaries exist for stages 01-03 only.
+
+## 2026-12-24 — Resupply after a lost battle (Track D, dev evidence only)
+
+Trigger: `dev_replays/20261223_move_check/stage_09` lost 17 times before the clear, the last 15 with 0 potions
+and at least 16,000 money. Official counts and the frozen manifest are untouched; a re-freeze is still needed.
+
+| # | Owner | Cause (evidence) | Fix |
+|---|---|---|---|
+| 37 | L2 service | A clerk who faces down behind a counter (Pokemon League lobby) was classed as a nurse, so no shop was known | the shop sprite class decides between clerk and nurse |
+| 38 | L1 shop | The buy sequence always took row 1 of the stock, one piece (Ultra Ball at the League, Poke Ball at Rustboro) | buy one per row, watch the bag, remember the row that adds a healing item; after a lost match buy in bulk, `min(20, money / 1500)` |
+| 39 | L2 SDS | The no-progress ledger buried the lobby door after each loss, and the shop with it | 600 steps after a loss the way to a shop is exempt and scored almost like the counter |
+| 40 | L2 SDS | Low HP and no potions: the shut door behind an unbeaten opponent was pushed 400+ times, because stall resets erased the blocked mark | a door that refused twice is not offered while someone in the room is left to talk to |
+
+`pp-app` 202/202 in release. Exe `8aba8d72...` for all runs below.
+
+- Stage 09 from a state with no healing items: 3/3 PASS (11,201 / 18,648 / 26,808 steps; 2 / 4 / 6 losses). 10 of 12
+  losses were followed by a purchase; in the other two 9 and 5 potions were left. No old-build run was finished from
+  this state, so no win-rate gain is claimed.
+- All stages, pass 1: 9/9 PASS. Steps 11,291 / 5,218 / 1,552 / 2,623 / 1,470 / 2,096 / 2,705 / 1,461 / 7,297.
+- All stages, pass 2: 8/9 PASS when this was written. Steps 9,366 / 5,858 / 1,493 / 2,683 / 1,609 / 1,830 / - / 1,388 / 6,308.
+
+Open: **stage_07, pass 2**. After one loss to the gym leaders (step 2,350) the pilot kept circling in Mossdeep Gym; the
+warp tile at (19,24) did not trigger when pushed from (20,24). Not resolved, cause not established. The two-pass
+criterion is therefore not met.
+Also open: moves are chosen without knowing the opponent's type, and money halves with every loss, so repeated losses
+shrink the order (20 potions down to 8).

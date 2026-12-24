@@ -410,6 +410,7 @@ impl LiveMapData {
             || o.movement_type.contains("WANDER")
             || o.graphics_id.contains("ITEM_BALL")
             || o.graphics_id.contains("BAG")
+            || Self::is_shop_employee(o)
         {
             return false;
         }
@@ -435,6 +436,12 @@ impl LiveMapData {
                 .is_some_and(|c| Self::is_walkable_tile(c) || c == 'N')
     }
 
+    /// Shop staff wear their own sprite class. Some stand behind a horizontal
+    /// counter exactly like a nurse, so geometry alone cannot tell them apart.
+    fn is_shop_employee(o: &ObjInfo) -> bool {
+        o.graphics_id.contains("MART_EMPLOYEE")
+    }
+
     /// True if `o` is a stationary shop clerk standing behind a corner/vertical service counter (e.g. Poke Mart).
     pub fn is_shop_counter_attendant(&self, o: &ObjInfo) -> bool {
         let is_visual = matches!(o.movement_type.as_str(), "VISUAL_OBJ" | "VISUAL_LIVE_NPC");
@@ -451,6 +458,14 @@ impl LiveMapData {
             .is_some_and(|c| Self::is_walkable_tile(c) || c == 'N')
         {
             return false;
+        }
+        if Self::is_shop_employee(o) && o.movement_type == "MOVEMENT_TYPE_FACE_DOWN" {
+            return self
+                .cell(o.x, o.y + 1)
+                .is_some_and(|c| !Self::is_walkable_tile(c))
+                && self
+                    .cell(o.x, o.y + 2)
+                    .is_some_and(|c| Self::is_walkable_tile(c) || c == 'N');
         }
         let role_ok = o.movement_type == "MOVEMENT_TYPE_FACE_RIGHT" || is_visual;
         if !role_ok {
@@ -1134,6 +1149,8 @@ pub struct DynamicWorldGraph {
     pub non_heal_hubs: HashSet<String>,
     pub confirmed_heal_hubs: HashSet<String>,
     pub mart_hubs: HashSet<String>,
+    /// Counters that turned out not to sell healing items.
+    pub barren_shops: HashSet<String>,
     pub arena_maps: HashSet<String>,
     pub key_aliases: HashMap<String, String>,
     pub service_maps: HashSet<String>,
@@ -1149,6 +1166,11 @@ pub struct DynamicWorldGraph {
     pub entry_tile: HashMap<String, (i32, i32)>,
     pub interacted_keys: HashSet<String>,
     pub blocked_edges: HashSet<String>,
+    /// How often a door refused to open. Unlike `blocked_edges` this survives the
+    /// stall resets; a won trainer battle, a whiteout or a new epoch clears it.
+    pub door_refusals: HashMap<String, u32>,
+    /// Until this step a lost battle makes the trip to a shop worth it again.
+    pub resupply_until: u64,
     pub blocked_border_tiles: HashSet<(String, i32, i32)>,
     pub virtual_obstacles: HashSet<(String, i32, i32)>,
     /// Tiles learned as permanent scripted barriers (e.g. Route111's vicious
@@ -1255,6 +1277,7 @@ impl DynamicWorldGraph {
             non_heal_hubs: HashSet::new(),
             confirmed_heal_hubs: HashSet::new(),
             mart_hubs: HashSet::new(),
+            barren_shops: HashSet::new(),
             arena_maps: HashSet::new(),
             key_aliases: HashMap::new(),
             service_maps: HashSet::new(),
@@ -1267,6 +1290,8 @@ impl DynamicWorldGraph {
             entry_tile: HashMap::new(),
             interacted_keys: HashSet::new(),
             blocked_edges: HashSet::new(),
+            door_refusals: HashMap::new(),
+            resupply_until: 0,
             blocked_border_tiles: HashSet::new(),
             virtual_obstacles: HashSet::new(),
             script_barriers: HashSet::new(),
@@ -1399,6 +1424,7 @@ impl DynamicWorldGraph {
                         // shows a text box looks like a failed push and is
                         // marked blocked before the player is moved.
                         self.blocked_edges.remove(&edge.2);
+                        self.door_refusals.remove(&edge.2);
                         self.arrived_by = Some(edge.2.clone());
                         if edge.1 == last.1 {
                             self.portal_dest_comp.insert(edge.clone(), comp.clone());
@@ -1773,6 +1799,7 @@ impl DynamicWorldGraph {
             self.pending_object_maps.clear();
             self.interacted_keys.clear();
             self.blocked_edges.clear();
+            self.door_refusals.clear();
             self.blocked_border_tiles.clear();
             self.virtual_obstacles.clear();
             self.reapply_script_barriers();
@@ -1824,7 +1851,7 @@ impl DynamicWorldGraph {
             self.service_maps.insert(map.map_key.clone());
             self.open_frontier_maps.remove(&map.map_key);
         }
-        if map.has_shop_counter() {
+        if map.has_shop_counter() && !self.barren_shops.contains(&map.map_key) {
             self.mart_hubs.insert(map.map_key.clone());
         }
         if map.is_trainer_arena() {
@@ -2261,6 +2288,7 @@ impl DynamicWorldGraph {
         if std::env::var_os("PP_NAV_DEBUG").is_some() {
             eprintln!("[EDGE_BLOCKED {edge_id}]");
         }
+        *self.door_refusals.entry(edge_id.clone()).or_insert(0) += 1;
         self.blocked_edges.insert(edge_id);
     }
 
