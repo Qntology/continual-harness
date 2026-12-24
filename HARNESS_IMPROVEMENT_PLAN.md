@@ -1911,3 +1911,57 @@ What this does and does not show: one official clear per stage, each stage from 
 continuous playthrough). Weak points: stage_01 always needs retries because a single starter meets a rock gym
 before it evolves; stage_09 is won on the first try in about half of the runs and once lost with 30+ items left.
 Decision canaries exist for stages 01-03 only.
+
+## 2026-12-24 — Resupply after a lost battle (Track D, dev evidence only)
+
+Trigger: `dev_replays/20261223_move_check/stage_09` lost 17 times before the clear, the last 15 with 0 potions
+and at least 16,000 money. Official counts and the frozen manifest are untouched; a re-freeze is still needed.
+
+| # | Owner | Cause (evidence) | Fix |
+|---|---|---|---|
+| 37 | L2 service | A clerk who faces down behind a counter (Pokemon League lobby) was classed as a nurse, so no shop was known | the shop sprite class decides between clerk and nurse |
+| 38 | L1 shop | The buy sequence always took row 1 of the stock, one piece (Ultra Ball at the League, Poke Ball at Rustboro) | buy one per row, watch the bag, remember the row that adds a healing item; after a lost match buy in bulk, `min(20, money / 1500)` |
+| 39 | L2 SDS | The no-progress ledger buried the lobby door after each loss, and the shop with it | 600 steps after a loss the way to a shop is exempt and scored almost like the counter |
+| 40 | L2 SDS | Low HP and no potions: the shut door behind an unbeaten opponent was pushed 400+ times, because stall resets erased the blocked mark | a door that refused twice is not offered while someone in the room is left to talk to |
+
+`pp-app` 202/202 in release. Exe `8aba8d72...` for all runs below.
+
+- Stage 09 from a state with no healing items: 3/3 PASS (11,201 / 18,648 / 26,808 steps; 2 / 4 / 6 losses). 10 of 12
+  losses were followed by a purchase; in the other two 9 and 5 potions were left. No old-build run was finished from
+  this state, so no win-rate gain is claimed.
+- All stages, pass 1: 9/9 PASS. Steps 11,291 / 5,218 / 1,552 / 2,623 / 1,470 / 2,096 / 2,705 / 1,461 / 7,297.
+- All stages, pass 2: 8/9 PASS when this was written. Steps 9,366 / 5,858 / 1,493 / 2,683 / 1,609 / 1,830 / - / 1,388 / 6,308.
+
+Stage 07, pass 2: after one loss to the gym leaders (step 2,350) the pilot shuttled between two warp pads in Mossdeep
+Gym and was stopped at step 5,770. Fixed by row 41 below. The two-pass criterion was not met by this build.
+Also open: moves are chosen without knowing the opponent's type, and money halves with every loss, so repeated losses
+shrink the order (20 potions down to 8).
+
+### Row 41 - Mossdeep Gym after a loss
+
+| # | Owner | Cause (evidence) | Fix |
+|---|---|---|---|
+| 41 | L2 puzzle model | The game puts the gym's statues back when the map is entered again; the simulated puzzle kept the old positions and `solved=true`, so it planned through statues that were there again | entering from outside (map changed and a door to another map within 2 tiles) starts the puzzle model over |
+
+An earlier defect, not caused by rows 37-40. `pp-app` 203/203 in release, exe `e236623b...`.
+Re-entry was provoked by loading the stage start state right after the puzzle was solved:
+
+- previous build: still shuttling at step 4,408, stopped.
+- new build: 2/2 PASS (4,479 and 5,594 steps). Both runs also really lost to the leaders once, solved the puzzle again and won.
+
+All stages twice on this build, one after the other: **9/9 and 9/9 PASS**. Watchdog 0, cognitive fallbacks 0.
+
+| Stage | Pass 1 steps | Pass 2 steps | Losses (1 / 2) |
+|---|---|---|---|
+| 01 | 7,917 | 9,085 | 2 / 3 |
+| 02 | 5,463 | 4,678 | 0 / 0 |
+| 03 | 1,378 | 1,646 | 0 / 0 |
+| 04 | 2,713 | 2,785 | 0 / 0 |
+| 05 | 1,711 | 1,485 | 0 / 0 |
+| 06 | 1,879 | 1,747 | 0 / 0 |
+| 07 | 2,083 | 2,362 | 0 / 0 |
+| 08 | 1,292 | 1,281 | 0 / 0 |
+| 09 | 5,764 | 12,010 | 0 / 1 |
+
+Sum of stage wall clocks: 59.3 and 67.9 minutes. Each stage starts from its own state, so this is not one continuous
+playthrough, and it is Track D evidence: the official Track R record still belongs to v31 until a re-freeze.

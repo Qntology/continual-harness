@@ -683,6 +683,20 @@ fn has_line_of_sight(map: &LiveMapData, from: (i32, i32), to: (i32, i32)) -> boo
     }
 }
 
+/// A door that keeps refusing is usually held shut by whoever is still in the
+/// room. Offer it again only when nobody reachable is left to talk to.
+fn drop_refusing_doors(graph: &DynamicWorldGraph, cands: &mut Vec<SdsCand>) {
+    if cands
+        .iter()
+        .any(|c| matches!(c.kind, CandKind::InteractObj { .. }))
+    {
+        cands.retain(|c| {
+            !matches!(&c.kind, CandKind::Edge { edge, .. }
+                if graph.door_refusals.get(&edge.edge_id).is_some_and(|&n| n >= 2))
+        });
+    }
+}
+
 fn enumerate_candidates(
     graph: &DynamicWorldGraph,
     map: &LiveMapData,
@@ -796,7 +810,7 @@ fn enumerate_candidates(
     }
 
     // 2. Shop counter attendant
-    if map.has_shop_counter() {
+    if map.has_shop_counter() && !graph.barren_shops.contains(&map.map_key) {
         for o in map.real_objects() {
             if map.is_shop_counter_attendant(o) {
                 for (dx, dy, face) in [
@@ -1512,7 +1526,8 @@ pub fn select_goal_sds(
     map: &LiveMapData,
     ctx: &SdsDecisionCtx<'_>,
 ) -> Option<(ExploreGoal, String, Routing, f32)> {
-    let cands = enumerate_candidates(graph, map, ctx);
+    let mut cands = enumerate_candidates(graph, map, ctx);
+    drop_refusing_doors(graph, &mut cands);
     if std::env::var_os("PP_NAV_DEBUG").is_some() {
         let border: Vec<String> = cands
             .iter()
@@ -1751,6 +1766,7 @@ pub fn select_goal_sds(
         0.0
     };
     let eff_hu = hu.max(inside_topup);
+    let restocking = graph.current_step < graph.resupply_until;
     let eff_su = (su * (1.0 - eff_hu)).clamp(0.0, 1.0);
     let arena_inside = arena_unfinished && !grind_mode && eff_hu < 0.50;
     let arena_in_f = arena_inside as u8 as f32;
@@ -2065,7 +2081,13 @@ pub fn select_goal_sds(
             raw[1][c_idx] = match &cand.kind {
                 CandKind::ShopCounter => 1.00,
                 CandKind::Edge { d_mart, .. } if valid_hop(cur_d_mart, *d_mart, min_d_mart) => {
-                    0.85 / (1.0 + 0.35 * (*d_mart + 1) as f32)
+                    if restocking {
+                        // Going back in empty-handed repeats the loss: the way
+                        // to the shop counts almost like the counter itself.
+                        0.98 / (1.0 + 0.02 * (*d_mart + 1) as f32)
+                    } else {
+                        0.85 / (1.0 + 0.35 * (*d_mart + 1) as f32)
+                    }
                 }
                 _ => ABSENT,
             };
@@ -2455,7 +2477,10 @@ pub fn select_goal_sds(
                 // without progress, so the ledger buried exactly the door the
                 // agent had to take. Losing twice asks for training instead,
                 // which bounds the exemption.
-                let (mult_r, friction_r) = if r == 5 || (r == 2 && is_rematch) {
+                // A shop behind that same door is buried with it, so restocking
+                // is exempt too, for a limited time after the loss.
+                let restock = r == 1 && restocking;
+                let (mult_r, friction_r) = if r == 5 || (r == 2 && is_rematch) || restock {
                     (1.0, 0.0)
                 } else {
                     (mult, friction)
@@ -5000,6 +5025,165 @@ mod axis1_arena_tests {
         let mut sds = std::mem::take(&mut g.sds);
         let (_, key, _, _) = select_goal_sds(&g, &mut sds, &m, &c).expect("a goal");
         assert!(key.contains(gym), "rematch expected, got {key}");
+    }
+
+    /// Lobby with a nurse and a clerk who both face down behind a counter.
+    fn lobby_with_nurse_and_clerk() -> LiveMapData {
+        let obj = |x: i32, gfx: &str| crate::world_nav::ObjInfo {
+            x,
+            y: 2,
+            graphics_id: gfx.into(),
+            movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(),
+            trainer_type: "TRAINER_TYPE_NONE".into(),
+            range_x: 0,
+            range_y: 0,
+        };
+        let mut m = lobby_base();
+        m.objects = vec![
+            obj(3, "OBJ_EVENT_GFX_NURSE"),
+            obj(16, "OBJ_EVENT_GFX_MART_EMPLOYEE"),
+        ];
+        m
+    }
+
+    fn lobby_base() -> LiveMapData {
+        let grid: Vec<Vec<char>> = [
+            "#########DD########",
+            "#########SS########",
+            "^##N##........#^N^^",
+            "######........#####",
+            "...................",
+            "...................",
+            "...................",
+            "#D...............##",
+            "...............##..",
+            "...............##..",
+            "...##..............",
+            "#####....DD.......#",
+            "#########DD########",
+        ]
+        .iter()
+        .map(|r| r.chars().collect())
+        .collect();
+        let warp = |x, y, d: &str| crate::world_nav::WarpInfo {
+            x,
+            y,
+            dest_map: d.into(),
+        };
+        LiveMapData {
+            location: "TEST LOBBY".into(),
+            map_key: "TESTLOBBY".into(),
+            player: (9, 10),
+            grid,
+            width: 19,
+            height: 13,
+            warps: vec![warp(9, 12, "TESTTOWN"), warp(9, 0, "TESTHALL")],
+            objects: vec![],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        }
+    }
+
+    #[test]
+    fn clerk_behind_a_front_counter_is_a_shop_and_the_nurse_still_heals() {
+        let m = lobby_with_nurse_and_clerk();
+        assert!(m.is_north_counter_attendant(&m.objects[0]));
+        assert!(!m.is_shop_counter_attendant(&m.objects[0]));
+        assert!(m.is_shop_counter_attendant(&m.objects[1]));
+        assert!(!m.is_north_counter_attendant(&m.objects[1]));
+        assert!(m.has_shop_counter() && m.is_ground_service_facility());
+
+        let mut g = DynamicWorldGraph::new();
+        g.observe_map(&m, 1);
+        g.observe_component(&m);
+        assert_eq!(g.hops_to_mart_hub("TESTLOBBY"), 0);
+        let mut c = ctx();
+        c.shop_urgency = 0.95;
+        let mut sds = std::mem::take(&mut g.sds);
+        let (_, key, _, _) = select_goal_sds(&g, &mut sds, &m, &c).expect("a goal");
+        assert_eq!(key, "shop:TESTLOBBY:16,2");
+
+        // A counter that sells nothing useful is not offered again.
+        g.barren_shops.insert("TESTLOBBY".into());
+        let (_, key, _, _) = select_goal_sds(&g, &mut sds, &m, &c).expect("a goal");
+        assert!(!key.starts_with("shop:"), "got {key}");
+    }
+
+    #[test]
+    fn shop_behind_a_door_of_many_losses_is_reached_after_a_loss() {
+        let m = lobby_with_nurse_and_clerk();
+        let mut town = lobby_base();
+        town.map_key = "TESTTOWN".into();
+        town.location = "TEST TOWN".into();
+        town.warps = vec![
+            crate::world_nav::WarpInfo { x: 9, y: 0, dest_map: "TESTLOBBY".into() },
+            crate::world_nav::WarpInfo { x: 9, y: 12, dest_map: "TESTCAVE".into() },
+        ];
+        town.player = (9, 6);
+        let mut g = DynamicWorldGraph::new();
+        g.observe_map(&m, 1);
+        g.observe_component(&m);
+        g.observe_map(&town, 1);
+        g.observe_component(&town);
+        let mut c = ctx();
+        c.shop_urgency = 0.95;
+        let mut sds = std::mem::take(&mut g.sds);
+        let mut pick = |g: &DynamicWorldGraph| select_goal_sds(g, &mut sds, &town, &c).unwrap().1;
+        let key = g.edges["TESTTOWN"]
+            .iter()
+            .find(|e| e.dest_key == "TESTLOBBY")
+            .unwrap()
+            .edge_id
+            .clone();
+        let scope = format!("TESTTOWN#c{}", compute_component_id(&town));
+        for _ in 0..6 {
+            sds.record_oscillation_reject(&scope, &key);
+        }
+        let mut pick = |g: &DynamicWorldGraph| select_goal_sds(g, &mut sds, &town, &c).unwrap().1;
+        assert!(!pick(&g).contains("TESTLOBBY"), "the ledger buries the door");
+        g.resupply_until = g.current_step + 600;
+        assert!(pick(&g).contains("TESTLOBBY"), "restocking must still get through");
+    }
+
+    #[test]
+    fn a_door_that_refused_twice_waits_for_the_character_in_the_room() {
+        let mut m = lobby_base();
+        m.objects = vec![crate::world_nav::ObjInfo {
+            x: 9,
+            y: 6,
+            graphics_id: "OBJ_EVENT_GFX_MAN_3".into(),
+            movement_type: "MOVEMENT_TYPE_FACE_DOWN".into(),
+            trainer_type: "TRAINER_TYPE_NONE".into(),
+            range_x: 0,
+            range_y: 0,
+        }];
+        let mut g = DynamicWorldGraph::new();
+        g.observe_map(&m, 1);
+        g.observe_component(&m);
+        let door = g.edges["TESTLOBBY"]
+            .iter()
+            .find(|e| e.dest_key == "TESTHALL")
+            .unwrap()
+            .edge_id
+            .clone();
+        let offered = |g: &DynamicWorldGraph| {
+            let mut c = enumerate_candidates(g, &m, &ctx());
+            drop_refusing_doors(g, &mut c);
+            c.iter().any(|c| c.key == door)
+        };
+        g.mark_edge_blocked(door.clone());
+        g.blocked_edges.clear(); // stall reset
+        assert!(offered(&g), "one refusal may be a fluke");
+        g.mark_edge_blocked(door.clone());
+        g.blocked_edges.clear();
+        assert!(!offered(&g), "talk to the character first");
+        let talked = enumerate_candidates(&g, &m, &ctx())
+            .into_iter()
+            .find(|c| matches!(c.kind, CandKind::InteractObj { .. }))
+            .unwrap()
+            .key;
+        g.interacted_keys.insert(talked);
+        assert!(offered(&g), "nobody left to talk to: try the door again");
     }
 
     #[test]

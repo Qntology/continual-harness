@@ -1202,6 +1202,9 @@ pub struct RustPilot<'a> {
     whiteout_target_map: Option<String>,
     shop_cooldown_until: u64,
     shop_buys_this_visit: u32,
+    /// Shop -> stock row that was seen to sell a healing item.
+    shop_heal_row: HashMap<String, usize>,
+    shop_dry_visits: HashMap<String, u32>,
     overworld_potion_cooldown_until: u64,
     battle_potion_tries: u32,
     /// Set by a battle heal, cleared only by sending a move. It must survive a
@@ -1352,6 +1355,8 @@ impl<'a> RustPilot<'a> {
             whiteout_target_map: None,
             shop_cooldown_until: 0,
             shop_buys_this_visit: 0,
+            shop_heal_row: HashMap::new(),
+            shop_dry_visits: HashMap::new(),
             overworld_potion_cooldown_until: 0,
             battle_potion_tries: 0,
             healed_since_move: false,
@@ -2553,6 +2558,94 @@ impl<'a> RustPilot<'a> {
         (hp.len() - fainted, fainted, hp.iter().position(|h| *h == 0))
     }
 
+    /// How many healing items to carry. A lost match shows the usual few are not
+    /// enough, so the target then grows with what the money can pay for.
+    fn potion_target(base: u32, money: u32, lost_match: bool) -> u32 {
+        if lost_match {
+            (money / 1500).min(20).max(base)
+        } else {
+            base
+        }
+    }
+
+    /// Buy healing items at the counter we are talking to. The stock is not known
+    /// in advance, so buy one per row and watch the bag; the row that adds a
+    /// healing item is remembered and used for the rest of the order.
+    fn buy_healing_items(
+        &mut self,
+        shop: &str,
+        have: u32,
+        money: u32,
+        target: u32,
+    ) -> Result<bool> {
+        const MAX_ROWS: usize = 5;
+        let look = |me: &Self, pot: u32, cash: u32| -> (u32, u32) {
+            me.client.get_state().map_or((pot, cash), |s| {
+                (
+                    Self::inventory_summary(&s, &me.models.dex).0,
+                    Self::money_from_state(&s),
+                )
+            })
+        };
+        // Greeting -> BUY. The text needs the long release to finish.
+        self.send_and_wait(&[Button::A; 2], Some(5), Some(70), "model_shop_buy_menu")?;
+        let known = self.shop_heal_row.get(shop).copied();
+        let first = known.unwrap_or(0);
+        if first > 0 {
+            self.send_and_wait(&vec![Button::Down; first], Some(5), Some(20), "model_shop_row")?;
+        }
+        let (mut pot, mut cash) = (have, money);
+        let mut found = None;
+        for row in first..MAX_ROWS.max(first + 1) {
+            self.send_and_wait(&[Button::A; 4], Some(5), Some(80), "model_shop_buy_one")?;
+            let (p, c) = look(self, pot, cash);
+            let paid = cash.saturating_sub(c);
+            let gained = p > pot;
+            (pot, cash) = (p, c);
+            if gained {
+                found = Some((row, paid));
+                break;
+            }
+            // Nothing sold (end of list or too expensive), a stale remembered
+            // row, or too much spent on searching.
+            if paid == 0 || known.is_some() || money - cash.min(money) > money / 3 {
+                break;
+            }
+            self.send_and_wait(&[Button::Down], Some(5), Some(20), "model_shop_row")?;
+        }
+        if let Some((row, price)) = found {
+            self.shop_heal_row.insert(shop.to_string(), row);
+            self.shop_dry_visits.remove(shop);
+            let more = target
+                .saturating_sub(pot)
+                .min(cash.checked_div(price).unwrap_or(0));
+            if more > 0 {
+                self.send_and_wait(&[Button::A], Some(5), Some(60), "model_shop_pick")?;
+                let mut dial = vec![Button::Right; ((more - 1) / 10) as usize];
+                dial.extend(vec![Button::Up; ((more - 1) % 10) as usize]);
+                self.send_and_wait(&dial, Some(5), Some(12), "model_shop_quantity")?;
+                self.send_and_wait(&[Button::A; 3], Some(5), Some(80), "model_shop_buy_more")?;
+                (pot, cash) = look(self, pot, cash);
+            }
+        } else if known.is_some() {
+            self.shop_heal_row.remove(shop);
+        } else {
+            let dry = self.shop_dry_visits.entry(shop.to_string()).or_insert(0);
+            *dry += 1;
+            if *dry >= 2 {
+                self.graph.barren_shops.insert(shop.to_string());
+                self.graph.mart_hubs.remove(shop);
+            }
+        }
+        self.send_and_wait(&[Button::B; 6], Some(5), Some(60), "model_shop_exit")?;
+        eprintln!(
+            "[SHOP_BUY step={} map={shop} row={:?} potions={have}->{pot} money={money}->{cash} target={target}]",
+            self.steps,
+            found.map(|f| f.0)
+        );
+        Ok(pot > have)
+    }
+
     /// Use the item in bag slot `potion_slot`: a potion on the active mon, or with
     /// `revive` a revive on the first fainted one.
     fn execute_battle_bag_item(&mut self, potion_slot: usize, revive: bool) -> Result<bool> {
@@ -3717,6 +3810,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                     }
                     self.graph.interacted_keys.clear();
                     self.graph.blocked_edges.clear();
+                    self.graph.door_refusals.clear();
                     self.graph.blocked_border_tiles.clear();
                     self.graph.virtual_obstacles.clear();
                     self.graph.reapply_script_barriers();
@@ -3729,6 +3823,10 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                     self.edge_moved_since_ui = false;
                     self.heal_committed = false;
                     self.heal_resume_map = None;
+                    // The lost battle used up supplies: shopping is open again.
+                    self.shop_cooldown_until = 0;
+                    self.graph.resupply_until = self.steps + 600;
+                    self.shop_buys_this_visit = 0;
                     // Fainting on the way to heal must not lose the place the
                     // trip started from; otherwise resume where we fainted.
                     // Arenas have their own rematch logic.
@@ -3884,6 +3982,9 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                     // Defeating a trainer can open previously gated doors: re-evaluate this map's blocked exits.
                     let prefix = format!("{}->", self.pre_battle_map);
                     self.graph.blocked_edges.retain(|e| !e.starts_with(&prefix));
+                    self.graph
+                        .door_refusals
+                        .retain(|e, _| !e.starts_with(&prefix));
                     self.edge_ui_interrupts
                         .retain(|k, _| !k.starts_with(&prefix));
                     self.room_exit_blocked = false;
@@ -5553,7 +5654,9 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                 }
                 _ => {}
             }
-            let target_pots = if grind_mode { 3.0 } else { 2.0 };
+            let lost_match = !self.graph.arena_whiteouts.is_empty();
+            let target_pots =
+                Self::potion_target(if grind_mode { 3 } else { 2 }, money, lost_match) as f32;
             let pot_need = ((target_pots - potions as f32) / target_pots).clamp(0.0, 1.0);
             let money_f = ((money as f32 - 400.0) / 400.0).clamp(0.0, 1.0);
             let mart_prox = if mart_dist <= 18 {
@@ -5565,7 +5668,10 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                 && party_lv >= 6
                 && self.steps >= self.shop_cooldown_until
                 && self.shop_buys_this_visit < 2) as u8 as f32;
-            let policy_shop_sig = if move_dec.proto_name == "shop_safe_buy_single" {
+            // Short on supplies after a lost match is a need of its own; it must
+            // not depend on what the policy head happens to say on this frame.
+            let resupply = lost_match && pot_need >= 0.5;
+            let policy_shop_sig = if resupply || move_dec.proto_name == "shop_safe_buy_single" {
                 1.0
             } else {
                 0.0
@@ -6606,27 +6712,12 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                     self.talk_confirms = 0;
                     self.stuck = 0;
                     if key.starts_with("shop:") {
-                        let pre_pot = potions;
-                        self.send_and_wait(
-                            &[Button::A, Button::A],
-                            Some(5),
-                            Some(14),
-                            "model_shop_greet",
-                        )?;
-                        self.send_and_wait(&[Button::A], Some(5), Some(14), "model_shop_buy_menu")?;
-                        self.send_and_wait(
-                            &[Button::A, Button::A, Button::A],
-                            Some(5),
-                            Some(14),
-                            "model_shop_buy_potion",
-                        )?;
-                        self.send_and_wait(&[Button::B; 8], Some(5), Some(14), "model_shop_exit")?;
-                        let post_pot = self
-                            .client
-                            .get_state()
-                            .map(|s| Self::inventory_summary(&s, &self.models.dex).0)
-                            .unwrap_or(pre_pot);
-                        if post_pot > pre_pot {
+                        let target = Self::potion_target(
+                            2,
+                            money,
+                            !self.graph.arena_whiteouts.is_empty(),
+                        );
+                        if self.buy_healing_items(&map.map_key, potions, money, target)? {
                             self.shop_buys_this_visit += 1;
                         }
                         self.shop_cooldown_until = self.steps + 1500;
@@ -8026,6 +8117,14 @@ mod battle_tests {
             upper_right_white_frac,
             upper_text_frac,
         }
+    }
+
+    #[test]
+    fn potion_target_grows_only_after_a_lost_match() {
+        assert_eq!(RustPilot::potion_target(2, 90_000, false), 2);
+        assert_eq!(RustPilot::potion_target(2, 1_200, true), 2);
+        assert_eq!(RustPilot::potion_target(3, 18_000, true), 12);
+        assert_eq!(RustPilot::potion_target(3, 90_000, true), 20);
     }
 
     #[test]
