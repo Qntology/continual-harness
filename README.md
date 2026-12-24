@@ -441,3 +441,9 @@ If you use the PokéAgent benchmark, environment, or `pokeagent` (`H_expert`) sc
   year={2026}
 }
 ```
+
+## License
+
+This project is licensed under the **Apache License 2.0** (Copyright 2026 Qntology) — see [LICENSE](LICENSE).
+
+It incorporates the upstream Continual Harness / PokéAgent codebase (Karten et al.), which is licensed under the **MIT License** — Copyright (c) 2026 Seth Karten, Tersoo Upaa Jr, Jake Grigsby, Stephanie Milani, Kiran Vodrahalli, Amy Zhang, Fei Fang, Yuke Zhu, Chi Jin. The original MIT license text is retained in [LICENSE-MIT](LICENSE-MIT).
