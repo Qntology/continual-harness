@@ -1949,4 +1949,19 @@ Re-entry was provoked by loading the stage start state right after the puzzle wa
 - previous build: still shuttling at step 4,408, stopped.
 - new build: 2/2 PASS (4,479 and 5,594 steps). Both runs also really lost to the leaders once, solved the puzzle again and won.
 
-All stages twice on this build: running when this was written, no result yet.
+All stages twice on this build, one after the other: **9/9 and 9/9 PASS**. Watchdog 0, cognitive fallbacks 0.
+
+| Stage | Pass 1 steps | Pass 2 steps | Losses (1 / 2) |
+|---|---|---|---|
+| 01 | 7,917 | 9,085 | 2 / 3 |
+| 02 | 5,463 | 4,678 | 0 / 0 |
+| 03 | 1,378 | 1,646 | 0 / 0 |
+| 04 | 2,713 | 2,785 | 0 / 0 |
+| 05 | 1,711 | 1,485 | 0 / 0 |
+| 06 | 1,879 | 1,747 | 0 / 0 |
+| 07 | 2,083 | 2,362 | 0 / 0 |
+| 08 | 1,292 | 1,281 | 0 / 0 |
+| 09 | 5,764 | 12,010 | 0 / 1 |
+
+Sum of stage wall clocks: 59.3 and 67.9 minutes. Each stage starts from its own state, so this is not one continuous
+playthrough, and it is Track D evidence: the official Track R record still belongs to v31 until a re-freeze.
