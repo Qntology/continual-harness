@@ -1965,3 +1965,21 @@ All stages twice on this build, one after the other: **9/9 and 9/9 PASS**. Watch
 
 Sum of stage wall clocks: 59.3 and 67.9 minutes. Each stage starts from its own state, so this is not one continuous
 playthrough, and it is Track D evidence: the official Track R record still belongs to v31 until a re-freeze.
+
+Third full pass on the same exe (`e236623b`), run after PR 4 was merged (`main` has the same source): **9/9 PASS**, watchdog 0,
+cognitive fallbacks 0. Records are in `20261224_full_v2_pass3`.
+
+| Stage | Pass 3 steps | Losses |
+|---|---|---|
+| 01 | 8,754 | 3 |
+| 02 | 5,588 | 0 |
+| 03 | 2,092 | 0 |
+| 04 | 2,745 | 0 |
+| 05 | 1,849 | 0 |
+| 06 | 1,949 | 0 |
+| 07 | 2,166 | 0 |
+| 08 | 1,114 | 0 |
+| 09 | 5,424 | 0 |
+
+Sum of stage wall clocks: 61.6 minutes; 24 minutes elapsed with three stages running at a time. Stages 07 and 09 had no
+loss, so this pass again did not exercise gym re-entry or the League resupply; the provoked runs above remain their evidence.
