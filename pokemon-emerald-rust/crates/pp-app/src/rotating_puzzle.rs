@@ -335,6 +335,17 @@ impl RotatingPuzzle {
         Some(actions)
     }
 
+    /// The game puts every statue back when the map is loaded from outside (after
+    /// a whiteout, for example), so the simulated positions must follow.
+    pub fn on_enter(&mut self) {
+        self.statues = self.initial.clone();
+        self.plan.clear();
+        self.plan_idx = 0;
+        self.last_player = None;
+        self.solved = false;
+        self.hop = None;
+    }
+
     /// Called on every observe_map with the player's position.  A move onto a
     /// switch tile applies that switch's statue shift; the plan is advanced
     /// (or recomputed when the press does not match the plan).

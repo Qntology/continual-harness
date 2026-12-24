@@ -1932,8 +1932,21 @@ and at least 16,000 money. Official counts and the frozen manifest are untouched
 - All stages, pass 1: 9/9 PASS. Steps 11,291 / 5,218 / 1,552 / 2,623 / 1,470 / 2,096 / 2,705 / 1,461 / 7,297.
 - All stages, pass 2: 8/9 PASS when this was written. Steps 9,366 / 5,858 / 1,493 / 2,683 / 1,609 / 1,830 / - / 1,388 / 6,308.
 
-Open: **stage_07, pass 2**. After one loss to the gym leaders (step 2,350) the pilot kept circling in Mossdeep Gym; the
-warp tile at (19,24) did not trigger when pushed from (20,24). Not resolved, cause not established. The two-pass
-criterion is therefore not met.
+Stage 07, pass 2: after one loss to the gym leaders (step 2,350) the pilot shuttled between two warp pads in Mossdeep
+Gym and was stopped at step 5,770. Fixed by row 41 below. The two-pass criterion was not met by this build.
 Also open: moves are chosen without knowing the opponent's type, and money halves with every loss, so repeated losses
 shrink the order (20 potions down to 8).
+
+### Row 41 - Mossdeep Gym after a loss
+
+| # | Owner | Cause (evidence) | Fix |
+|---|---|---|---|
+| 41 | L2 puzzle model | The game puts the gym's statues back when the map is entered again; the simulated puzzle kept the old positions and `solved=true`, so it planned through statues that were there again | entering from outside (map changed and a door to another map within 2 tiles) starts the puzzle model over |
+
+An earlier defect, not caused by rows 37-40. `pp-app` 203/203 in release, exe `e236623b...`.
+Re-entry was provoked by loading the stage start state right after the puzzle was solved:
+
+- previous build: still shuttling at step 4,408, stopped.
+- new build: 2/2 PASS (4,479 and 5,594 steps). Both runs also really lost to the leaders once, solved the puzzle again and won.
+
+All stages twice on this build: running when this was written, no result yet.

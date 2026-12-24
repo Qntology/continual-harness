@@ -1720,7 +1720,20 @@ impl DynamicWorldGraph {
     pub fn observe_map(&mut self, map: &LiveMapData, milestone_epoch: usize) {
         // Rotating-tile puzzle: a move onto a switch tile shifts the statues;
         // advance the simulated state / switch plan (Mossdeep Gym).
+        // Standing at a door to another map tells a real entry from a map name
+        // that was misread for a moment in the middle of the puzzle.
+        let entered_from_outside = self.current_map != map.map_key
+            && map.warps.iter().any(|w| {
+                LiveMapData::canonical_key(&w.dest_map) != map.map_key
+                    && (w.x - map.player.0).abs() + (w.y - map.player.1).abs() <= 2
+            });
         if let Some(rp) = self.rotating_puzzle.as_mut() {
+            if rp.map_key == map.map_key && entered_from_outside {
+                rp.on_enter();
+                if std::env::var_os("PP_NAV_DEBUG").is_some() {
+                    eprintln!("[ROT_PUZZLE reset on entry statues={:?}]", rp.statues);
+                }
+            }
             if rp.map_key == map.map_key {
                 // Passable must match what A* actually walks: solid objects
                 // (trainers + the simulated statues) block. Treating 'N' as
@@ -7688,6 +7701,36 @@ mod axis1_live_ram_tests {
         );
         assert!(g.blocked_moves.iter().all(|(mk, ..)| mk != "TEST"));
         assert!(g.blocked_moves.contains(&("OTHER".into(), 1, 1, 2, 1)));
+    }
+
+    #[test]
+    fn rotating_puzzle_starts_over_when_the_map_is_entered_again() {
+        let mut m = mk(&["#####", "#...#", "#...#", "#...#", "#####"], (1, 2));
+        m.warps = vec![WarpInfo {
+            x: 1,
+            y: 4,
+            dest_map: "TOWN".into(),
+        }];
+        let mut g = DynamicWorldGraph::new();
+        g.rotating_puzzle = Some(tiny_rotating_puzzle());
+        g.observe_map(&m, 0);
+        m.player = (1, 1); // press
+        g.observe_map(&m, 0);
+        let statues = |g: &DynamicWorldGraph| g.rotating_puzzle.as_ref().unwrap().statues.clone();
+        assert_eq!(statues(&g), vec![(3, 1)]);
+
+        // A map name misread for one frame, far from any door, changes nothing.
+        g.current_map = "MISREAD".into();
+        m.player = (3, 2);
+        g.observe_map(&m, 0);
+        assert_eq!(statues(&g), vec![(3, 1)]);
+
+        // Lost, back in town, in through the door: the game reset the statues.
+        g.current_map = "TOWN".into();
+        g.rotating_puzzle.as_mut().unwrap().solved = true;
+        m.player = (1, 3);
+        g.observe_map(&m, 0);
+        assert_eq!(statues(&g), vec![(2, 1)]);
     }
 
     #[test]
