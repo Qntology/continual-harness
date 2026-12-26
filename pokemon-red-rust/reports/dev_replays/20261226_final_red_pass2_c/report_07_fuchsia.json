@@ -1,0 +1,38 @@
+{
+  "all_passed": true,
+  "gpu_backend": "state-only (no vision/JEV)",
+  "offset_frames": 41,
+  "runner": "raon-pokepilot-red",
+  "schema": "red-rom-benchmark/1",
+  "stages": [
+    {
+      "badges": [
+        "Boulder",
+        "Cascade",
+        "Thunder",
+        "Rainbow",
+        "Soul"
+      ],
+      "battles_seen": 44,
+      "end_location": "FuchsiaGym",
+      "error": null,
+      "guide_finished": false,
+      "in_game_60fps_s": 3078.67,
+      "is_champion": false,
+      "max_iters": 12000,
+      "missing": [],
+      "passed": true,
+      "required": [
+        "FUCHSIA_CITY",
+        "FUCHSIA_GYM",
+        "SOUL_BADGE"
+      ],
+      "stage": "07_fuchsia",
+      "steps": 3040,
+      "total_frames": 184720,
+      "wall_clock_s": 39.45
+    }
+  ],
+  "stages_passed": 1,
+  "stages_total": 1
+}

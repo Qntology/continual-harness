@@ -1,0 +1,38 @@
+{
+  "all_passed": true,
+  "gpu_backend": "state-only (no vision/JEV)",
+  "offset_frames": 41,
+  "runner": "raon-pokepilot-red",
+  "schema": "red-rom-benchmark/1",
+  "stages": [
+    {
+      "badges": [
+        "Boulder"
+      ],
+      "battles_seen": 82,
+      "end_location": "PewterPokecenter",
+      "error": null,
+      "guide_finished": false,
+      "in_game_60fps_s": 2899.33,
+      "is_champion": false,
+      "max_iters": 3200,
+      "missing": [],
+      "passed": true,
+      "required": [
+        "ROUTE_1",
+        "VIRIDIAN_CITY",
+        "ROUTE_2",
+        "VIRIDIAN_FOREST",
+        "PEWTER_CITY",
+        "PEWTER_GYM",
+        "BOULDER_BADGE"
+      ],
+      "stage": "01_starter",
+      "steps": 2352,
+      "total_frames": 173960,
+      "wall_clock_s": 31.55
+    }
+  ],
+  "stages_passed": 1,
+  "stages_total": 1
+}

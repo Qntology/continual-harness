@@ -1,0 +1,20 @@
+{
+  "badges": 5,
+  "battles_seen": 8,
+  "cognitive_calls": 1,
+  "cognitive_fallbacks": 0,
+  "cognitive_hits_live": 1,
+  "cognitive_hits_vulkan": 0,
+  "in_game_60fps_s": 268.67,
+  "is_champion": false,
+  "iterations": 475,
+  "max_iters": 5000,
+  "offset_frames": 0,
+  "passed": true,
+  "saved_next_state": null,
+  "schema": "stage-run/1",
+  "stage": "stage_05",
+  "steps": 1634,
+  "vision_watchdog_triggers": 0,
+  "wall_clock_s": 66.34
+}

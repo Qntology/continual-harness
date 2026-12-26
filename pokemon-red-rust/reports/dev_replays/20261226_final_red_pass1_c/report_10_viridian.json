@@ -1,0 +1,42 @@
+{
+  "all_passed": true,
+  "gpu_backend": "state-only (no vision/JEV)",
+  "offset_frames": 0,
+  "runner": "raon-pokepilot-red",
+  "schema": "red-rom-benchmark/1",
+  "stages": [
+    {
+      "badges": [
+        "Boulder",
+        "Cascade",
+        "Thunder",
+        "Rainbow",
+        "Soul",
+        "Marsh",
+        "Volcano",
+        "Earth"
+      ],
+      "battles_seen": 8,
+      "end_location": "VictoryRoad1f",
+      "error": null,
+      "guide_finished": false,
+      "in_game_60fps_s": 1055.93,
+      "is_champion": false,
+      "max_iters": 12000,
+      "missing": [],
+      "passed": true,
+      "required": [
+        "VIRIDIAN_GYM",
+        "EARTH_BADGE",
+        "ROUTE_23",
+        "VICTORY_ROAD"
+      ],
+      "stage": "10_viridian",
+      "steps": 1120,
+      "total_frames": 63356,
+      "wall_clock_s": 13.56
+    }
+  ],
+  "stages_passed": 1,
+  "stages_total": 1
+}
