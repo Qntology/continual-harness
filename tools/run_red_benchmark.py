@@ -94,6 +94,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--save-next", action="store_true",
                     help="refresh the next split's start state after each pass")
     ap.add_argument("--check", action="store_true", help="prerequisites only, do not run")
+    ap.add_argument(
+        "--record-video-root",
+        default=None,
+        help="record one MP4 per split under this directory (turbo server frame tap)",
+    )
     ap.add_argument("--timeout", type=float, default=180.0, help="server readiness timeout (s)")
     args = ap.parse_args(argv)
 
@@ -132,9 +137,20 @@ def main(argv: list[str] | None = None) -> int:
                 # The server prints emoji; cp949 consoles (this machine) crash otherwise.
                 env["PYTHONUTF8"] = "1"
                 env["PYTHONIOENCODING"] = "utf-8"
+                if args.record_video_root:
+                    video_root = pathlib.Path(args.record_video_root)
+                    if not video_root.is_absolute():
+                        video_root = REPO / video_root
+                    env["POKE_VIDEO_ROOT"] = str(video_root)
+                    server_script = REPO / "tools" / "record_server_wrapper.py"
+                    server_args = ["red"]
+                else:
+                    server_script = REPO / "tools" / "red_fast_server.py"
+                    server_args = []
                 cmd = [
                     sys.executable,
-                    str(REPO / "tools" / "red_fast_server.py"),
+                    str(server_script),
+                    *server_args,
                     "--game",
                     "red",
                     "--port",
@@ -210,11 +226,21 @@ def main(argv: list[str] | None = None) -> int:
         return rc
     finally:
         if server_proc is not None and server_proc.poll() is None:
-            server_proc.terminate()
+            # Ask the server loop to exit normally so the recording wrapper can
+            # finalize the MP4 index (a hard terminate leaves moov unwritten).
             try:
-                server_proc.wait(timeout=10)
+                req = urllib.request.Request(url.rstrip("/") + "/stop", data=b"", method="POST")
+                urllib.request.urlopen(req, timeout=2.0).close()
+            except (urllib.error.URLError, TimeoutError, OSError):
+                pass
+            try:
+                server_proc.wait(timeout=15)
             except subprocess.TimeoutExpired:
-                server_proc.kill()
+                server_proc.terminate()
+                try:
+                    server_proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    server_proc.kill()
         if log_f is not None:
             log_f.close()
 
