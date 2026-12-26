@@ -183,3 +183,6 @@ celerybeat.pid
 research-artifacts/
 !pokemon-emerald-rust/crates/pp-overlay/assets/dock.js
 !pokemon-red-rust/crates/pp-overlay/assets/dock.js
+
+# recorded gameplay and edited videos
+videos/

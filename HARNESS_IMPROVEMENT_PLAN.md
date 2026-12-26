@@ -2104,7 +2104,7 @@ The official record moves from v31 to v33. Manifest `11d408d2…`, exe `066b1da8
 - Against v31, the model weights and the upstream Python files in the manifest are unchanged. The exe, `tools/fast_server.py`,
   `tools/run_parallel_stages.py` and `tools/manual_review_snapshot.py` differ.
 - `run_parallel_stages.py` is hashed as it ran: the committed file plus uncommitted video-recording code, with recording off.
-  The hash therefore does not match a checkout; the manifest names the Git blob of the committed file.
+  That code was committed unchanged afterwards, so the file now matches the manifest (with Windows line endings).
 - The one-minute review was done by a read-only script over the traces (map, party, badges, money); it raised no stall.
   `manual_reviews.jsonl` was not extended.
 - `stages_summary.json` holds only the last group, as before; `stage_01.json` to `stage_09.json` hold every stage.

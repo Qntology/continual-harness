@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shlex
 import subprocess
 import sys
 import time
@@ -193,10 +195,22 @@ def start_wsl_servers(ports: list[int], initial_load_state: str, log_dir: Path, 
     servers: list[tuple[int, subprocess.Popen[bytes], Any]] = []
     for port in ports:
         log_f = open(log_dir / f"server_{port}.log", "w", encoding="utf-8", errors="replace")
+        record_root = os.environ.get("POKE_VIDEO_ROOT_WSL")
+        if record_root:
+            server_cmd = (
+                "tools/record_server_wrapper.py emerald --game emerald "
+                f"--port {port} --no-ocr --load-state {initial_load_state}"
+            )
+            record_env = f"POKE_VIDEO_ROOT={shlex.quote(record_root)} "
+        else:
+            server_cmd = (
+                "tools/fast_server.py "
+                f"--game emerald --port {port} --no-ocr --load-state {initial_load_state}"
+            )
+            record_env = ""
         bash_cmd = (
-            f"cd {WSL_ROOT} && PYTHONPATH=. HAS_DIRECT_OBJECTIVES=1 {extra_env} "
-            f"exec /opt/pokevenv/bin/python -u tools/fast_server.py "
-            f"--game emerald --port {port} --no-ocr --load-state {initial_load_state}"
+            f"cd {WSL_ROOT} && PYTHONPATH=. HAS_DIRECT_OBJECTIVES=1 {extra_env} {record_env}"
+            f"exec /opt/pokevenv/bin/python -u {server_cmd}"
         )
         # A server names its cache after the second it starts in, so a group started together
         # shared one milestone file and wiped it: half of the groups began without theirs.
@@ -229,13 +243,33 @@ def stop_processes(procs: list[subprocess.Popen[Any]]) -> None:
 
 
 def cleanup_wsl_servers(servers: list[tuple[int, subprocess.Popen[bytes], Any]]) -> None:
-    """Stop local wsl.exe wrappers and ensure Linux fast_server processes on our ports exit."""
+    """Stop local wsl.exe wrappers and ensure Linux turbo servers on our ports exit."""
     ports = [port for port, _, _ in servers]
+    if ports and os.environ.get("POKE_VIDEO_ROOT_WSL"):
+        # Recording servers must leave through their normal main-loop exit so
+        # the MP4 moov atom and per-stage metadata are finalized.
+        for port in ports:
+            try:
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/stop", data=b"", method="POST"
+                )
+                urllib.request.urlopen(req, timeout=2.0).close()
+            except (urllib.error.URLError, TimeoutError, OSError):
+                pass
+        deadline = time.time() + 20.0
+        while time.time() < deadline:
+            if not any(_health_ok(port, timeout=0.4) for port in ports):
+                break
+            time.sleep(0.2)
+        time.sleep(1.0)
     stop_processes([proc for _, proc, _ in servers])
     if ports:
         pat = "|".join(str(p) for p in ports)
         subprocess.run(
-            ["wsl.exe", "-d", "PokeUbuntu", "--", "pkill", "-f", f"fast_server\\.py.*--port ({pat})"],
+            [
+                "wsl.exe", "-d", "PokeUbuntu", "--", "pkill", "-f",
+                f"(fast_server|record_server_wrapper)\\.py.*--port ({pat})",
+            ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             check=False,
@@ -773,7 +807,14 @@ def main() -> int:
         help="Optional automatic stall stopper; 0 disables it (default). Manual periodic review is preferred.",
     )
     ap.add_argument("--exclude-cleared", type=int, default=2)
+    ap.add_argument(
+        "--record-video-root",
+        default=None,
+        help="WSL-visible output directory for per-stage MP4 recording (frame tap)",
+    )
     args = ap.parse_args()
+    if args.record_video_root:
+        os.environ["POKE_VIDEO_ROOT_WSL"] = args.record_video_root
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     if not EXE_PATH.exists():
