@@ -1,0 +1,20 @@
+{
+  "badges": 4,
+  "battles_seen": 9,
+  "cognitive_calls": 0,
+  "cognitive_fallbacks": 0,
+  "cognitive_hits_live": 0,
+  "cognitive_hits_vulkan": 0,
+  "in_game_60fps_s": 320.08,
+  "is_champion": false,
+  "iterations": 536,
+  "max_iters": 5000,
+  "offset_frames": 0,
+  "passed": true,
+  "saved_next_state": "pokemon-emerald-rust/reports/parallel/cleared_stage_04.state",
+  "schema": "stage-run/1",
+  "stage": "stage_04",
+  "steps": 1953,
+  "vision_watchdog_triggers": 0,
+  "wall_clock_s": 61.2
+}

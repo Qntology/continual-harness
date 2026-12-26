@@ -38,8 +38,8 @@
       "bytes": 7352784
     },
     "pokemon-emerald-rust/target/release/raon-pokepilot.exe": {
-      "sha256": "b84c1de67813c81b53839024e9cb273e8b965ea01e7551843b4a791789f7002d",
-      "bytes": 15083008
+      "sha256": "066b1da82c60b6bf32eee93114d8b9f97256fd72949c2f0c7788e4cd4e11371c",
+      "bytes": 15300608
     },
     "server/app.py": {
       "sha256": "950b4f75a23911aba5eeb675f9f2e462f2996362da14c45f0d82720d177bfa2b",
@@ -62,20 +62,20 @@
       "bytes": 247492
     },
     "tools/fast_server.py": {
-      "sha256": "e489d936245086a63b208739553f1263a1766764f73207b450499e366cfb8d89",
-      "bytes": 28498
+      "sha256": "576251ba7ef479923d2911f33d5e2b96d64227848eec1fe7b094bd55154fc419",
+      "bytes": 42617
     },
     "tools/run_parallel_stages.py": {
-      "sha256": "c2e06801478eb4cdd4e0ee075c9f79fdcceadabfe0212d5eed38f330d7a9fe62",
-      "bytes": 31741
+      "sha256": "b4177984f232a7b6ee4ce7e879cc8e1908690a088b90e3e2a9d68ec94f4da337",
+      "bytes": 34528
     },
     "tools/trace_stage_state.py": {
       "sha256": "49a6b879239a50c81dcfdfde2f92e1a6d19b0be77a641958f72a489a2ed32ef6",
       "bytes": 8511
     },
     "tools/manual_review_snapshot.py": {
-      "sha256": "ba23fb4ab36117df4bb1f3371d35cbf522d3e02d981dc2554c0a7fe601626d7e",
-      "bytes": 4977
+      "sha256": "641e27896ab8f15f308a710341e10c14a92806ee7c64126a5881e0eb89489e22",
+      "bytes": 5126
     }
   },
   "reports": {
@@ -214,15 +214,15 @@
           "n": 380,
           "recall": 0.9342
         },
-        "\u2193": {
+        "↓": {
           "n": 260,
           "recall": 0.9423
         },
-        "\u2190": {
+        "←": {
           "n": 39,
           "recall": 0.9744
         },
-        "\u2192": {
+        "→": {
           "n": 38,
           "recall": 1.0
         },
@@ -273,15 +273,15 @@
           "n": 7,
           "recall": 1.0
         },
-        "\u2193": {
+        "↓": {
           "n": 0,
           "recall": 1.0
         },
-        "\u2190": {
+        "←": {
           "n": 0,
           "recall": 1.0
         },
-        "\u2192": {
+        "→": {
           "n": 0,
           "recall": 1.0
         },
@@ -317,15 +317,15 @@
           "n": 7,
           "recall": 1.0
         },
-        "\u2193": {
+        "↓": {
           "n": 0,
           "recall": 1.0
         },
-        "\u2190": {
+        "←": {
           "n": 0,
           "recall": 1.0
         },
-        "\u2192": {
+        "→": {
           "n": 0,
           "recall": 1.0
         },
@@ -362,15 +362,15 @@
           "n": 20,
           "recall": 0.9
         },
-        "\u2193": {
+        "↓": {
           "n": 0,
           "recall": 1.0
         },
-        "\u2190": {
+        "←": {
           "n": 0,
           "recall": 1.0
         },
-        "\u2192": {
+        "→": {
           "n": 0,
           "recall": 1.0
         },
@@ -497,5 +497,14 @@
       "base_port": 8021,
       "jev_port": 8767
     }
-  ]
+  ],
+  "freeze": {
+    "id": "v33",
+    "date": "2026-12-26",
+    "source_commit": "687d40b6666ff4b66aa6eacac652ccb3be39c993",
+    "notes": [
+      "tools/run_parallel_stages.py is hashed as it was on the machine that ran it: the committed file plus local, uncommitted video-recording code. Recording is off in this run (POKE_VIDEO_ROOT_WSL unset, --record-video-root not given).",
+      "Git blob of the committed file: bbd36084384cb5f663a6d862c28bf0a51ce0dc25"
+    ]
+  }
 }

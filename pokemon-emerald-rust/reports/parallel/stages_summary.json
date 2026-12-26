@@ -4,7 +4,7 @@
   "stages_total": 3,
   "all_passed": true,
   "auto_stopped": 0,
-  "total_wall_clock_s": 599.55,
+  "total_wall_clock_s": 100.72,
   "clear_counts": {
     "stage_01": 1,
     "stage_02": 1,
@@ -18,32 +18,6 @@
   },
   "results": [
     {
-      "stage": "stage_08",
-      "port": 8022,
-      "rc": 0,
-      "passed": true,
-      "auto_stopped": false,
-      "stall_reason": null,
-      "report": {
-        "badges": 8,
-        "battles_seen": 1,
-        "cognitive_calls": 1,
-        "cognitive_fallbacks": 0,
-        "cognitive_hits_live": 1,
-        "cognitive_hits_vulkan": 0,
-        "in_game_60fps_s": 194.3,
-        "is_champion": false,
-        "offset_frames": 0,
-        "passed": true,
-        "saved_next_state": "pokemon-emerald-rust/reports/parallel/cleared_stage_08.state",
-        "schema": "stage-run/1",
-        "stage": "stage_08",
-        "steps": 1182,
-        "vision_watchdog_triggers": 0,
-        "wall_clock_s": 72.54
-      }
-    },
-    {
       "stage": "stage_07",
       "port": 8021,
       "rc": 0,
@@ -53,20 +27,50 @@
       "report": {
         "badges": 7,
         "battles_seen": 8,
-        "cognitive_calls": 10,
+        "cognitive_calls": 0,
         "cognitive_fallbacks": 0,
-        "cognitive_hits_live": 10,
+        "cognitive_hits_live": 0,
         "cognitive_hits_vulkan": 0,
-        "in_game_60fps_s": 543.05,
+        "in_game_60fps_s": 337.85,
         "is_champion": false,
+        "iterations": 374,
+        "max_iters": 5000,
         "offset_frames": 0,
         "passed": true,
         "saved_next_state": "pokemon-emerald-rust/reports/parallel/cleared_stage_07.state",
         "schema": "stage-run/1",
         "stage": "stage_07",
-        "steps": 2966,
+        "steps": 2180,
         "vision_watchdog_triggers": 0,
-        "wall_clock_s": 255.41
+        "wall_clock_s": 55.2
+      }
+    },
+    {
+      "stage": "stage_08",
+      "port": 8022,
+      "rc": 0,
+      "passed": true,
+      "auto_stopped": false,
+      "stall_reason": null,
+      "report": {
+        "badges": 8,
+        "battles_seen": 1,
+        "cognitive_calls": 0,
+        "cognitive_fallbacks": 0,
+        "cognitive_hits_live": 0,
+        "cognitive_hits_vulkan": 0,
+        "in_game_60fps_s": 403.67,
+        "is_champion": false,
+        "iterations": 256,
+        "max_iters": 5000,
+        "offset_frames": 0,
+        "passed": true,
+        "saved_next_state": "pokemon-emerald-rust/reports/parallel/cleared_stage_08.state",
+        "schema": "stage-run/1",
+        "stage": "stage_08",
+        "steps": 2772,
+        "vision_watchdog_triggers": 0,
+        "wall_clock_s": 56.97
       }
     },
     {
@@ -78,21 +82,23 @@
       "stall_reason": null,
       "report": {
         "badges": 8,
-        "battles_seen": 14,
-        "cognitive_calls": 21,
+        "battles_seen": 5,
+        "cognitive_calls": 0,
         "cognitive_fallbacks": 0,
-        "cognitive_hits_live": 21,
+        "cognitive_hits_live": 0,
         "cognitive_hits_vulkan": 0,
-        "in_game_60fps_s": 1582.5,
+        "in_game_60fps_s": 749.68,
         "is_champion": true,
+        "iterations": 475,
+        "max_iters": 5000,
         "offset_frames": 0,
         "passed": true,
         "saved_next_state": "pokemon-emerald-rust/reports/parallel/cleared_stage_09.state",
         "schema": "stage-run/1",
         "stage": "stage_09",
-        "steps": 9527,
+        "steps": 5319,
         "vision_watchdog_triggers": 0,
-        "wall_clock_s": 598.53
+        "wall_clock_s": 99.59
       }
     }
   ]
