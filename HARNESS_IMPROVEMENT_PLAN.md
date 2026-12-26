@@ -2081,3 +2081,32 @@ and `_pass2` (Emerald), `20261226_final_red_*` (Red). Logs, traces and the runs 
 - Stage 01 usually loses its first gym match and wins the second. It takes about a third of all stage time.
 - The Red start states from split 08 on were saved after SLASH had been lost, so the split passes fight the League with the
   old moves (three losses in pass 2). The uninterrupted games do not.
+
+## 2026-12-26 16:14 KST — Track R 9/9 on v33 (Groups A, B, C)
+
+The official record moves from v31 to v33. Manifest `11d408d2…`, exe `066b1da8…`, source commit `687d40b`. Counts were reset to
+0/9 at the freeze; nothing drifted between freeze and finish. Watchdog 0 and cognitive fallbacks 0 in every stage. Wall clock
+16:05:22 to 16:14:34 (9 min 12 s; v31 took 33 min 52 s). Caps: 12,000 decisions in stage 01, 5,000 elsewhere.
+
+| Stage | Steps | Decisions | Time | v31 steps | v31 time | Note |
+|---|---:|---:|---:|---:|---:|---|
+| 01 | 9,952 | 3,114 | 358 s | 8,542 | 1,136 s | one loss in the first gym, won the second match |
+| 02 | 5,281 | 2,033 | 220 s | 5,836 | 912 s |  |
+| 03 | 1,721 | 201 | 34 s | 1,411 | 151 s |  |
+| 04 | 1,953 | 536 | 61 s | 2,546 | 275 s |  |
+| 05 | 1,790 | 478 | 60 s | 1,780 | 254 s |  |
+| 06 | 2,216 | 396 | 54 s | 1,740 | 231 s |  |
+| 07 | 2,180 | 374 | 55 s | 2,966 | 255 s |  |
+| 08 | 2,772 | 256 | 57 s | 1,182 | 73 s | one long match: the lead fainted early and the bag was used a lot; not lost |
+| 09 | 5,319 | 475 | 100 s | 9,527 | 599 s | League won on the first try |
+| Sum | 33,184 | 7,863 | 16.6 min | 35,530 | 64.8 min | |
+
+- Against v31, the model weights and the upstream Python files in the manifest are unchanged. The exe, `tools/fast_server.py`,
+  `tools/run_parallel_stages.py` and `tools/manual_review_snapshot.py` differ.
+- `run_parallel_stages.py` is hashed as it ran: the committed file plus uncommitted video-recording code, with recording off.
+  The hash therefore does not match a checkout; the manifest names the Git blob of the committed file.
+- The one-minute review was done by a read-only script over the traces (map, party, badges, money); it raised no stall.
+  `manual_reviews.jsonl` was not extended.
+- `stages_summary.json` holds only the last group, as before; `stage_01.json` to `stage_09.json` hold every stage.
+- One official clear per stage, each from its own start state, not one continuous game. It does not measure a win rate.
+- Logs, traces and end states: `backups/trackR_v33_20261226/` on the machine that ran it. The v32 attempt (8/9) stays a failed attempt.
