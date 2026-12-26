@@ -1,0 +1,37 @@
+{
+  "all_passed": true,
+  "gpu_backend": "state-only (no vision/JEV)",
+  "offset_frames": 41,
+  "runner": "raon-pokepilot-red",
+  "schema": "red-rom-benchmark/1",
+  "stages": [
+    {
+      "badges": [
+        "Boulder",
+        "Cascade"
+      ],
+      "battles_seen": 94,
+      "end_location": "CeruleanCity",
+      "error": null,
+      "guide_finished": false,
+      "in_game_60fps_s": 4542.87,
+      "is_champion": false,
+      "max_iters": 12000,
+      "missing": [],
+      "passed": true,
+      "required": [
+        "ROUTE_3",
+        "MT_MOON",
+        "CERULEAN_CITY",
+        "CERULEAN_GYM",
+        "CASCADE_BADGE"
+      ],
+      "stage": "03_cerulean",
+      "steps": 3632,
+      "total_frames": 272572,
+      "wall_clock_s": 46.91
+    }
+  ],
+  "stages_passed": 1,
+  "stages_total": 1
+}

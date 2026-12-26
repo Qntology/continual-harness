@@ -28,6 +28,14 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import run_parallel_stages as R  # noqa: E402
 
+# The official runs give a stage 5,000 decisions unless its definition says otherwise. A
+# replay with more hid a stage that could not make it.
+OFFICIAL_MAX_ITERS = 5000
+
+
+def official_cap(stage: str) -> int:
+    return int(R.STAGE_BY_NAME[stage].get("max_iters", OFFICIAL_MAX_ITERS))
+
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
@@ -35,7 +43,7 @@ def main() -> int:
     ap.add_argument("--state", required=True)
     ap.add_argument("--port", type=int, default=8101)
     ap.add_argument("--jev-port", type=int, default=8765)
-    ap.add_argument("--max-iters", type=int, default=12000)
+    ap.add_argument("--max-iters", type=int, default=None, help="default: the official cap of the stage")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--no-jev", action="store_true")
     ap.add_argument("--watch-match", default=None)
@@ -51,6 +59,8 @@ def main() -> int:
                     help="tracer: x,y — POST /save_state once when the player is at this position")
     ap.add_argument("--full-state-max", type=int, default=20)
     a = ap.parse_args()
+    if a.max_iters is None:
+        a.max_iters = official_cap(a.stage)
 
     out = a.out if a.out.is_absolute() else R.ROOT / a.out
     out.mkdir(parents=True, exist_ok=True)

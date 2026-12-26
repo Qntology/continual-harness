@@ -7,8 +7,12 @@ Project-owned, like tools/fast_server.py on the Emerald side. It changes only:
   states and reads RAM from HTTP threads while the main loop ticks.
 - text-box detection: read from the visible tilemap. The stock register check
   misses boxes such as YES/NO prompts.
-- /state gains `game.screen` (18 rows of on-screen text, cursor included) and
-  `game.active_mon` (own battler). Both are visible to a human player.
+- /state gains `game.screen` (18 rows of on-screen text, cursor included),
+  `game.active_mon` (own battler) and `game.foe_storing` (the foe announced BIDE). All of
+  it is visible to a human player.
+- /state leaves out the dump of the whole map and is written by the compiled JSON
+  encoder; /action reuses the state it was just asked for. The game does not run in
+  between, so the pilot sees and does exactly the same.
 """
 from __future__ import annotations
 
@@ -23,10 +27,15 @@ ROOT = Path(__file__).resolve().parents[1]
 os.chdir(ROOT)
 sys.path[:0] = [str(ROOT / "tools" / "red_stubs"), str(ROOT)]
 os.environ["GAME_TYPE"] = "red"
+# No language model runs here, yet every press rewrote its cost file.
+os.environ.setdefault("LLM_METRICS_WRITE_ENABLED", "false")
 
 import numpy as np  # noqa: E402
+import pydantic_core  # noqa: E402
+from fastapi import Response  # noqa: E402
 
 import pokemon_red_env.red_emulator as emu  # noqa: E402
+import pokemon_red_env.red_map_reader as rr  # noqa: E402
 import pokemon_red_env.red_memory_reader as mr  # noqa: E402
 import server.app as sa  # noqa: E402
 
@@ -122,6 +131,8 @@ def get_comprehensive_state(self, screenshot=None):
     state["map"]["changed_tiles"] = changed_tiles(self)
     game["surfing"] = self._read_u8(0xD700) == 2
     game["active_mon"] = active_mon(self) if self.is_in_battle() else None
+    # "used BIDE!" was on screen, but only for a moment between two looks.
+    game["foe_storing"] = self.is_in_battle() and bool(self._read_u8(0xD067) & 1)
     return state
 
 
@@ -133,8 +144,38 @@ locked(emu.RedEmulator, "load_state", "save_state", "get_comprehensive_state", "
 
 
 def drop_state_cache(env) -> None:
-    for name in ("_cached_state", "_cached_state_time"):
+    for name in ("_cached_state", "_cached_state_time", "_told"):
         env.__dict__.pop(name, None)
+
+
+# /whole_map still answers. As part of every /state the dump cost up to 30 ms on a large
+# map, and no pilot code reads it.
+stock_whole_map = rr.RedMapReader.get_whole_map_data
+emu.RedEmulator.get_whole_map = lambda self: stock_whole_map(self.memory_reader.map_reader)
+
+
+def no_whole_map(self):
+    name = self.read_map_name()  # the dump also forgot cut trees when the map changed
+    self._ensure_npc_cache(name, self._load_map_data(name).get("npc_data", []))
+    return {}
+
+
+rr.RedMapReader.get_whole_map_data = no_whole_map
+
+read_state = emu.RedEmulator.get_comprehensive_state
+
+
+def env_state(self, *a, **k):
+    """/action asks twice, for its log and the milestones. The clock stands still between
+    two bursts, so what /state said holds until `drop_state_cache`."""
+    if sys._getframe(1).f_code.co_name == "take_action" and "_told" in self.__dict__:
+        return self._told
+    state = read_state(self, *a, **k)
+    self._told = {k: v for k, v in state.items() if k not in ("map", "visual")}
+    return state
+
+
+emu.RedEmulator.get_comprehensive_state = env_state
 
 
 stock_load = emu.RedEmulator.load_state
@@ -197,6 +238,15 @@ sa.game_loop = game_loop
 # The stock /state reuses map data (sprites included) for seconds per location.
 # At turbo speed that is minutes of game time.
 sa._state_cache_ttl = -1.0
+
+for route in sa.app.router.routes:
+    if getattr(route, "path", None) == "/state":
+        handler = route.dependant.call
+
+        async def encoded(_handler=handler):
+            return Response(pydantic_core.to_json(await _handler()), media_type="application/json")
+
+        route.dependant.call = encoded
 
 if __name__ == "__main__":
     if "--game" not in sys.argv:

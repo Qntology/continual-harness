@@ -35,6 +35,7 @@ pub struct ContinualHarnessClient {
     pub base: String,
     pub title: GameTitle,
     agent: ureq::Agent,
+    post_line: std::sync::Mutex<crate::post_line::PostLine>,
     ws: Option<tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<std::net::TcpStream>>>,
 }
 
@@ -47,11 +48,13 @@ impl ContinualHarnessClient {
             base: base.trim_end_matches('/').to_string(),
             title,
             agent,
+            post_line: Default::default(),
             ws: None,
         }
     }
 
     fn get_json(&self, path: &str) -> Result<Value> {
+        let _span = crate::perf::span(path);
         let r = self
             .agent
             .get(&format!("{}{}", self.base, path))
@@ -61,6 +64,17 @@ impl ContinualHarnessClient {
     }
 
     fn post_json(&self, path: &str, body: &Value) -> Result<Value> {
+        let _span = crate::perf::span(path);
+        if let Some(host) = self.base.strip_prefix("http://") {
+            let mut line = self.post_line.lock().map_err(|_| anyhow!("post line"))?;
+            let (status, answer) = line
+                .send(host, path, &body.to_string())
+                .map_err(|e| anyhow!("POST {path}: {e:#}"))?;
+            if status >= 400 {
+                bail!("POST {path}: status code {status}: {answer}");
+            }
+            return Ok(serde_json::from_str(&answer)?);
+        }
         let r = self
             .agent
             .post(&format!("{}{}", self.base, path))
@@ -118,6 +132,7 @@ impl ContinualHarnessClient {
     }
 
     pub fn wait_queue_empty_hint(&self, max_wait_ms: u64, _expected_frames: u64) -> Result<()> {
+        let _span = crate::perf::span("queue");
         let start = std::time::Instant::now();
         loop {
             let q = self.queue_status()?;

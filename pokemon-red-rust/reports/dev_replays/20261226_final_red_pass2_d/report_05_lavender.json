@@ -1,0 +1,36 @@
+{
+  "all_passed": true,
+  "gpu_backend": "state-only (no vision/JEV)",
+  "offset_frames": 41,
+  "runner": "raon-pokepilot-red",
+  "schema": "red-rom-benchmark/1",
+  "stages": [
+    {
+      "badges": [
+        "Boulder",
+        "Cascade",
+        "Thunder"
+      ],
+      "battles_seen": 25,
+      "end_location": "LavenderPokecenter",
+      "error": null,
+      "guide_finished": false,
+      "in_game_60fps_s": 1302.73,
+      "is_champion": false,
+      "max_iters": 12000,
+      "missing": [],
+      "passed": true,
+      "required": [
+        "ROUTE_9",
+        "ROCK_TUNNEL",
+        "LAVENDER_TOWN"
+      ],
+      "stage": "05_lavender",
+      "steps": 1184,
+      "total_frames": 78164,
+      "wall_clock_s": 16.85
+    }
+  ],
+  "stages_passed": 1,
+  "stages_total": 1
+}

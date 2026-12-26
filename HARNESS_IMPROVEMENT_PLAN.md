@@ -1983,3 +1983,101 @@ cognitive fallbacks 0. Records are in `20261224_full_v2_pass3`.
 
 Sum of stage wall clocks: 61.6 minutes; 24 minutes elapsed with three stages running at a time. Stages 07 and 09 had no
 loss, so this pass again did not exercise gym re-entry or the League resupply; the provoked runs above remain their evidence.
+
+## 2026-12-26 — Emerald and Red: battle choices, stuck states, and where the time went (Track D, dev evidence only)
+
+Trigger: the official v32 attempt (exe `e236623b`) ended 8/9. Stage 09 lost five League matches and ran out of its 5,000
+decisions; the analysis is in `스테이지 안정화 분석 - 에메랄드 Stage 09.md`. The official record still belongs to v31.
+
+### Emerald
+
+| # | Owner | Cause (evidence) | Fix |
+|---|---|---|---|
+| 42 | L1 battle | The picture alone ended a battle, and the field menu was opened in the middle of a turn (4 times in the v32 run) | the game's battle flag keeps the battle going; the field bag stays shut while a scene holds the controls |
+| 43 | L1 battle | The level of the first living member stood for the party, so a change of order looked like a level-up and A was pressed blindly | sum of the party's levels; A only for a move on offer or an evolution that is due |
+| 44 | L1 battle | The bag opens on the pocket used last; on the ball pocket "use" threw a ball at the opponent | look at the pocket and turn it to the items, at most five turns |
+| 45 | L1 battle | Revives waited for the last member standing; both lost championship matches ended with eight of them in the bag | while the opponent can hardly hurt the active member: revive, then tend the bench. Damage is remembered per member |
+| 46 | L1 battle | A move without effect was repeated | the opponent's HP bar is read from the frame, and the share each move type took decides the next move (`foe_plate.rs`). Species and types of the opponent are still not used |
+| 47 | L1 battle | A stray A left a small menu open on the party list: 11 of 31 substitutes sent that way were the wrong member, once in an endless loop | B and Left before choosing; all 55 sends after that were right |
+| 48 | L2 map | 239 of 518 maps had no name and so no map file (Victory Road among them), and 24 ids carried the name of another map, nine of them houses along the routes | names from Porymap's own tables in `tools/fast_server.py`; every id now leads to its own map |
+| 49 | L2 map | Height was ignored, so a bridge and the yard below it looked connected | elevation is part of the A* state (`elevation.rs`) |
+| 50 | L2 state | A one-letter player name was read as "title screen", and stage 01 never got out | accepted in our server |
+| 51 | L2 SDS | A won match reset the no-progress count, which switched off the rule that prefers a near unseen door (1,325 presses in one stage 02 run) | that rule has a count of its own |
+
+### Red
+
+| Cause | Fix (guide data or `red_pilot.rs`) |
+|---|---|
+| STRENGTH was taught over SLASH, the best move | the second member learns it, in a free slot |
+| RAGE takes the controls away until the battle ends; BIDE gives the damage back | never used or learned; a harmless move while BIDE stores |
+| Gyms were entered with moves and HP used up, money unspent | rest at the nurse nearest to the goal, medicine in seven shops, junk is sold |
+| After the lead fainted, the weak member attacked in vain | its turn goes into a REVIVE |
+| Loops that repeat for ever because the game's clock stands still: elevator list, leaving a shop, move prompts, grass on both sides of a border, a switch on another floor | fixed one by one; after 2,500 steps without progress the pilot forgets what it learned and looks again |
+
+### Where the time went (measured, not guessed)
+
+| Bottleneck | Before | After |
+|---|---:|---:|
+| Every POST left in two pieces, and the second waited for an acknowledgement on the way into WSL | 51.3 ms | 1.0 ms |
+| `/action` read the whole state twice for its own log | 31 ms | 0.8 ms |
+| `/state` read the same tiles and the ROM again for every request | 88 ms | 19 ms |
+| Red `/state` built a map dump that the pilot never reads | 25 ms | 5.8 ms |
+
+Waiting after text boxes and doors counted quiet looks (about 29% of the time); the server now tells when the game gives the
+controls back. The faster connection exposed presses that came before a menu was ready, so at least 60 game frames now lie
+between two button batches. Answers of the old and the new server were compared: 137 Emerald looks and 150 Red looks, no
+difference (speed changes only; the names and heights of rows 48 and 49 are meant to differ). The old Red pilot on the new server repeated the record of 2026-12-23 step for step (28,160).
+
+### Two full passes on the last builds
+
+Emerald exe `066b1da8`, official caps (stage 01 12,000 decisions, the others 5,000), each stage from its own start state,
+three at a time (the end of pass 1 and the start of pass 2 overlapped). **9/9 and 9/9 PASS**, watchdog 0. "Previous build" is the mean of the three passes of 2026-12-24.
+
+| Stage | Pass 1 steps | Decisions | Time | Pass 2 steps | Decisions | Time | Losses (1 / 2) | Previous build |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 01 | 9,920 | 2,892 | 443 s | 10,150 | 3,029 | 487 s | 1 / 1 | 1123 s |
+| 02 | 4,614 | 1,904 | 268 s | 4,773 | 1,935 | 286 s | 0 / 0 | 909 s |
+| 03 | 1,803 | 208 | 57 s | 1,573 | 198 | 31 s | 0 / 0 | 177 s |
+| 04 | 2,022 | 521 | 77 s | 1,910 | 511 | 99 s | 0 / 0 | 277 s |
+| 05 | 1,838 | 489 | 74 s | 1,634 | 475 | 66 s | 0 / 0 | 262 s |
+| 06 | 1,806 | 384 | 83 s | 1,833 | 384 | 60 s | 0 / 0 | 237 s |
+| 07 | 2,713 | 414 | 97 s | 2,084 | 368 | 85 s | 0 / 0 | 188 s |
+| 08 | 847 | 141 | 35 s | 848 | 136 | 18 s | 0 / 0 | 81 s |
+| 09 | 5,161 | 467 | 140 s | 5,382 | 488 | 186 s | 0 / 0 | 522 s |
+| Sum | 30,724 | 7,420 | 21.2 min | 30,187 | 7,524 | 22.0 min | 1 / 1 | 62.9 min |
+
+Red exe `32bbff7c`. The game's clock stands still while the pilot thinks, so the same offset repeats the same game; the passes
+use two. **11/11 and 11/11 PASS**.
+
+| Split | Pass 1 steps (offset 0) | Time | Pass 2 steps (offset 41) | Time | Losses (1 / 2) | Official record steps |
+|---|---:|---:|---:|---:|---:|---:|
+| 00_init | 160 | 3 s | 160 | 2 s | 0 / 0 | 128 |
+| 01_starter | 2,288 | 52 s | 2,352 | 32 s | 0 / 0 | 2,544 |
+| 03_cerulean | 3,536 | 62 s | 3,632 | 47 s | 0 / 0 | 3,904 |
+| 04_vermilion | 1,072 | 13 s | 1,280 | 14 s | 0 / 0 | 1,248 |
+| 05_lavender | 1,248 | 30 s | 1,184 | 17 s | 0 / 0 | 1,008 |
+| 06_celadon | 1,360 | 27 s | 1,360 | 18 s | 0 / 0 | 1,232 |
+| 07_fuchsia | 2,992 | 62 s | 3,040 | 39 s | 0 / 0 | 3,248 |
+| 08_saffron | 1,472 | 27 s | 1,488 | 21 s | 0 / 0 | 1,488 |
+| 09_cinnabar | 1,344 | 32 s | 1,312 | 25 s | 0 / 0 | 1,456 |
+| 10_viridian | 1,120 | 14 s | 1,216 | 14 s | 0 / 1 | 1,328 |
+| 11_league | 4,896 | 112 s | 8,032 | 112 s | 0 / 3 | 10,576 |
+| Sum | 21,488 | 7.2 min | 25,056 | 5.7 min | 0 / 4 | 28,160 |
+
+Uninterrupted Red games, bedroom to Hall of Fame, both PASS:
+
+| Offset frames | Steps | Time | Losses |
+|---:|---:|---:|---:|
+| 0 | 22,256 | 391 s | 1 |
+| 41 | 21,888 | 388 s | 0 |
+
+Tests: Emerald 385, Red 368, 0 failed. Result files: `reports/dev_replays/20261226_final_v2_pass1`
+and `_pass2` (Emerald), `20261226_final_red_*` (Red). Logs, traces and the runs in between stay on the machine that made them.
+
+### What this does not show
+
+- No re-freeze and no Track R run was done with these builds.
+- League luck remains: 2 matches lost in the 13 stage 09 runs since the battle fixes; every run still passed on a later try.
+- Stage 01 usually loses its first gym match and wins the second. It takes about a third of all stage time.
+- The Red start states from split 08 on were saved after SLASH had been lost, so the split passes fight the League with the
+  old moves (three losses in pass 2). The uninterrupted games do not.

@@ -19,6 +19,7 @@ OUT = ROOT / "pokemon-red-rust" / "knowledge" / "red" / "world_graph.json"
 
 HEADER_PTRS, HEADER_BANKS = 0x01AE, 0xC23D
 MOVES, TYPE_CHART = 0x38000, 0x3E474
+HIGH_CRITICAL = 0x3E01E  # moves with eight times the usual critical-hit rate
 TILESETS = 0xC7BE
 GYM_TILESET = 7
 # Full 2x2 tiles of the spinner floor; processed_map draws them as plain floor.
@@ -119,6 +120,10 @@ def main() -> int:
         _, effect, power, typ, acc, pp = rom[MOVES + 6 * i: MOVES + 6 * i + 6]
         moves[move_names[str(i + 1)]] = {"power": power, "type": type_names.get(str(typ), ""),
                                          "acc": round(acc / 255, 3), "effect": effect, "pp": pp}
+    p = HIGH_CRITICAL
+    while rom[p] != 0xFF:
+        moves[move_names[str(rom[p])]]["crit"] = True
+        p += 1
     chart, p = [], TYPE_CHART
     while rom[p] != 0xFF:
         chart.append([type_names[str(rom[p])], type_names[str(rom[p + 1])], rom[p + 2] / 10])

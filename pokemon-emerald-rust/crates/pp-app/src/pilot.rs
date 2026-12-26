@@ -8,7 +8,9 @@
 //!   4. `DynamicWorldGraph` + Ego-Corridor Local A* + `DeadEndMark` + `DELTA_MOVE_TOL` (0.002) post-verification
 
 use crate::cognitive::CognitiveManager;
-use crate::dex_db::{parse_ptype as dex_parse_ptype, Gen3DexDb, ItemKind};
+use crate::dex_db::{parse_ptype as dex_parse_ptype, Gen3DexDb, ItemKind, MoveTarget};
+use crate::battle_tactics::{self, HitMemory};
+use crate::foe_plate::{self, FoePlate, MoveMemory, MoveOption};
 use crate::jev_vulkan::RaonVulkanJevEngine;
 use crate::macro_planner::{MacroPlanner, PlayerCapabilities};
 use crate::sds_nav::{BattleIntent, SdsBattleArbiter, SdsMenuArbiter};
@@ -327,6 +329,7 @@ impl PilotModels {
 
     /// GPU Vision Student + DensePatchHead + Patch Arena NMS (`run_patch_arena` + Surprisal + abstention).
     pub fn eval_frame(&self, rgb: &[u8], w: u32, h: u32) -> Result<VisionEval> {
+        let _span = pp_bridge::perf::span("vision");
         let taps_gpu = self.vision_student.extract_taps_tensor(rgb, w, h)?;
         let (out, scores) = self.dense.forward_and_score_tensor(&taps_gpu, (4, 6))?;
         let patches: Vec<&[f32]> = out.patch_embeds.chunks_exact(DIM).collect();
@@ -937,6 +940,95 @@ pub fn capture_guard_blocks(mean_luma: f32, center_luma: f32) -> bool {
 }
 
 // ------------------------------------------------------------------ Gen3 Tactical Battle Engine (via pp-nms + Gen3DexDb)
+/// In a double battle both members are ordered one after the other. The first one's own
+/// state machine stands at 5 ("order confirmed") while the second one's menu is up.
+fn ordering_partner(state: &Value) -> Option<&Value> {
+    let battle = state.get("game")?.get("battle_info")?;
+    if !battle["is_double_battle"].as_bool().unwrap_or(false)
+        || battle["battle_phase"].as_u64() != Some(5)
+    {
+        return None;
+    }
+    battle
+        .get("partner_pokemon")
+        .filter(|m| m["current_hp"].as_u64().unwrap_or(0) > 0)
+}
+
+/// The member whose order is asked for: the partner in the second half of a double
+/// turn, the one the battle reports otherwise, else the first one standing.
+fn active_battler(state: &Value) -> Option<&Value> {
+    let party = state["player"]["party"]
+        .as_array()
+        .or_else(|| state["game"]["party"].as_array());
+    ordering_partner(state)
+        .or_else(|| {
+            state
+                .get("game")
+                .and_then(|g| g.get("battle_info"))
+                .and_then(|b| b.get("player_pokemon"))
+        })
+        .filter(|m| {
+            m["current_hp"].as_u64().unwrap_or(0) > 0
+                && m["moves"].as_array().is_some_and(|a| !a.is_empty())
+        })
+        .or_else(|| {
+            party.and_then(|p| p.iter().find(|m| m["current_hp"].as_u64().unwrap_or(0) > 0))
+        })
+        .or_else(|| party.and_then(|p| p.first()))
+}
+
+/// Is somebody left to send in? The partner of a double battle is out there already: with
+/// everybody else down, the switch that nobody asked for was answered turn after turn.
+fn someone_in_reserve(state: &Value) -> bool {
+    let partner = &state["game"]["battle_info"]["partner_pokemon"];
+    let fights = |m: &Value| {
+        battler_name(m) == battler_name(partner) && m["max_hp"] == partner["max_hp"]
+    };
+    state["player"]["party"]
+        .as_array()
+        .or_else(|| state["game"]["party"].as_array())
+        .is_some_and(|p| {
+            p.iter().any(|m| m["current_hp"].as_u64().unwrap_or(0) > 0 && !fights(m))
+        })
+}
+
+fn battler_name(mon: &Value) -> &str {
+    mon["species_name"]
+        .as_str()
+        .or_else(|| mon["species"].as_str())
+        .unwrap_or("")
+}
+
+fn battler_pp(mon: &Value) -> Vec<u32> {
+    mon["move_pp"]
+        .as_array()
+        .map(|a| a.iter().map(|v| v.as_u64().unwrap_or(0) as u32).collect())
+        .unwrap_or_default()
+}
+
+/// The damaging moves with PP left, as `MoveMemory` weighs them.
+fn move_options(mon: &Value, dex: &Gen3DexDb, blocked_slot: Option<usize>) -> Vec<MoveOption> {
+    let pp = battler_pp(mon);
+    let species = battler_name(mon);
+    mon["moves"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(4)
+        .enumerate()
+        .filter(|(slot, _)| Some(*slot) != blocked_slot && pp.get(*slot).is_none_or(|p| *p > 0))
+        .filter_map(|(slot, mv)| {
+            let name = mv.as_str()?;
+            let strength = dex.move_value(species, name) / 100.0;
+            (strength > 0.0).then(|| MoveOption {
+                slot,
+                kind: dex.move_info(name).0,
+                strength,
+            })
+        })
+        .collect()
+}
+
 fn best_move_slot(
     state: &Value,
     dex: &Gen3DexDb,
@@ -944,31 +1036,12 @@ fn best_move_slot(
     is_arena_or_must_fight: bool,
     blocked_slot: Option<usize>,
 ) -> usize {
-    let party = state["player"]["party"]
-        .as_array()
-        .or_else(|| state["game"]["party"].as_array());
-    let active_mon = state
-        .get("game")
-        .and_then(|g| g.get("battle_info"))
-        .and_then(|b| b.get("player_pokemon"))
-        .filter(|m| {
-            m["current_hp"].as_u64().unwrap_or(0) > 0
-                && m["moves"].as_array().is_some_and(|a| !a.is_empty())
-        });
-    let Some(lead) = active_mon
-        .or_else(|| {
-            party.and_then(|p| p.iter().find(|m| m["current_hp"].as_u64().unwrap_or(0) > 0))
-        })
-        .or_else(|| party.and_then(|p| p.first()))
-    else {
+    let Some(lead) = active_battler(state) else {
         return 0;
     };
     let moves = lead["moves"].as_array();
     let pps = lead["move_pp"].as_array();
-    let sp = lead["species_name"]
-        .as_str()
-        .or_else(|| lead["species"].as_str())
-        .unwrap_or("");
+    let sp = battler_name(lead);
     let (mt1, mt2) = dex.species_types(sp).unwrap_or((PType::Normal, None));
     let hp = lead["current_hp"].as_f64().unwrap_or(1.0);
     let max_hp = lead["max_hp"].as_f64().unwrap_or(1.0).max(1.0);
@@ -1020,12 +1093,7 @@ fn best_move_slot(
             let eff = effectiveness(Ruleset::Gen3, t, foe1)
                 * foe2.map_or(1.0, |f| effectiveness(Ruleset::Gen3, t, f));
             let mut sc = (pw * stab * eff) / 100.0;
-            if is_double
-                && matches!(
-                    mv,
-                    "EARTHQUAKE" | "MAGNITUDE" | "EXPLOSION" | "SELF_DESTRUCT" | "SURF"
-                )
-            {
+            if is_double && dex.move_target(mv) == MoveTarget::FoesAndAlly {
                 sc *= 0.15;
             }
             if foe_known {
@@ -1094,6 +1162,55 @@ pub struct MapHazardStats {
 /// A door's text box can take a few planner steps to reach its Yes/No question.
 const DOOR_PROMPT_STEPS: u64 = 8;
 
+/// Standing turns to allow after a text box was closed, in case another one follows. They
+/// are waited out inside one decision (`hold_for_next_box`) and credited to the counters,
+/// because several rules expect them there. As separate decisions they made up 40-60% of
+/// all decisions on the field.
+const DIALOG_GRACE_ITERS: u32 = 12;
+/// How often in a row to wait while a script holds the controls and no box is seen. After
+/// that it may be a window the eyes do not know, and the usual rules press a button.
+const SCRIPT_WAITS: u8 = 2;
+
+/// Who gets an item used from the battle bag. Without one it is the first row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum BagTarget {
+    Fainted,
+    /// Name and full HP.
+    Member(String, u64),
+}
+
+/// What to do with a turn of a match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MatchOrder {
+    Attack,
+    /// Potion in this bag row; HP afterwards.
+    Heal { row: usize, to: u32 },
+    /// Revive in this bag row.
+    Revive { row: usize },
+    /// Potion in this bag row for a waiting member (party slot).
+    Tend { row: usize, slot: usize },
+    /// Party slot of the member that should take over.
+    Switch { slot: usize },
+}
+
+/// Turns spent on waiting members while one opponent is on the field. It may use them to
+/// get stronger, so there has to be an end.
+const CARE_TURNS: u8 = 4;
+/// From this many potions on, the bag is not the limit of a match.
+const PLENTY_OF_POTIONS: u32 = 8;
+
+/// What a level gained in the current battle still asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum LevelUpPrompt {
+    /// Nothing: battle text is advanced with B, which also answers "No".
+    #[default]
+    None,
+    /// A better move is offered, or the evolution scene is due, which B cancels.
+    PressA,
+    /// A full move set is asked to give up a better move for a worse one.
+    Decline,
+}
+
 // ------------------------------------------------------------------ Live Genuine Rust Pilot
 pub struct RustPilot<'a> {
     pub client: &'a ContinualHarnessClient,
@@ -1131,6 +1248,8 @@ pub struct RustPilot<'a> {
     /// ItsYouLetsSailToDewford YES/NO), and sampling in the gap sees a plain
     /// overworld. Without this hold the pilot walks away and marks the NPC done.
     dialog_grace_iters: u32,
+    /// Waits since the controls were last seen free (`SCRIPT_WAITS`).
+    script_waits: u8,
     battle_nonmenu_streak: u32,
     battle_move_turns: u32,
     was_in_battle: bool,
@@ -1157,6 +1276,9 @@ pub struct RustPilot<'a> {
     patrol_answers: HashMap<String, u32>,
     last_edge_goal: Option<(String, String)>,
     edge_ui_interrupts: HashMap<String, u32>,
+    /// Border edge -> tiles pushed that did not lead out. Kept apart from the text
+    /// boxes above: a few wrong tiles plus one cutscene closed the only way on.
+    border_push_misses: HashMap<String, u32>,
     last_milestone_epoch: usize,
     same_pos_dialog_turns: u32,
     stationary_turns: u32,
@@ -1195,9 +1317,10 @@ pub struct RustPilot<'a> {
     edge_moved_since_ui: bool,
     gym_badges_at_entry: u32,
     battles_at_map_entry: u64,
-    last_battle_pp_sum: u32,
-    stale_move_turns: u32,
-    last_move_slot: Option<usize>,
+    /// Per member that gives orders: the lead, and the partner of a double battle.
+    last_battle_pp_sum: [u32; 2],
+    stale_move_turns: [u32; 2],
+    last_move_slot: [Option<usize>; 2],
     fainted_streak: u32,
     whiteout_target_map: Option<String>,
     shop_cooldown_until: u64,
@@ -1210,13 +1333,47 @@ pub struct RustPilot<'a> {
     /// Set by a battle heal, cleared only by sending a move. It must survive a
     /// false battle end: a line of dialogue inside a long fight looked like one
     /// and refilled `battle_potion_tries`, so the pilot healed ten turns in a row.
-    healed_since_move: bool,
+    healed_since_move: [bool; 2],
     /// Last step at which a Yes/No box belongs to a door the pilot pressed A on.
     door_prompt_until: Option<u64>,
+    /// Map and tile from which that door was pressed.
+    door_press_at: Option<(String, (i32, i32))>,
+    /// Map on which a match with prize money was just won.
+    /// Map and tile of the last won trainer battle, until the trainer is marked as done.
+    beaten_trainer_at: Option<(String, (i32, i32))>,
     dump_counts: HashMap<String, usize>,
     dump_total: usize,
     same_map_iters: u32,
-    last_party_lv: u32,
+    /// Party size and summed levels at the last step. The sum moves only when a
+    /// member gains a level. The level of the first member standing also moves
+    /// when the order changes or a member faints, which is not a level-up.
+    last_party_levels: Option<(usize, u32)>,
+    /// Species and level of every member when the current battle began.
+    battle_entry_party: Vec<(String, u32)>,
+    level_up_prompt: LevelUpPrompt,
+    level_up_declines: u8,
+    /// The opponent's plate on the current frame, while one can be read.
+    foe_plate: Option<FoePlate>,
+    /// The last plate seen in this battle; menus hide it.
+    last_foe_mark: Option<u64>,
+    move_memory: MoveMemory,
+    hits: HitMemory,
+    /// Switches made of our own accord against the opponent with this mark.
+    own_switches: (Option<u64>, u8),
+    /// Turns spent on waiting members, and the opponent that was out.
+    care_turns: (Option<u64>, u8),
+    /// Times the moves menu was left again since the last move, to use an item instead.
+    menu_backouts: u8,
+    /// The party screen of the current forced switch was already answered once.
+    switch_answered: bool,
+    /// RAM reported the current battle at least once; looks since it stopped to.
+    ram_saw_battle: bool,
+    ram_clear_looks: u8,
+    /// Standing turns that were deliberate waits, not a sign of being stuck.
+    credited_waits: u32,
+    /// Ends the run as soon as the state shows it, before anything else is decided.
+    stop_badges: Option<u32>,
+    stop_champion: bool,
     evo_protect_until: u64,
     last_dlg_text: String,
     prev_dlg_text: String,
@@ -1229,6 +1386,8 @@ pub struct RustPilot<'a> {
     progress_initialized: bool,
     arena_entered_from_outside: bool,
     steps_since_progress: u32,
+    /// The same count, but a won match on the way does not end it.
+    story_ticks: u32,
     last_unbox_reset: Option<(String, (i32, i32))>,
     unbox_reset_streak: u32,
     room_live_npc_talks: HashMap<String, u8>,
@@ -1289,6 +1448,7 @@ impl<'a> RustPilot<'a> {
             dialog_streak: 0,
             dialog_pushback: None,
             dialog_grace_iters: 0,
+            script_waits: 0,
             battle_nonmenu_streak: 0,
             battle_move_turns: 0,
             was_in_battle: false,
@@ -1314,6 +1474,7 @@ impl<'a> RustPilot<'a> {
             patrol_answers: HashMap::new(),
             last_edge_goal: None,
             edge_ui_interrupts: HashMap::new(),
+            border_push_misses: HashMap::new(),
             last_milestone_epoch: 0,
             same_pos_dialog_turns: 0,
             stationary_turns: 0,
@@ -1348,9 +1509,9 @@ impl<'a> RustPilot<'a> {
             edge_moved_since_ui: false,
             gym_badges_at_entry: 0,
             battles_at_map_entry: 0,
-            last_battle_pp_sum: 0,
-            stale_move_turns: 0,
-            last_move_slot: None,
+            last_battle_pp_sum: [0; 2],
+            stale_move_turns: [0; 2],
+            last_move_slot: [None; 2],
             fainted_streak: 0,
             whiteout_target_map: None,
             shop_cooldown_until: 0,
@@ -1359,12 +1520,30 @@ impl<'a> RustPilot<'a> {
             shop_dry_visits: HashMap::new(),
             overworld_potion_cooldown_until: 0,
             battle_potion_tries: 0,
-            healed_since_move: false,
+            healed_since_move: [false; 2],
             door_prompt_until: None,
+            door_press_at: None,
+            beaten_trainer_at: None,
             dump_counts: HashMap::new(),
             dump_total: 0,
             same_map_iters: 0,
-            last_party_lv: 0,
+            last_party_levels: None,
+            battle_entry_party: Vec::new(),
+            level_up_prompt: LevelUpPrompt::None,
+            level_up_declines: 0,
+            foe_plate: None,
+            last_foe_mark: None,
+            move_memory: MoveMemory::default(),
+            hits: HitMemory::default(),
+            own_switches: (None, 0),
+            care_turns: (None, 0),
+            menu_backouts: 0,
+            switch_answered: false,
+            ram_saw_battle: false,
+            ram_clear_looks: 0,
+            credited_waits: 0,
+            stop_badges: None,
+            stop_champion: false,
             evo_protect_until: 0,
             last_dlg_text: String::new(),
             prev_dlg_text: String::new(),
@@ -1377,6 +1556,7 @@ impl<'a> RustPilot<'a> {
             progress_initialized: false,
             arena_entered_from_outside: false,
             steps_since_progress: 0,
+            story_ticks: 0,
             last_unbox_reset: None,
             unbox_reset_streak: 0,
             room_live_npc_talks: HashMap::new(),
@@ -1663,7 +1843,7 @@ impl<'a> RustPilot<'a> {
     ) -> Result<()> {
         // Hold still for a few iterations after advancing a message box so an
         // immediately-following msgbox can appear (see dialog_grace_iters).
-        self.dialog_grace_iters = 12;
+        self.dialog_grace_iters = DIALOG_GRACE_ITERS;
         let esc_turns = if party_size == 0 {
             25
         } else if in_heal_center && need_heal_flag {
@@ -1707,9 +1887,99 @@ impl<'a> RustPilot<'a> {
         }
     }
 
+    /// Does a script, a menu, a door or the return from a battle hold the controls on the
+    /// field? `None` when the server does not say.
+    fn controls_locked(st: &Value) -> Option<bool> {
+        st["game"]["controls_locked"].as_bool()
+    }
+
+    /// Waits for whatever may follow a closed text box: another box, a battle, a scripted
+    /// walk. It ends as soon as something shows up, or when the game gives the controls
+    /// back. Without that signal the field has to be quiet for 50 ms per turn asked for.
+    fn hold_for_next_box(&mut self) -> Result<()> {
+        let turns = std::mem::take(&mut self.dialog_grace_iters);
+        self.wait_for_controls(turns)?;
+        // This decision counted one standing turn; the rest were waited out in it.
+        let rest = turns.saturating_sub(1);
+        self.stationary_turns = self.stationary_turns.saturating_add(rest);
+        self.credited_waits = self.credited_waits.saturating_add(turns);
+        self.steps_since_progress = self.steps_since_progress.saturating_add(rest);
+        self.story_ticks = self.story_ticks.saturating_add(rest);
+        Ok(())
+    }
+
+    /// Turns on this tile that were not waited on purpose. A long talk with short gaps
+    /// between its boxes counted as being stuck, and was answered with B, which means No.
+    fn idle_turns(&self, party_size: usize) -> u32 {
+        if party_size == 0 {
+            self.stationary_turns
+        } else {
+            self.stationary_turns.saturating_sub(self.credited_waits)
+        }
+    }
+
+    fn wait_for_controls(&mut self, turns: u32) -> Result<()> {
+        let quiet_enough = std::time::Duration::from_millis(50 * u64::from(turns));
+        let started = Instant::now();
+        let mut quiet: Option<(Instant, String, f32, f32)> = None;
+        let mut free_looks = 0u8;
+        while started.elapsed() < quiet_enough * 3 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let Ok(st) = self.client.get_state() else { break };
+            let frame = st["visual"]["screenshot_base64"]
+                .as_str()
+                .and_then(|b| pp_bridge::decode_b64_png(b).ok());
+            let Some((w, h, rgb)) = frame else { break };
+            let vis = self.models.eval_frame(&rgb, w, h)?;
+            if Self::is_vision_dialog(&st, &vis)
+                || st["game"]["is_in_battle"].as_bool() == Some(true)
+                || vis.screen_family != "field_overworld"
+            {
+                break;
+            }
+            if let Some(locked) = Self::controls_locked(&st) {
+                // Twice, because a map script may take over in the very next frame.
+                free_looks = if locked { 0 } else { free_looks + 1 };
+                if free_looks >= 2 {
+                    break;
+                }
+                continue;
+            }
+            let at = format!("{} {}", st["player"]["location"], st["player"]["position"]);
+            let same = quiet.as_ref().filter(|(_, spot, mean, center)| {
+                *spot == at
+                    && (mean - vis.mean_luma).abs() < 0.012
+                    && (center - vis.center_luma).abs() < 0.015
+            });
+            match same {
+                Some((since, ..)) if since.elapsed() >= quiet_enough => break,
+                Some(_) => {}
+                None => quiet = Some((Instant::now(), at, vis.mean_luma, vis.center_luma)),
+            }
+        }
+        Ok(())
+    }
+
     fn advance_battle_nonmenu(&mut self) -> Result<()> {
-        if self.steps < self.evo_protect_until {
-            return self.send_and_wait(&[Button::A; 4], Some(4), Some(4), "model_battle_evo_a");
+        // A is only safe while a level-up has something to accept. Anywhere else
+        // it picks whatever the cursor is on: the last move, or "Yes" when a
+        // trainer asks whether to switch before the next opponent.
+        match self.level_up_prompt {
+            LevelUpPrompt::PressA => {
+                return self.send_and_wait(&[Button::A; 4], Some(4), Some(4), "model_battle_evo_a");
+            }
+            LevelUpPrompt::Decline if self.level_up_declines < 10 => {
+                // "Make room for it?" B, "Stop learning it?" A.
+                self.level_up_declines += 1;
+                self.send_and_wait(&[Button::B], Some(4), Some(40), "model_battle_decline_b")?;
+                return self.send_and_wait(
+                    &[Button::A],
+                    Some(4),
+                    Some(60),
+                    "model_battle_decline_a",
+                );
+            }
+            _ => {}
         }
         if self.battle_nonmenu_streak >= 12 && self.battle_nonmenu_streak % 7 == 0 {
             // Long non-menu streak in battle: the luma-based action-menu classifier
@@ -1763,6 +2033,19 @@ impl<'a> RustPilot<'a> {
         // A scripted battle can also end somewhere else (the first battle, a
         // catching tutorial), but then the party is still in good shape.
         from != now && min_hp_ratio < 0.5
+    }
+
+    /// Trainers with a line of sight who stand next to the player. Leaders and story
+    /// characters carry no trainer type and are left out: they do speak again.
+    fn adjacent_line_trainers(map: &LiveMapData) -> Vec<String> {
+        map.real_objects()
+            .into_iter()
+            .filter(|o| (o.x - map.player.0).abs() + (o.y - map.player.1).abs() == 1)
+            .filter(|o| {
+                o.trainer_type.starts_with("TRAINER_TYPE_") && o.trainer_type != "TRAINER_TYPE_NONE"
+            })
+            .map(|o| DynamicWorldGraph::obj_key(&map.map_key, o))
+            .collect()
     }
 
     /// Key of the scripted (non line-of-sight) character standing next to the
@@ -1877,6 +2160,23 @@ impl<'a> RustPilot<'a> {
             .as_u64()
             .or_else(|| state["player"]["money"].as_u64())
             .unwrap_or(0) as u32
+    }
+
+    /// Everything in the item pocket, so that any item used on the field is noticed.
+    fn item_pocket_total(state: &Value) -> Option<u32> {
+        let items = state["player"]["inventory"]["items"].as_array();
+        // The state leaves the inventory out once every pocket is empty. Without a party
+        // as well, it was simply not read.
+        if items.is_none() && state["player"]["party"].as_array().is_none() {
+            return None;
+        }
+        Some(
+            items
+                .into_iter()
+                .flatten()
+                .map(|i| i["quantity"].as_u64().unwrap_or(0) as u32)
+                .sum(),
+        )
     }
 
     /// Returns `(total_potions, first_potion_slot, total_revives, first_revive_slot, bag_items_slots, has_sellable_loot)`.
@@ -2068,10 +2368,11 @@ impl<'a> RustPilot<'a> {
         in_arena_fight: bool,
         reflex_label: Option<&str>,
     ) -> Result<()> {
+        let who = usize::from(ordering_partner(st).is_some());
         if active_pp_sum == 0 {
-            self.last_battle_pp_sum = 0;
-            self.stale_move_turns = 0;
-            self.last_move_slot = None;
+            self.last_battle_pp_sum[who] = 0;
+            self.stale_move_turns[who] = 0;
+            self.last_move_slot[who] = None;
             self.battle_move_turns += 1;
             self.send_and_wait(
                 &[Button::A, Button::A],
@@ -2081,16 +2382,16 @@ impl<'a> RustPilot<'a> {
             )?;
             return Ok(());
         }
-        if self.battle_move_turns > 0 && active_pp_sum == self.last_battle_pp_sum {
-            self.stale_move_turns += 1;
+        if self.battle_move_turns > 0 && active_pp_sum == self.last_battle_pp_sum[who] {
+            self.stale_move_turns[who] += 1;
         } else {
-            self.stale_move_turns = 0;
-            self.last_move_slot = None;
+            self.stale_move_turns[who] = 0;
+            self.last_move_slot[who] = None;
         }
-        self.last_battle_pp_sum = active_pp_sum;
-        if self.stale_move_turns >= 3 {
-            self.stale_move_turns = 0;
-            self.last_move_slot = None;
+        self.last_battle_pp_sum[who] = active_pp_sum;
+        if self.stale_move_turns[who] >= 3 {
+            self.stale_move_turns[who] = 0;
+            self.last_move_slot[who] = None;
             self.send_and_wait(
                 &[Button::B, Button::B, Button::B],
                 Some(4),
@@ -2099,8 +2400,8 @@ impl<'a> RustPilot<'a> {
             )?;
             return Ok(());
         }
-        let blocked_slot = (self.stale_move_turns >= 1)
-            .then_some(self.last_move_slot)
+        let blocked_slot = (self.stale_move_turns[who] >= 1)
+            .then_some(self.last_move_slot[who])
             .flatten();
         let idx = best_move_slot(
             st,
@@ -2109,7 +2410,9 @@ impl<'a> RustPilot<'a> {
             in_arena_fight,
             blocked_slot,
         );
-        self.last_move_slot = Some(idx);
+        let idx = self.weigh_move_by_effect(st, idx, blocked_slot);
+        self.last_move_slot[who] = Some(idx);
+        self.menu_backouts = 0;
         self.battle_move_turns += 1;
         let (d1, d2) = move_dirs(idx);
         if let Some(lbl) = reflex_label {
@@ -2122,13 +2425,49 @@ impl<'a> RustPilot<'a> {
             };
             self.reflex.observe(&rk, &[d1, d2, Button::A], true, true);
         }
-        self.healed_since_move = false;
+        self.healed_since_move[who] = false;
         self.send_and_wait(
             &[d1, d2, Button::A, Button::A],
             Some(4),
             Some(8),
             "model_battle_move",
         )
+    }
+
+    /// Replaces the usual move when the opponent's HP bar showed that it does little,
+    /// and notes the move that is about to be sent so that its effect can be seen.
+    fn weigh_move_by_effect(
+        &mut self,
+        st: &Value,
+        usual: usize,
+        blocked_slot: Option<usize>,
+    ) -> usize {
+        let Some(mon) = active_battler(st) else {
+            return usual;
+        };
+        let options = move_options(mon, &self.models.dex, blocked_slot);
+        let slot = self.move_memory.pick(self.foe_plate, &options, usual);
+        if slot != usual && std::env::var_os("PP_NAV_DEBUG").is_some() {
+            if let Some(p) = self.foe_plate {
+                let worth: Vec<String> = options
+                    .iter()
+                    .map(|o| format!("{}:{:.2}", o.slot, self.move_memory.expected(p.mark, o)))
+                    .collect();
+                eprintln!(
+                    "[MOVE_PICK step={} user={} foe={:04x} foe_hp={:.2} usual={usual} pick={slot} worth={worth:?}]",
+                    self.steps,
+                    battler_name(mon),
+                    p.mark & 0xffff,
+                    p.hp,
+                );
+            }
+        }
+        if let Some(option) = options.iter().find(|o| o.slot == slot) {
+            let pp = battler_pp(mon).get(slot).copied().unwrap_or(0);
+            self.move_memory
+                .sent(self.foe_plate, *option, battler_name(mon), pp);
+        }
+        slot
     }
 
     fn is_indoor_policy_room(m: &LiveMapData) -> bool {
@@ -2169,8 +2508,24 @@ impl<'a> RustPilot<'a> {
         }
     }
 
+    /// Is the way through a door over? The game keeps the controls until the player has
+    /// arrived, so two looks with free controls settle it, even in a dark cave.
+    fn arrival_over(
+        locked: Option<bool>,
+        free_looks: u8,
+        saw_dark: bool,
+        stable_bright: u8,
+    ) -> bool {
+        match locked {
+            Some(_) => free_looks >= 2,
+            None => Self::warp_settle_done(saw_dark, stable_bright),
+        }
+    }
+
     fn warp_settle_done(saw_dark: bool, stable_bright: u8) -> bool {
-        (saw_dark && stable_bright >= 2) || (!saw_dark && stable_bright >= 18)
+        // The fade is usually over before the first look at this speed. Six looks are
+        // about 400 frames on the same tile of the same map; any movement starts over.
+        (saw_dark && stable_bright >= 2) || (!saw_dark && stable_bright >= 6)
     }
 
     /// Pick the least-visited walkable neighbor, avoiding warps and immediate reversal.
@@ -2407,6 +2762,21 @@ impl<'a> RustPilot<'a> {
             || vis.proto_name.starts_with("battle_party")
     }
 
+    /// Beside the person the goal wants to talk to, a menu label on a plain field frame
+    /// is a misreading: no menu is open. Working it anyway opened the START menu over
+    /// and over and the talk never happened.
+    fn talk_outranks_menu_label(near_interactable: u8, screen_family: &str, box_open: bool) -> bool {
+        near_interactable == 1 && screen_family == "field_overworld" && !box_open
+    }
+
+    /// Does this edge lead back into the map it starts on? Ids read
+    /// `MAP->warp:3:MAP@7,79`.
+    fn is_same_map_door(edge_id: &str, map_key: &str) -> bool {
+        edge_id
+            .rsplit_once('@')
+            .is_some_and(|(head, _)| head.ends_with(&format!(":{map_key}")))
+    }
+
     fn has_hard_dialog_evidence(st: &Value) -> bool {
         !st["game"]["dialog_text"]
             .as_str()
@@ -2453,7 +2823,12 @@ impl<'a> RustPilot<'a> {
         is_clear_ow: bool,
         pos_changed: bool,
         loc_changed: bool,
+        ram_in_battle: bool,
     ) -> (bool, bool) {
+        // Iterations without one battle-like frame after which the RAM flag is
+        // taken for stuck. The longest real scene without a battle screen stays
+        // far below this.
+        const RAM_FLAG_STUCK: u8 = 200;
         let vis_bat_now = Self::is_vision_battle(vis);
         let mut entered = false;
         let mut exited = false;
@@ -2487,12 +2862,16 @@ impl<'a> RustPilot<'a> {
             } else if vis_bat_now {
                 *non_battle_vis_streak = 0;
             }
-            if *ow_exit_streak >= 2
+            let looks_over = *ow_exit_streak >= 2
                 || (is_clear_ow && vis.score >= 0.65 && vis.margin >= 0.08)
                 || *non_battle_vis_streak >= 6
                 || pos_changed
-                || loc_changed
-            {
+                || loc_changed;
+            // Attack animations and the evolution scene can look like the field.
+            // The game clears its own battle flag only when the field is back, so
+            // while it is set the battle is not over, whatever the frame shows.
+            // Leaving early opened the field menu in the middle of a fight.
+            if looks_over && (!ram_in_battle || *non_battle_vis_streak >= RAM_FLAG_STUCK) {
                 *vis_in_battle = false;
                 *ow_exit_streak = 0;
                 *non_battle_vis_streak = 0;
@@ -2547,6 +2926,106 @@ impl<'a> RustPilot<'a> {
         alive == 1 && fainted > 0 && active_hp_ratio > 0.45 && tries < 4 && !healed_since_move
     }
 
+    /// A lone member just short of its evolution is worth training right after the first
+    /// lost match: the same level lost every rematch, the evolved form won them.
+    fn level_worth_waiting_for(state: &Value, dex: &Gen3DexDb) -> Option<u32> {
+        let party = Self::party_array(state).filter(|p| p.len() == 1)?;
+        let level = party[0]["level"].as_u64()? as u32;
+        let at = dex.evolve_level(party[0]["species_name"].as_str()?)?;
+        (at > level && at - level <= 3).then_some(at)
+    }
+
+    fn party_array(state: &Value) -> Option<&Vec<Value>> {
+        state["player"]["party"]
+            .as_array()
+            .or_else(|| state["game"]["party"].as_array())
+            .filter(|p| !p.is_empty())
+    }
+
+    /// `(party size, sum of levels)`, or `None` while the party cannot be read.
+    fn party_level_sum(state: &Value) -> Option<(usize, u32)> {
+        let party = Self::party_array(state)?;
+        let sum = party
+            .iter()
+            .map(|m| m["level"].as_u64().unwrap_or(0) as u32)
+            .sum();
+        Some((party.len(), sum))
+    }
+
+    fn party_leveled_up(before: Option<(usize, u32)>, now: Option<(usize, u32)>) -> bool {
+        before
+            .zip(now)
+            .is_some_and(|((n0, s0), (n, s))| n == n0 && s > s0)
+    }
+
+    fn party_species_levels(state: &Value) -> Vec<(String, u32)> {
+        Self::party_array(state)
+            .map(|p| {
+                p.iter()
+                    .map(|m| {
+                        (
+                            m["species_name"].as_str().unwrap_or("").to_string(),
+                            m["level"].as_u64().unwrap_or(0) as u32,
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// What the text after a level-up may ask. `entry` is the party at the start of
+    /// the battle: a member that is not in it has gained a level or evolved since.
+    fn level_up_prompt_for(
+        state: &Value,
+        entry: &[(String, u32)],
+        dex: &Gen3DexDb,
+        just_leveled: bool,
+        trainer_battle: bool,
+        prize_paid: bool,
+    ) -> LevelUpPrompt {
+        let mut prompt = LevelUpPrompt::None;
+        for m in Self::party_array(state).into_iter().flatten() {
+            let species = m["species_name"].as_str().unwrap_or("");
+            let level = m["level"].as_u64().unwrap_or(0) as u32;
+            if level == 0 || entry.iter().any(|(s, l)| s == species && *l == level) {
+                continue;
+            }
+            // The evolution scene comes after the battle: a wild one ends with the
+            // level-up, a trainer first pays the prize.
+            if dex.evolve_level(species).is_some_and(|at| level >= at)
+                && (!trainer_battle || prize_paid)
+            {
+                return LevelUpPrompt::PressA;
+            }
+            if !just_leveled {
+                continue;
+            }
+            let moves: Vec<&str> = m["moves"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|v| v.as_str()).collect())
+                .unwrap_or_default();
+            let full = moves.len() >= 4
+                && moves
+                    .iter()
+                    .all(|k| !k.trim().is_empty() && !Gen3DexDb::same_move(k, "NONE"));
+            if !full {
+                continue; // A free slot takes the move without asking.
+            }
+            for new in dex.moves_learned_at(species, level) {
+                if moves.iter().any(|k| Gen3DexDb::same_move(k, new)) {
+                    continue;
+                }
+                // Accepting with A gives up the move at the top of the list.
+                prompt = if dex.move_value(species, new) > dex.move_value(species, moves[0]) {
+                    LevelUpPrompt::PressA
+                } else {
+                    LevelUpPrompt::Decline
+                };
+            }
+        }
+        prompt
+    }
+
     /// `(alive, fainted, first fainted slot)` in the order the state lists the party.
     fn party_alive_fainted(state: &Value) -> (usize, usize, Option<usize>) {
         let hp: Vec<u64> = state["player"]["party"]
@@ -2560,6 +3039,16 @@ impl<'a> RustPilot<'a> {
 
     /// How many healing items to carry. A lost match shows the usual few are not
     /// enough, so the target then grows with what the money can pay for.
+    /// How many potions to add after a lost match: what the money buys, up to twenty in
+    /// the bag. Looking at the money alone, fourteen left over counted as nearly enough
+    /// and the next attempt ran dry.
+    fn restock_amount(have: u32, money: u32) -> u32 {
+        (money / 1500).min(20u32.saturating_sub(have))
+    }
+
+    /// Fewer than this is not worth the way to the counter.
+    const RESTOCK_MIN: u32 = 5;
+
     fn potion_target(base: u32, money: u32, lost_match: bool) -> u32 {
         if lost_match {
             (money / 1500).min(20).max(base)
@@ -2646,18 +3135,395 @@ impl<'a> RustPilot<'a> {
         Ok(pot > have)
     }
 
+    fn is_items_pocket(vis: &VisionEval) -> bool {
+        vis.screen_family == "bag_menu"
+            && matches!(vis.proto_name.as_str(), "bag_use_potion" | "battle_bag_heal")
+    }
+
+    /// Turns the open bag to the items pocket. It reopens on the pocket used last, and on
+    /// the ball pocket "use the potion" threw a ball at the opponent. `false`: this is no
+    /// bag, so nothing may be pressed blindly.
+    fn turn_bag_to_items(&mut self) -> Result<bool> {
+        // Five turns bring back the pocket it opened on, so the turns count, not the looks.
+        let (mut turned, mut fading) = (0, 0);
+        while turned < 5 {
+            let vis = self
+                .client
+                .frame_once()
+                .ok()
+                .and_then(|f| self.models.eval_frame(&f.rgb, f.w, f.h).ok());
+            let Some(vis) = vis else {
+                return Ok(true); // Cannot look: go on as before.
+            };
+            if Self::is_items_pocket(&vis) {
+                if turned > 0 {
+                    eprintln!("[BATTLE_BAG step={} pocket turned {turned} times]", self.steps);
+                }
+                return Ok(true);
+            }
+            if vis.screen_family == "bag_menu" {
+                self.send_and_wait(
+                    &[Button::Right],
+                    Some(4),
+                    Some(25),
+                    "model_battle_bag_pocket_right",
+                )?;
+                turned += 1;
+            } else if fading < 2 {
+                self.send_and_wait(&[Button::Up], Some(4), Some(20), "model_battle_bag_top")?;
+                fading += 1;
+            } else {
+                eprintln!(
+                    "[BATTLE_BAG step={} not open: {} {}]",
+                    self.steps, vis.screen_family, vis.proto_name
+                );
+                return Ok(false);
+            }
+        }
+        Ok(true) // Every pocket was seen once: back where it opened.
+    }
+
+    /// The potions in the bag as `(row, HP)`.
+    fn potion_rows(state: &Value, dex: &Gen3DexDb) -> Vec<(usize, u32)> {
+        state["player"]["inventory"]["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .filter_map(|(row, it)| Some((row, dex.heal_amount(it["name"].as_str()?)?)))
+            .collect()
+    }
+
+    /// Share of the opponent's bar the member can be expected to take per turn.
+    fn outlook(&self, mon: &Value, mark: u64) -> f32 {
+        move_options(mon, &self.models.dex, None)
+            .iter()
+            .map(|o| self.move_memory.expected(mark, o))
+            .fold(0.0, f32::max)
+    }
+
+    /// Weighs attacking against an item or another member, from what this opponent was
+    /// seen to take and to deal.
+    fn match_order(&self, st: &Value, revives: u32, revive_row: Option<usize>) -> MatchOrder {
+        let num = |m: &Value, k: &str| m[k].as_u64().unwrap_or(0) as u32;
+        let Some(mon) = active_battler(st) else {
+            return MatchOrder::Attack;
+        };
+        let (hp, max) = (num(mon, "current_hp"), num(mon, "max_hp"));
+        let mark = self.foe_plate.map(|p| p.mark);
+        let worst = self.hits.worst(mark, battler_name(mon));
+        let double = st["game"]["battle_info"]["is_double_battle"].as_bool().unwrap_or(false);
+        let same = |m: &Value| {
+            battler_name(m) == battler_name(mon)
+                && num(m, "level") == num(mon, "level")
+                && num(m, "max_hp") == max
+        };
+        let potions = Self::potion_rows(st, &self.models.dex);
+        let plenty = Self::inventory_summary(st, &self.models.dex).0 >= PLENTY_OF_POTIONS;
+        let (alive, fainted, _) = Self::party_alive_fainted(st);
+        if self.battle_potion_tries >= 4 {
+            return MatchOrder::Attack;
+        }
+        let who = usize::from(ordering_partner(st).is_some());
+        let low = battle_tactics::low_after_a_turn(hp, max, worst, plenty);
+        if let Some((row, full)) = Self::cure_in_battle(st, mon, &self.models.dex, low) {
+            // Frozen or asleep it does nothing else with its turn.
+            if !self.healed_since_move[who] {
+                return MatchOrder::Heal { row, to: if full { max } else { hp } };
+            }
+        }
+        // An opponent that cannot hurt this member gives time to get the others back.
+        // Both lost championship matches ended with eight revives and thirty potions left.
+        let spent = if self.care_turns.0 == mark { self.care_turns.1 } else { 0 };
+        let firm = !double
+            && spent < CARE_TURNS
+            && battle_tactics::stands_firm(hp, max, self.hits.own(mark, battler_name(mon)));
+        if firm {
+            if let Some(row) = revive_row.filter(|_| fainted > 0 && revives as usize > fainted) {
+                return MatchOrder::Revive { row };
+            }
+            let hurt = Self::party_array(st)
+                .into_iter()
+                .flatten()
+                .enumerate()
+                .filter(|(_, m)| {
+                    let (h, x) = (num(m, "current_hp"), num(m, "max_hp"));
+                    plenty && !same(m) && h > 0 && h * 100 <= x * 55
+                })
+                .max_by(|a, b| {
+                    let of = |m: &Value| self.outlook(m, mark.unwrap_or(0));
+                    of(a.1).total_cmp(&of(b.1))
+                });
+            if let Some((slot, m)) = hurt {
+                let missing = num(m, "max_hp") - num(m, "current_hp");
+                if let Some((row, _)) = battle_tactics::fitting_potion(&potions, missing) {
+                    return MatchOrder::Tend { row, slot };
+                }
+            }
+        }
+        if let (Some(plate), Some(hit)) = (self.foe_plate, worst) {
+            let mine = self.outlook(mon, plate.mark);
+            let turns_left = hp.div_ceil(hit.max(1));
+            if mine >= plate.hp * 1.15 && turns_left >= 2 {
+                return MatchOrder::Attack; // The next hit ends it.
+            }
+            let loses_the_race = mine * (turns_left as f32) < plate.hp;
+            let tried = if self.own_switches.0 == mark { self.own_switches.1 } else { 0 };
+            if loses_the_race && tried < 2 && !double {
+                let better = Self::party_array(st)
+                    .into_iter()
+                    .flatten()
+                    .enumerate()
+                    // It takes a hit on the way in and has to stand through it.
+                    .filter(|(_, m)| {
+                        let entry = self.hits.worst(mark, battler_name(m)).unwrap_or(hit);
+                        !same(m) && num(m, "current_hp") * 5 > entry * 6
+                    })
+                    .map(|(slot, m)| (slot, self.outlook(m, plate.mark)))
+                    .max_by(|a, b| a.1.total_cmp(&b.1));
+                if let Some((slot, _)) = better.filter(|(_, o)| *o >= mine * 1.6 && *o > 0.0) {
+                    return MatchOrder::Switch { slot };
+                }
+            }
+        }
+        if self.healed_since_move[who] {
+            return MatchOrder::Attack;
+        }
+        if let Some((row, amount)) = battle_tactics::fitting_potion(&potions, max - hp.min(max)) {
+            if battle_tactics::heal_pays(hp, max, amount, worst, plenty) {
+                return MatchOrder::Heal { row, to: (hp + amount).min(max) };
+            }
+        }
+        match revive_row {
+            Some(row)
+                if revives > 0
+                    && alive == 1
+                    && fainted > 0
+                    && battle_tactics::revive_pays(hp, max, worst) =>
+            {
+                MatchOrder::Revive { row }
+            }
+            _ => MatchOrder::Attack,
+        }
+    }
+
+    /// Bag row of what wakes or thaws the member, and whether it fills its HP as well.
+    /// With `low` HP one item has to do both.
+    fn cure_in_battle(
+        st: &Value,
+        mon: &Value,
+        dex: &Gen3DexDb,
+        low: bool,
+    ) -> Option<(usize, bool)> {
+        let status = mon["status"].as_str().unwrap_or("OK").to_ascii_uppercase();
+        if !matches!(status.as_str(), "FREEZE" | "SLEEP") || mon["current_hp"].as_u64() == Some(0) {
+            return None;
+        }
+        let items = st["player"]["inventory"]["items"].as_array()?;
+        let name = |it: &Value| it["name"].as_str().unwrap_or("").to_string();
+        let row = |pick: &dyn Fn(&str) -> bool| items.iter().position(|it| pick(&name(it)));
+        let made_for_it = row(&|n| dex.cures(n, &status)).map(|r| (r, false));
+        let full = row(&|n| Gen3DexDb::same_move(n, "FULL RESTORE")).map(|r| (r, true));
+        if low { full.or(made_for_it) } else { made_for_it.or(full) }
+    }
+
+    fn carry_out(&mut self, st: &Value, order: MatchOrder, revives: u32) -> Result<()> {
+        let who = usize::from(ordering_partner(st).is_some());
+        let mark = self.foe_plate.map(|p| p.mark);
+        let (name, max_hp, hp) = active_battler(st)
+            .map(|m| {
+                (
+                    battler_name(m).to_string(),
+                    m["max_hp"].as_u64().unwrap_or(0),
+                    m["current_hp"].as_u64().unwrap_or(0),
+                )
+            })
+            .unwrap_or_default();
+        self.move_memory.forget_sent();
+        match order {
+            MatchOrder::Attack => {}
+            MatchOrder::Heal { row, to } => {
+                self.battle_potion_tries += 1;
+                let worst = self.hits.worst(mark, &name);
+                let ok = self
+                    .execute_battle_bag_item(row, Some(BagTarget::Member(name.clone(), max_hp)))?;
+                if ok {
+                    self.healed_since_move[who] = true;
+                    self.battle_potion_tries = 0;
+                    self.hits.healed_to(to);
+                }
+                eprintln!(
+                    "[BATTLE_HEAL step={} ok={ok} {name} {hp}->{to} row={row} worst_hit={worst:?}]",
+                    self.steps
+                );
+            }
+            MatchOrder::Revive { row } => {
+                self.battle_potion_tries += 1;
+                let ok = self.execute_battle_bag_item(row, Some(BagTarget::Fainted))?;
+                if ok {
+                    self.healed_since_move[who] = true;
+                    self.battle_potion_tries = 0;
+                    self.note_care(mark);
+                }
+                eprintln!("[BATTLE_REVIVE step={} ok={ok} left={revives} user={name} hp={hp}]", self.steps);
+            }
+            MatchOrder::Tend { row, slot } => {
+                self.battle_potion_tries += 1;
+                let Some((who_waits, full)) = Self::party_array(st)
+                    .and_then(|p| p.get(slot))
+                    .map(|m| (battler_name(m).to_string(), m["max_hp"].as_u64().unwrap_or(0)))
+                else {
+                    return Ok(());
+                };
+                let target = BagTarget::Member(who_waits.clone(), full);
+                let ok = self.execute_battle_bag_item(row, Some(target))?;
+                if ok {
+                    self.battle_potion_tries = 0;
+                    self.note_care(mark);
+                }
+                eprintln!("[BATTLE_TEND step={} ok={ok} {who_waits} row={row} user={name} hp={hp}]", self.steps);
+            }
+            MatchOrder::Switch { slot } => {
+                let used = if self.own_switches.0 == mark { self.own_switches.1 } else { 0 };
+                self.own_switches = (mark, used + 1);
+                let wanted = Self::party_array(st).and_then(|p| p.get(slot)).cloned();
+                if let Some(wanted) = wanted {
+                    let ok = self.switch_member(&wanted)?;
+                    eprintln!(
+                        "[BATTLE_SWITCH step={} ok={ok} out={name} in={} foe={:04x}]",
+                        self.steps,
+                        battler_name(&wanted),
+                        mark.unwrap_or(0) & 0xffff,
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn note_care(&mut self, mark: Option<u64>) {
+        let spent = if self.care_turns.0 == mark { self.care_turns.1 } else { 0 };
+        self.care_turns = (mark, spent + 1);
+    }
+
+    /// Who should follow a fainted member: the most damage to the opponent on the field
+    /// before going down as well.
+    fn best_substitute(&self, st: &Value) -> Option<Value> {
+        let mark = self.last_foe_mark;
+        Self::party_array(st)?
+            .iter()
+            .filter(|m| m["current_hp"].as_u64().unwrap_or(0) > 0)
+            .map(|m| {
+                let worst = self.hits.worst(mark, battler_name(m)).unwrap_or(0) as f32;
+                let hp = m["current_hp"].as_f64().unwrap_or(0.0) as f32;
+                let max = (m["max_hp"].as_f64().unwrap_or(1.0) as f32).max(1.0);
+                let turns = if worst > 0.0 {
+                    (hp / worst).clamp(0.5, 3.0)
+                } else {
+                    hp / max
+                };
+                (turns * self.outlook(m, mark.unwrap_or(0)), m)
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, m)| m.clone())
+    }
+
+    /// Picks `wanted` on the open party screen and sends it in. The game lists the party
+    /// in screen order while that screen is open, the member on the field first.
+    fn choose_on_party_screen(&mut self, wanted: &Value) -> Result<bool> {
+        let key = |m: &Value| {
+            (
+                battler_name(m).to_string(),
+                m["level"].as_u64().unwrap_or(0),
+                m["max_hp"].as_u64().unwrap_or(0),
+            )
+        };
+        let st = self.client.get_state()?;
+        let row = Self::party_array(&st)
+            .and_then(|p| p.iter().position(|m| key(m) == key(wanted)))
+            .filter(|row| *row > 0);
+        let Some(row) = row else {
+            return Ok(false);
+        };
+        for _ in 0..row {
+            self.send_and_wait(&[Button::Down], Some(4), Some(10), "model_battle_switch_next")?;
+        }
+        self.send_and_wait(&[Button::A], Some(4), Some(18), "model_battle_switch_menu")?;
+        self.send_and_wait(&[Button::A], Some(4), Some(40), "model_battle_switch_confirm")?;
+        Ok(true)
+    }
+
+    /// From the action menu: open the party screen and swap.
+    fn switch_member(&mut self, wanted: &Value) -> Result<bool> {
+        self.send_and_wait(
+            &[Button::Up, Button::Left, Button::Down],
+            Some(4),
+            Some(6),
+            "model_battle_party_nav",
+        )?;
+        self.send_and_wait(&[Button::A], Some(6), Some(75), "model_battle_party_open")?;
+        for _ in 0..3 {
+            let on_screen = self
+                .client
+                .frame_once()
+                .ok()
+                .and_then(|f| self.models.eval_frame(&f.rgb, f.w, f.h).ok())
+                .is_some_and(|v| v.screen_family == "party_menu");
+            if on_screen {
+                return self.choose_on_party_screen(wanted);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        self.send_and_wait(&[Button::B; 2], Some(4), Some(18), "model_battle_party_cancel")?;
+        Ok(false)
+    }
+
+    /// Text and animations between two menus hold no decision. Keep advancing them inside
+    /// one, until a menu is up, the battle ends or somebody's level or HP needs a look:
+    /// deciding anew after every burst took over half of all decisions of a long match.
+    fn advance_battle_text(&mut self, before: &Value) -> Result<()> {
+        const LOOKS: u32 = 6;
+        let marks = |s: &Value| {
+            let (alive, fainted, _) = Self::party_alive_fainted(s);
+            // An evolution follows the prize money, and B would cancel it.
+            (Self::party_level_sum(s), alive, fainted, Self::money_from_state(s))
+        };
+        let start = marks(before);
+        self.advance_battle_nonmenu()?;
+        if self.level_up_prompt != LevelUpPrompt::None {
+            return Ok(());
+        }
+        for _ in 1..LOOKS {
+            let st = self.client.get_state()?;
+            if st["game"]["is_in_battle"].as_bool() != Some(true) || marks(&st) != start {
+                break;
+            }
+            let frame = st["visual"]["screenshot_base64"]
+                .as_str()
+                .and_then(|b| pp_bridge::decode_b64_png(b).ok());
+            let Some((w, h, rgb)) = frame else { break };
+            let vis = self.models.eval_frame(&rgb, w, h)?;
+            self.move_memory.gone |= foe_plate::read(&rgb, w, h).is_none();
+            let menu = vis.bottom_right_luma >= 0.62
+                && (vis.bottom_left_luma < 0.62 || vis.bottom_white_frac >= 0.35);
+            if menu || matches!(vis.screen_family, "party_menu" | "bag_menu") {
+                break;
+            }
+            self.battle_nonmenu_streak += 1;
+            self.advance_battle_nonmenu()?;
+        }
+        Ok(())
+    }
+
     /// Use the item in bag slot `potion_slot`: a potion on the active mon, or with
     /// `revive` a revive on the first fainted one.
-    fn execute_battle_bag_item(&mut self, potion_slot: usize, revive: bool) -> Result<bool> {
-        let count = |s: &Value, dex: &Gen3DexDb| {
-            let inv = Self::inventory_summary(s, dex);
-            if revive { inv.2 } else { inv.0 }
-        };
-        let pre_pot = self
-            .client
-            .get_state()
-            .map(|s| count(&s, &self.models.dex))
-            .unwrap_or(1);
+    fn execute_battle_bag_item(
+        &mut self,
+        potion_slot: usize,
+        target: Option<BagTarget>,
+    ) -> Result<bool> {
+        let count = |s: Value| Self::item_pocket_total(&s);
+        let pre_pot = self.client.get_state().ok().and_then(count).unwrap_or(1);
         self.send_and_wait(
             &[Button::Up, Button::Right],
             Some(4),
@@ -2665,9 +3531,11 @@ impl<'a> RustPilot<'a> {
             "model_battle_bag_nav",
         )?;
         self.send_and_wait(&[Button::A], Some(6), Some(75), "model_battle_bag")?;
-        for _ in 0..12 {
-            self.send_and_wait(&[Button::Up], Some(4), Some(6), "model_battle_bag_top")?;
+        if !self.turn_bag_to_items()? {
+            self.send_and_wait(&[Button::B; 3], Some(5), Some(16), "model_battle_bag_cleanup")?;
+            return Ok(false);
         }
+        self.send_and_wait(&[Button::Up; 12], Some(4), Some(6), "model_battle_bag_top")?;
         for _ in 0..potion_slot.min(12) {
             self.send_and_wait(
                 &[Button::Down],
@@ -2684,14 +3552,19 @@ impl<'a> RustPilot<'a> {
             Some(10),
             "model_battle_bag_party_reset",
         )?;
-        if revive {
+        if let Some(target) = target {
             // While the party screen is open the game keeps the party in screen
             // order, so the slot must be read now and not before.
             let slot = self
                 .client
                 .get_state()
                 .ok()
-                .and_then(|s| Self::party_alive_fainted(&s).2)
+                .and_then(|s| match &target {
+                    BagTarget::Fainted => Self::party_alive_fainted(&s).2,
+                    BagTarget::Member(name, max_hp) => Self::party_array(&s)?.iter().position(|m| {
+                        battler_name(m) == name && m["max_hp"].as_u64() == Some(*max_hp)
+                    }),
+                })
                 .unwrap_or(0);
             for _ in 0..slot.min(5) {
                 self.send_and_wait(
@@ -2703,11 +3576,7 @@ impl<'a> RustPilot<'a> {
             }
         }
         self.send_and_wait(&[Button::A], Some(6), Some(55), "model_battle_bag_party")?;
-        let post_pot = self
-            .client
-            .get_state()
-            .map(|s| count(&s, &self.models.dex))
-            .unwrap_or(pre_pot);
+        let post_pot = self.client.get_state().ok().and_then(count).unwrap_or(pre_pot);
         if post_pot < pre_pot {
             return Ok(true);
         }
@@ -2721,12 +3590,12 @@ impl<'a> RustPilot<'a> {
     }
 
     fn execute_overworld_bag_heal(&mut self, item_slot: usize, target_idx: usize) -> Result<bool> {
-        let (pre_pot, _, pre_rev, _, _, _) = self
+        let pre_total = self
             .client
             .get_state()
-            .map(|s| Self::inventory_summary(&s, &self.models.dex))
-            .unwrap_or((1, None, 0, None, 0, false));
-        let pre_total = pre_pot + pre_rev;
+            .ok()
+            .and_then(|s| Self::item_pocket_total(&s))
+            .unwrap_or(1);
         let downs = Self::start_menu_bag_downs(
             self.bag_cursor_remembered,
             self.bag_start_downs,
@@ -2924,10 +3793,8 @@ impl<'a> RustPilot<'a> {
         let post_total = self
             .client
             .get_state()
-            .map(|s| {
-                let (p, _, r, _, _, _) = Self::inventory_summary(&s, &self.models.dex);
-                p + r
-            })
+            .ok()
+            .and_then(|s| Self::item_pocket_total(&s))
             .unwrap_or(pre_total);
         if post_total >= pre_total {
             self.bag_cursor_remembered = true;
@@ -2950,6 +3817,21 @@ impl<'a> RustPilot<'a> {
             self.steps, self.bag_fail_streak,
         );
         Ok(true)
+    }
+
+    /// `(bag slot, party slot)` of an item that cures the first member with a status.
+    fn status_cure_targets(state: &Value, dex: &Gen3DexDb) -> Option<(usize, usize)> {
+        let (who, status) = Self::party_array(state)?.iter().enumerate().find_map(|(i, m)| {
+            let status = m["status"].as_str().unwrap_or("OK").to_ascii_uppercase();
+            (m["current_hp"].as_u64().unwrap_or(0) > 0
+                && !matches!(status.as_str(), "" | "OK" | "NORMAL" | "NONE"))
+            .then_some((i, status))
+        })?;
+        let items = state["player"]["inventory"]["items"].as_array()?;
+        let slot = items
+            .iter()
+            .position(|it| dex.cures(it["name"].as_str().unwrap_or(""), &status))?;
+        Some((slot, who))
     }
 
     /// Extract canonicalized Key Items and HMs owned by the player from RAM inventory pockets (zero hardcoding).
@@ -3336,12 +4218,15 @@ impl<'a> RustPilot<'a> {
 /// Single genuine Model + Batch-NMS control step (NO stage/coordinate/NPC hardcoding).
 pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
         self.graph.current_step = self.steps;
+        self.graph.no_progress_ticks = self.story_ticks;
         if milestone_epoch > self.last_milestone_epoch {
             self.last_milestone_epoch = milestone_epoch;
             self.steps_since_progress = 0;
+            self.story_ticks = 0;
             self.interact_attempts.clear();
         self.patrol_answers.clear();
             self.edge_ui_interrupts.clear();
+            self.border_push_misses.clear();
             self.last_edge_goal = None;
             self.edge_moved_since_ui = false;
             self.shop_buys_this_visit = 0;
@@ -3428,6 +4313,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
             xy_pre,
             &loc_pre_key,
         );
+        let ram_in_battle = st["game"]["is_in_battle"].as_bool().unwrap_or(false);
         let (bat_entered, bat_exited) = Self::step_vis_in_battle(
             &mut self.vis_in_battle,
             &mut self.battle_vis_streak,
@@ -3438,7 +4324,29 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
             is_clear_ow,
             pos_changed,
             loc_changed,
+            ram_in_battle,
         );
+        // The other way round: once the game itself has left a battle it had been in, two
+        // looks are enough. Waiting for the picture sent battle inputs to the field.
+        let mut bat_exited = bat_exited;
+        if bat_entered {
+            self.ram_saw_battle = false;
+            self.ram_clear_looks = 0;
+        }
+        if self.vis_in_battle {
+            self.ram_saw_battle |= ram_in_battle;
+            self.ram_clear_looks = if ram_in_battle || !self.ram_saw_battle {
+                0
+            } else {
+                self.ram_clear_looks.saturating_add(1)
+            };
+            if self.ram_clear_looks >= 2 {
+                self.vis_in_battle = false;
+                self.ow_exit_streak = 0;
+                self.non_battle_vis_streak = 0;
+                bat_exited = true;
+            }
+        }
         if bat_entered {
             self.battle_anchor_xy = xy_pre;
             self.battle_anchor_loc = (!loc_pre_key.is_empty()).then(|| loc_pre_key.clone());
@@ -3468,7 +4376,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                 "in"
             };
             eprintln!(
-                "[VIS_BATTLE {stage} step={} ev={ev} vscr={} proto={} sc={:.2} m={:.2} bl={:.2} br={:.2} wf={:.2} cool={:.2} ow_s={} nb_s={}]",
+                "[VIS_BATTLE {stage} step={} ev={ev} vscr={} proto={} sc={:.2} m={:.2} bl={:.2} br={:.2} wf={:.2} cool={:.2} ow_s={} nb_s={} ram={}]",
                 self.steps,
                 vis.screen_family,
                 vis.proto_name,
@@ -3480,6 +4388,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                 vis.bottom_left_cool_frac,
                 self.ow_exit_streak,
                 self.non_battle_vis_streak,
+                ram_in_battle as u8,
             );
         }
         if in_battle && has_dl {
@@ -3487,8 +4396,18 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
         }
         let (active_hp_ratio, lowest_alive_ratio, first_fainted_idx, lowest_alive_idx) =
             Self::party_heal_targets(&st);
-        if party_lv > self.last_party_lv && self.last_party_lv > 0 {
+        let party_levels = Self::party_level_sum(&st);
+        let leveled_up = Self::party_leveled_up(self.last_party_levels, party_levels);
+        if party_levels.is_some() {
+            self.last_party_levels = party_levels;
+        }
+        if leveled_up {
             self.evo_protect_until = self.steps + 180;
+            self.level_up_declines = 0;
+        }
+        // The lead can gain its level while another member stands first in the
+        // party, so the end of a training is also looked for on the field.
+        if leveled_up || (!in_battle && self.graph.arena_training_done(party_lv)) {
             self.graph.on_party_level_up(party_lv);
             let pending_arenas: Vec<String> = self
                 .graph
@@ -3503,9 +4422,6 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                 self.graph.used_warp_entries.retain(|(_, dst), _| dst != &g);
                 self.graph.goal_attempt_steps.retain(|k, _| !k.contains(&g));
             }
-        }
-        if party_lv > 0 {
-            self.last_party_lv = party_lv;
         }
         let lvup_active = !in_battle && self.steps < self.evo_protect_until;
         let (atk_pp, has_drain_move, low_stab_pp) =
@@ -3531,6 +4447,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
         }
         let money = Self::money_from_state(&st);
         let badges = Self::badges_from_state(&st);
+        self.graph.cur_badges = badges;
         if (badges, party_size) != self.bag_downs_epoch {
             self.bag_start_downs = None;
             self.bag_downs_epoch = (badges, party_size);
@@ -3541,6 +4458,13 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
         self.last_is_champion = st["game"]["progress_context"]["is_champion"]
             .as_bool()
             .unwrap_or(false);
+        if self.stop_badges.is_some_and(|goal| badges >= goal)
+            || (self.stop_champion && self.last_is_champion)
+        {
+            // The run ends here. A new badge would still ask the planner for a route.
+            self.last_seen_badges = badges;
+            return Ok(());
+        }
         let mut key_state_changed = false;
         if !self.progress_initialized {
             self.last_seen_badges = badges;
@@ -3558,6 +4482,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
             {
                 self.progress_epoch_bonus += 1;
                 self.steps_since_progress = 0;
+                self.story_ticks = 0;
                 self.last_seen_badges = badges;
                 self.last_seen_hms = hm_list.len();
                 self.seen_ever_key_items.extend(ki_list.iter().cloned());
@@ -3569,6 +4494,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
         }
         if !in_battle {
             self.steps_since_progress = self.steps_since_progress.saturating_add(1);
+            self.story_ticks = self.story_ticks.saturating_add(1);
         }
         if badges > self.gym_badges_at_entry
             && self.graph.arena_maps.contains(&self.graph.current_map)
@@ -3583,7 +4509,8 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
             self.journal
                 .push_event(format!("cleared:{}", self.graph.current_map));
         }
-        let active_pp_sum: u32 = st["game"]["battle_info"]["player_pokemon"]["move_pp"]
+        let active_pp_sum: u32 = ordering_partner(&st)
+            .unwrap_or(&st["game"]["battle_info"]["player_pokemon"])["move_pp"]
             .as_array()
             .map(|a| a.iter().filter_map(|v| v.as_u64()).map(|x| x as u32).sum())
             .unwrap_or(atk_pp);
@@ -3595,7 +4522,14 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
         let max_run_tries: u32 = if want_xp { 0 } else { 3 };
         let in_arena_map = !self.graph.current_map.is_empty()
             && self.graph.arena_maps.contains(&self.graph.current_map);
-        let must_fight = self.battle_sds.must_fight(in_arena_map, want_xp);
+        // A battle that began beside a scripted person, off the grass, is a match: the
+        // game refuses to run from it, and three refusals were spent finding out.
+        let scripted_match = in_battle
+            && self.pre_battle_story_opponent.is_some()
+            && !self.pre_battle_on_grass;
+        let must_fight = self
+            .battle_sds
+            .must_fight(in_arena_map || scripted_match, want_xp);
         let is_trainer = self.battle_sds.escape_blocked;
         let allow_grass = party_size == 0 || party_lv < 6 || grind_mode;
         let active_fainted = in_battle
@@ -3603,13 +4537,9 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                 .as_bool()
                 .unwrap_or(false)
                 || st["game"]["battle_info"]["player_pokemon"]["current_hp"].as_u64() == Some(0));
-        let has_alive_backup = st["player"]["party"]
-            .as_array()
-            .or_else(|| st["game"]["party"].as_array())
-            .is_some_and(|p| p.iter().any(|m| m["current_hp"].as_u64().unwrap_or(0) > 0));
         let is_battle_action_menu_vis =
             in_battle && vis.bottom_left_luma < 0.62 && vis.bottom_right_luma >= 0.62;
-        if active_fainted && has_alive_backup && !is_battle_action_menu_vis {
+        if active_fainted && someone_in_reserve(&st) && !is_battle_action_menu_vis {
             self.fainted_streak += 1;
         } else {
             self.fainted_streak = 0;
@@ -3622,6 +4552,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
             || (in_battle && vis.screen_family == "party_menu");
         if !is_forced_party_switch {
             self.switch_phase = 0;
+            self.switch_answered = false;
         }
         let in_arena_fight = must_fight || in_arena_map;
         let is_battle_action_menu = in_battle
@@ -3632,9 +4563,47 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
         let is_battle_moves_menu = in_battle
             && !is_forced_party_switch
             && !is_clear_ow
+            && vis.screen_family != "bag_menu"
             && vis.bottom_white_frac >= 0.35
             && vis.bottom_left_luma >= 0.62
             && vis.bottom_right_luma >= 0.62;
+        self.foe_plate = if in_battle {
+            foe_plate::read(&frgb, fw, fh)
+        } else {
+            None
+        };
+        if let Some(p) = self.foe_plate {
+            self.last_foe_mark = Some(p.mark);
+        }
+        if is_battle_action_menu || is_battle_moves_menu {
+            if let Some(mon) = active_battler(&st) {
+                let hp = mon["current_hp"].as_u64().unwrap_or(0) as u32;
+                let last_user_down = self.hits.last_user().is_some_and(|user| {
+                    Self::party_array(&st).into_iter().flatten().any(|m| {
+                        battler_name(m) == user && m["current_hp"].as_u64() == Some(0)
+                    })
+                });
+                self.hits.look(
+                    self.foe_plate.map(|p| p.mark),
+                    battler_name(mon),
+                    hp,
+                    last_user_down,
+                );
+                let seen =
+                    self.move_memory
+                        .observe(self.foe_plate, battler_name(mon), &battler_pp(mon));
+                if let Some((kind, share)) =
+                    seen.filter(|_| std::env::var_os("PP_NAV_DEBUG").is_some())
+                {
+                    eprintln!(
+                        "[MOVE_SEEN step={} user={} kind={kind:?} took={share:.2} foe={:?}]",
+                        self.steps,
+                        battler_name(mon),
+                        self.foe_plate.map(|p| (p.mark & 0xffff, p.hp)),
+                    );
+                }
+            }
+        }
         let is_white_dialog_box = !in_battle
             && vis.bottom_white_frac >= 0.55
             && vis.bottom_left_luma >= 0.80
@@ -3820,6 +4789,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                     self.interact_attempts.clear();
         self.patrol_answers.clear();
                     self.edge_ui_interrupts.clear();
+                    self.border_push_misses.clear();
                     self.edge_moved_since_ui = false;
                     self.heal_committed = false;
                     self.heal_resume_map = None;
@@ -3876,9 +4846,11 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                         self.graph
                             .arena_retreat_maps
                             .insert(self.pre_battle_map.clone());
-                        let wo_cnt = self
-                            .graph
-                            .record_arena_whiteout(&self.pre_battle_map, party_lv);
+                        let wo_cnt = self.graph.record_arena_whiteout(
+                            &self.pre_battle_map,
+                            party_lv,
+                            Self::level_worth_waiting_for(&st, &self.models.dex),
+                        );
                         if wo_cnt >= 2 {
                             self.whiteout_target_map = None;
                         } else {
@@ -3916,6 +4888,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                     };
                     if !whited_out && money > self.pre_battle_money {
                         self.pre_battle_is_trainer = true;
+                        self.beaten_trainer_at = ram_xy.map(|at| (cur_loc.clone(), at));
                     }
                     let hz = self
                         .map_hazards
@@ -3978,6 +4951,9 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                         hz.wild_max_lv = hz.wild_max_lv.max(self.pre_battle_foe_lv);
                     }
                 }
+                if !whited_out && self.pre_battle_is_trainer {
+                    self.steps_since_progress = 0;
+                }
                 if !whited_out && self.pre_battle_is_trainer && !self.pre_battle_map.is_empty() {
                     // Defeating a trainer can open previously gated doors: re-evaluate this map's blocked exits.
                     let prefix = format!("{}->", self.pre_battle_map);
@@ -3986,6 +4962,8 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                         .door_refusals
                         .retain(|e, _| !e.starts_with(&prefix));
                     self.edge_ui_interrupts
+                        .retain(|k, _| !k.starts_with(&prefix));
+                    self.border_push_misses
                         .retain(|k, _| !k.starts_with(&prefix));
                     self.room_exit_blocked = false;
                     // A won scripted battle is a story advance even when no
@@ -3998,6 +4976,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                         {
                             self.progress_epoch_bonus += 1;
                             self.steps_since_progress = 0;
+                            self.story_ticks = 0;
                             key_state_changed = true;
                             self.graph.arena_whiteouts.remove(&self.pre_battle_map);
                             self.graph.arena_retreat_maps.remove(&self.pre_battle_map);
@@ -4023,15 +5002,22 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
             self.battle_nonmenu_streak = 0;
             self.battle_move_turns = 0;
             self.battle_potion_tries = 0;
-            self.last_battle_pp_sum = 0;
-            self.stale_move_turns = 0;
-            self.last_move_slot = None;
+            self.last_battle_pp_sum = [0; 2];
+            self.stale_move_turns = [0; 2];
+            self.last_move_slot = [None; 2];
             self.fainted_streak = 0;
+            self.menu_backouts = 0;
+            self.own_switches = (None, 0);
+            self.care_turns = (None, 0);
+            self.last_foe_mark = None;
+            self.hits.battle_over();
+            self.move_memory.forget_sent();
         } else {
             self.same_pos_dialog_turns = 0;
             self.prev_dlg_text.clear();
             if !self.was_in_battle {
                 self.was_in_battle = true;
+                self.battle_entry_party = Self::party_species_levels(&st);
                 self.pre_battle_hp = hp_ratio;
                 self.pre_battle_map = self.graph.current_map.clone();
                 self.pre_battle_money = money;
@@ -4057,6 +5043,16 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                 self.pre_battle_is_trainer = is_trainer;
                 self.pre_battle_foe_lv = 0;
             }
+            self.level_up_prompt = Self::level_up_prompt_for(
+                &st,
+                &self.battle_entry_party,
+                &self.models.dex,
+                self.steps < self.evo_protect_until,
+                st["game"]["battle_info"]["is_trainer_battle"]
+                    .as_bool()
+                    .unwrap_or(false),
+                money > self.pre_battle_money,
+            );
             self.pre_battle_is_trainer |= is_trainer;
             let foe_lv = st["game"]["battle_info"]["opponent_pokemon"]["level"]
                 .as_u64()
@@ -4223,7 +5219,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                             }
                             let cnt = self.edge_ui_interrupts.entry(eid.clone()).or_insert(0);
                             *cnt += 1;
-                            let is_intra_e = eid.contains(&format!("->{em}@"));
+                            let is_intra_e = Self::is_same_map_door(&eid, &em);
                             let threshold = if eid.contains("->border:") {
                                 3
                             } else if is_intra_e {
@@ -4327,6 +5323,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
             if is_transition && !prev_map_key.is_empty() && party_size > 0 && !is_seamless_border {
                 let mut last_settle_pos = (cur_loc_key.clone(), px_opt, py_opt);
                 let mut stable_bright = if transition_saw_dark { 0u8 } else { 1u8 };
+                let mut free_looks = 0u8;
                 let mut settled_fr = None;
                 for _ in 0..36 {
                     std::thread::sleep(std::time::Duration::from_millis(20));
@@ -4337,12 +5334,11 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                     } else {
                         (1.0, 1.0)
                     };
-                    if fluma < 0.12 && fcenter < 0.12 {
+                    let dark = fluma < 0.12 && fcenter < 0.12;
+                    if dark {
                         transition_saw_dark = true;
                         stable_bright = 0;
-                        continue;
-                    }
-                    if stable_bright == 0 {
+                    } else if stable_bright == 0 {
                         if let Some(ref f) = fresh_fr {
                             if let Ok(v_mid) = self.models.eval_frame(&f.rgb, f.w, f.h) {
                                 if Self::is_vision_battle(&v_mid) {
@@ -4354,6 +5350,11 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                     let Ok(fresh_st) = self.client.get_state() else {
                         continue;
                     };
+                    let locked = Self::controls_locked(&fresh_st);
+                    free_looks = if locked == Some(false) { free_looks + 1 } else { 0 };
+                    if dark && free_looks < 2 {
+                        continue;
+                    }
                     let floc = LiveMapData::canonical_key(
                         fresh_st["player"]["location"].as_str().unwrap_or("").trim(),
                     );
@@ -4370,11 +5371,21 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                         stable_bright = 1;
                     }
                     last_settle_pos = fpos;
+                    // A scene that opens with a text box waits for A, not for the pilot to wait.
+                    let boxed = locked == Some(true)
+                        && fluma <= 0.90 // and not the white fade out of a cave
+                        && fresh_fr.as_ref().is_some_and(|f| {
+                            self.models
+                                .eval_frame(&f.rgb, f.w, f.h)
+                                .is_ok_and(|v| Self::is_vision_dialog(&fresh_st, &v))
+                        });
                     st = fresh_st;
                     if let Some(f) = fresh_fr {
                         settled_fr = Some(f);
                     }
-                    if Self::warp_settle_done(transition_saw_dark, stable_bright) {
+                    if boxed
+                        || Self::arrival_over(locked, free_looks, transition_saw_dark, stable_bright)
+                    {
                         break;
                     }
                 }
@@ -4917,6 +5928,14 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                     let eff_epoch =
                         milestone_epoch.max(self.last_completed.len()) + self.progress_epoch_bonus;
                     let pre_obs_epoch = self.graph.epoch;
+                    if LiveMapData::canonical_key(st["player"]["location"].as_str().unwrap_or(""))
+                        == map.map_key
+                    {
+                        crate::elevation::refresh(&st, &map.map_key);
+                        if let (Some(x), Some(y)) = (px_opt, py_opt) {
+                            crate::elevation::note_walker(&map.map_key, x, y);
+                        }
+                    }
                     self.graph.observe_map(&map, eff_epoch);
                     let (_comp_id, comp_is_new) = self.graph.observe_component(&map);
                     // First steps in a new outdoor area are progress. Advice given
@@ -4991,6 +6010,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                         if self.graph.epoch > pre_obs_epoch || cur_badges > self.gym_badges_at_entry
                         {
                             self.steps_since_progress = 0;
+                            self.story_ticks = 0;
                             self.room_live_npc_talks.clear();
                         }
                         let in_arena_pair = self.graph.arena_maps.contains(&prev_map)
@@ -5095,10 +6115,12 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                         }
                         self.last_edge_goal = None;
                         self.edge_ui_interrupts.clear();
+                        self.border_push_misses.clear();
                         self.edge_moved_since_ui = false;
                         self.ui_streak = 0;
                         self.stuck = 0;
                         self.stationary_turns = 0;
+                        self.credited_waits = 0;
                         self.heal_interact_tries = 0;
                         self.same_pos_dialog_turns = 0;
                         self.prev_dlg_text.clear();
@@ -5114,6 +6136,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                         self.stationary_turns = self.stationary_turns.saturating_add(1);
                     } else {
                         self.stationary_turns = 0;
+                        self.credited_waits = 0;
                     }
                     if ((hp_ratio >= 0.99 && self.last_hp_ratio < 0.95)
                         || (self.last_atk_pp > 0 && atk_pp > self.last_atk_pp + 2))
@@ -5485,15 +6508,17 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
         let sds_tie_signal = self.graph.sds.last_routing.is_some_and(|r| {
             r.reason == premium_discount_sds::route::RouteReason::ContradictionOrTie
         });
+        // A battle is no stall. Asking in the middle of one held it up for seconds each
+        // time and left a travel target armed for when it ended.
         let cog_ev = self.cognitive.should_trigger(
             self.steps,
-            self.same_map_iters,
+            if in_battle { 0 } else { self.same_map_iters },
             cap_changed_revisit || key_state_changed,
             arena_wo_raw,
             !in_battle && vis.screen_family == "modal_confirm" && !dlg_txt.trim().is_empty(),
-            sds_tie_signal,
+            sds_tie_signal && !in_battle,
             edge_blocked_now,
-            self.steps_since_progress,
+            if in_battle { 0 } else { self.steps_since_progress },
         );
         let mut cached_ranked: Option<Vec<String>> = None;
         if !in_battle && eff_scr == "field_overworld" {
@@ -5657,7 +6682,14 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
             let lost_match = !self.graph.arena_whiteouts.is_empty();
             let target_pots =
                 Self::potion_target(if grind_mode { 3 } else { 2 }, money, lost_match) as f32;
-            let pot_need = ((target_pots - potions as f32) / target_pots).clamp(0.0, 1.0);
+            let restock_due = lost_match
+                && self.steps < self.graph.resupply_until
+                && Self::restock_amount(potions, money) >= Self::RESTOCK_MIN;
+            let pot_need = if restock_due {
+                1.0
+            } else {
+                ((target_pots - potions as f32) / target_pots).clamp(0.0, 1.0)
+            };
             let money_f = ((money as f32 - 400.0) / 400.0).clamp(0.0, 1.0);
             let mart_prox = if mart_dist <= 18 {
                 (1.0 - (mart_dist as f32 - 14.0).max(0.0) / 10.0).clamp(0.0, 1.0)
@@ -5670,7 +6702,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                 && self.shop_buys_this_visit < 2) as u8 as f32;
             // Short on supplies after a lost match is a need of its own; it must
             // not depend on what the policy head happens to say on this frame.
-            let resupply = lost_match && pot_need >= 0.5;
+            let resupply = restock_due || (lost_match && pot_need >= 0.5);
             let policy_shop_sig = if resupply || move_dec.proto_name == "shop_safe_buy_single" {
                 1.0
             } else {
@@ -5687,6 +6719,19 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
             let macro_only_target = cog_macro_target
                 .as_deref()
                 .filter(|t| Some(*t) != self.whiteout_target_map.as_deref());
+            if let Some((on, at)) = self.beaten_trainer_at.take() {
+                if on == map.map_key && at == map.player {
+                    let beaten = Self::adjacent_line_trainers(map);
+                    if beaten.is_empty() {
+                        // An older list of people: a trainer who walked up is not in it yet.
+                        self.beaten_trainer_at = Some((on, at));
+                    }
+                    for key in beaten {
+                        self.graph.mark_interacted(key, map.connections.is_empty());
+                    }
+                    self.dialog_grace_iters = self.dialog_grace_iters.min(2);
+                }
+            }
             goal_opt = self.macro_planner.plan_sds(
                 &mut self.graph,
                 map,
@@ -5803,6 +6848,10 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                 m.is_ground_service_facility() && !self.graph.non_heal_hubs.contains(&m.map_key)
             });
         let can_bag_heal_now = !in_battle
+            && !ram_in_battle
+            // A scene holds the controls, and then the bag does not open. An open menu
+            // holds them as well, but there the errand is already on its way.
+            && (vis.screen_family != "field_overworld" || Self::controls_locked(&st) != Some(true))
             && !eff_has_dl
             && !is_white_dialog_box
             && self.steps >= self.overworld_potion_cooldown_until
@@ -6018,7 +7067,13 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
             )
             && !(plan.label == "bag_use_potion" && can_bag_heal_now)
         {
-            if let Some(act) = self.menu_sds.select_action(&menu_scope, 8) {
+            let mut act = self.menu_sds.select_action(&menu_scope, 8);
+            if act.is_none() && Self::controls_locked(&st) == Some(true) {
+                // The empty turns leave room for a step, in case the menu is a misread
+                // field. With the controls held there is no step: start over now.
+                act = (0..4).find_map(|_| self.menu_sds.select_action(&menu_scope, 8));
+            }
+            if let Some(act) = act {
                 if vis.screen_family == "start_menu" {
                     self.bag_cursor_remembered = false;
                 }
@@ -6026,36 +7081,93 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                 return Ok(());
             }
         }
-        let (alive, fainted, _) = Self::party_alive_fainted(&st);
-        if is_battle_action_menu
-            && in_arena_fight
-            && revives > 0
-            && Self::battle_revive_allowed(
-                alive,
-                fainted,
-                active_hp_ratio,
-                self.battle_potion_tries,
-                self.healed_since_move,
-            )
+        if !in_battle
+            && party_size > 0
+            && !eff_has_dl
+            && !is_white_dialog_box
+            && !ram_in_battle
+            && Self::controls_locked(&st) != Some(true)
+            && !in_heal_center
+            && vis.screen_family == "field_overworld"
+            && self.steps >= self.overworld_potion_cooldown_until
         {
-            if let Some(slot) = first_revive_slot {
-                self.battle_potion_tries += 1;
-                let ok = self.execute_battle_bag_item(slot, true)?;
-                if ok {
-                    self.healed_since_move = true;
-                    self.battle_potion_tries = 0;
-                }
-                eprintln!("[BATTLE_REVIVE step={} ok={ok} left={revives}]", self.steps);
+            if let Some((slot, target)) = Self::status_cure_targets(&st, &self.models.dex) {
+                let _ = self.execute_overworld_bag_heal(slot, target)?;
                 return Ok(());
+            }
+        }
+        if in_battle && ram_in_battle && vis.screen_family == "bag_menu" {
+            // Items are used from start to end inside one routine, so a bag seen here was
+            // opened by a stray press. Direction keys in it would turn the pocket.
+            self.send_and_wait(
+                &[Button::B, Button::B],
+                Some(4),
+                Some(24),
+                "model_battle_bag_close",
+            )?;
+            return Ok(());
+        }
+        if in_arena_fight && (is_battle_action_menu || is_battle_moves_menu) {
+            let order = self.match_order(&st, revives, first_revive_slot);
+            if order != MatchOrder::Attack {
+                if is_battle_action_menu {
+                    self.carry_out(&st, order, revives)?;
+                    return Ok(());
+                }
+                // The moves menu came up first, by a press meant for the text before it.
+                // Items and switches are one step back.
+                if self.menu_backouts < 2 {
+                    self.menu_backouts += 1;
+                    self.send_and_wait(
+                        &[Button::B],
+                        Some(4),
+                        Some(20),
+                        "model_battle_moves_back",
+                    )?;
+                    return Ok(());
+                }
+            }
+        }
+        if is_forced_party_switch
+            && active_fainted
+            && vis.screen_family == "party_menu"
+            && !self.switch_answered
+            && ordering_partner(&st).is_none()
+        {
+            // The screen lists everyone, so send in who fits this opponent best instead
+            // of trying the rows from the top.
+            self.switch_answered = true;
+            if let Some(wanted) = self.best_substitute(&st) {
+                // The press that ended the text may have opened the small menu of a row, and
+                // the rows were then counted inside it: one switch in six sent somebody else.
+                // B closes it, and does nothing on this list itself; Left goes to the top.
+                self.send_and_wait(
+                    &[Button::B, Button::Left],
+                    Some(4),
+                    Some(14),
+                    "model_battle_switch_reset",
+                )?;
+                if self.choose_on_party_screen(&wanted)? {
+                    self.move_memory.forget_sent();
+                    eprintln!(
+                        "[BATTLE_SEND step={} in={} foe={:04x}]",
+                        self.steps,
+                        battler_name(&wanted),
+                        self.last_foe_mark.unwrap_or(0) & 0xffff,
+                    );
+                    return Ok(());
+                }
             }
         }
         if is_forced_party_switch {
             if self.switch_phase == 0 {
                 self.switch_phase = 1;
+                // The first B closes the page of a member, and the small menu comes back up
+                // behind it, which the next one closes. The list itself ignores the rest.
                 self.send_and_wait(
-                    &[Button::B, Button::B],
+                    &[Button::B; 4],
                     Some(4),
-                    Some(18),
+                    Some(40),
                     "model_battle_switch_back",
                 )?;
             } else {
@@ -6115,24 +7227,25 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                         "model_battle_fight",
                     )?;
                 } else {
-                    self.advance_battle_nonmenu()?;
+                    self.advance_battle_text(&st)?;
                 }
                 return Ok(());
             }
             "battle_bag_heal"
                 if in_battle
+                    && !in_arena_fight
                     && is_battle_action_menu
                     && potions > 0
                     && Self::battle_heal_allowed(
                         active_hp_ratio,
                         self.battle_potion_tries,
-                        self.healed_since_move,
+                        self.healed_since_move[0],
                     ) =>
             {
                 self.battle_potion_tries += 1;
                 if let Some(slot) = first_potion_slot {
-                    if self.execute_battle_bag_item(slot, false)? {
-                        self.healed_since_move = true;
+                    if self.execute_battle_bag_item(slot, None)? {
+                        self.healed_since_move[0] = true;
                         // The cap stops a menu that never yields an item. Items
                         // that work are paced by `healed_since_move` instead.
                         self.battle_potion_tries = 0;
@@ -6204,7 +7317,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                         self.send_and_wait(&seq, Some(4), Some(8), "model_battle_fight")?;
                     }
                 } else {
-                    self.advance_battle_nonmenu()?;
+                    self.advance_battle_text(&st)?;
                 }
                 return Ok(());
             }
@@ -6279,7 +7392,14 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                 return Ok(());
             }
             "modal_cancel_no" | "shop_abort_spinbox_exit" | "pc_withdraw_essential"
-                if !in_battle && !lvup_active && party_size > 0 =>
+                if !in_battle
+                    && !lvup_active
+                    && party_size > 0
+                    && !Self::talk_outranks_menu_label(
+                        near_interactable,
+                        vis.screen_family,
+                        has_dl || is_white_dialog_box || strong_visual_dialog,
+                    ) =>
             {
                 if !has_dl
                     && !is_white_dialog_box
@@ -6310,7 +7430,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                             )) =>
             {
                 if in_battle {
-                    self.advance_battle_nonmenu()?;
+                    self.advance_battle_text(&st)?;
                 } else {
                     // Strong visual dialog is enough to advance pages, but it must
                     // not suppress the no-RAM-text escape forever: gym
@@ -6331,7 +7451,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                         has_dl || vis.screen_family == "dialog",
                         is_white_dialog_box,
                         dialog_sidestep,
-                        self.stationary_turns,
+                        self.idle_turns(party_size),
                     )?;
                 }
                 return Ok(());
@@ -6357,16 +7477,44 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                 has_dl,
                 is_white_dialog_box,
                 dialog_sidestep,
-                self.stationary_turns,
+                self.idle_turns(party_size),
             )?;
+            return Ok(());
+        }
+        if let (Some((m, (x, y))), Some((px, py))) = (&self.door_press_at, self.last_xy) {
+            // The door's own box is done once it has put the player somewhere else.
+            if *m == self.graph.current_map && (px - x).abs() + (py - y).abs() >= 3 {
+                self.dialog_grace_iters = self.dialog_grace_iters.min(2);
+                self.door_press_at = None;
+            }
+        }
+        if !in_battle
+            && self.dialog_grace_iters > 0
+            && matches!(
+                vis.screen_family,
+                "start_menu" | "bag_menu" | "pc_menu" | "party_menu"
+            )
+        {
+            // The wait below ends at its first look on a menu. Stand still turn by turn, so
+            // that the menu rules start over instead of the walking ones.
+            self.dialog_grace_iters -= 1;
+            self.credited_waits = self.credited_waits.saturating_add(1);
+            std::thread::sleep(std::time::Duration::from_millis(20));
             return Ok(());
         }
         if !in_battle && self.dialog_grace_iters > 0 {
             // The previous msgbox was just closed. Do not take a movement
             // decision yet: wait briefly for a follow-up msgbox.
-            self.dialog_grace_iters -= 1;
-            std::thread::sleep(std::time::Duration::from_millis(20));
-            return Ok(());
+            return self.hold_for_next_box();
+        }
+        if !in_battle && party_size > 0 {
+            if Self::controls_locked(&st) != Some(true) {
+                self.script_waits = 0;
+            } else if self.script_waits < SCRIPT_WAITS {
+                // A step taken now is ignored and would mark the way as blocked.
+                self.script_waits += 1;
+                return self.wait_for_controls(DIALOG_GRACE_ITERS);
+            }
         }
 
         // Overworld movement / interaction via DynamicWorldGraph + Ego-Corridor Local A*
@@ -6398,7 +7546,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                     "model_battle_fight",
                 )?;
             } else if in_battle {
-                self.advance_battle_nonmenu()?;
+                self.advance_battle_text(&st)?;
             } else if Self::should_wait_for_ram_map(
                 party_size,
                 has_dl,
@@ -6574,12 +7722,19 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
         }
 
         // General unstick if stuck on an undetected menu/PC/dialog in overworld (never press A on PC when party_size > 0)
+        // Turns that were only waited are not a sign of being stuck: counting them made
+        // the pilot step away from the person it was talking to after every text box.
+        let still = if party_size == 0 {
+            self.stationary_turns
+        } else {
+            self.stationary_turns.saturating_sub(self.credited_waits)
+        };
         if (vis.screen_family == "field_overworld" || self.last_action_was_move)
-            && self.stationary_turns >= 4
-            && self.stationary_turns % 3 == 1
+            && still >= 4
+            && still % 3 == 1
         {
             if party_size == 0 && map.connections.is_empty() {
-                let phase = (self.stationary_turns / 3) % 3;
+                let phase = (still / 3) % 3;
                 if phase == 1 {
                     self.send_and_wait(&[Button::A], Some(6), Some(40), "model_tutorial_ui_a")?;
                     self.send_and_wait(
@@ -6614,14 +7769,14 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                         return Ok(());
                     }
                 }
-            } else if (self.stationary_turns / 3) % 2 == 0 {
+            } else if (still / 3) % 2 == 0 {
                 let dirs = [
                     (-1, 0, Button::Left),
                     (1, 0, Button::Right),
                     (0, 1, Button::Down),
                     (0, -1, Button::Up),
                 ];
-                let rot = ((self.stationary_turns / 3) as usize) % 4;
+                let rot = ((still / 3) as usize) % 4;
                 if let Some((dx, dy, btn)) =
                     (0..4).map(|i| dirs[(rot + i) % 4]).find(|&(dx, dy, b)| {
                         let nx = map.player.0 + dx;
@@ -6707,16 +7862,19 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                         // Waiting here is the plan, not being stuck; the number
                         // of tries is bounded in `finish_obj_interact`.
                         self.stationary_turns = 0;
+                        self.credited_waits = 0;
                     }
                     self.talk_step = self.steps;
                     self.talk_confirms = 0;
                     self.stuck = 0;
                     if key.starts_with("shop:") {
-                        let target = Self::potion_target(
-                            2,
-                            money,
-                            !self.graph.arena_whiteouts.is_empty(),
-                        );
+                        let lost_match = !self.graph.arena_whiteouts.is_empty();
+                        let restock = Self::restock_amount(potions, money);
+                        let target = if lost_match && restock >= Self::RESTOCK_MIN {
+                            potions + restock
+                        } else {
+                            Self::potion_target(2, money, lost_match)
+                        };
                         if self.buy_healing_items(&map.map_key, potions, money, target)? {
                             self.shop_buys_this_visit += 1;
                         }
@@ -6932,6 +8090,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                                 "model_warp_interact",
                             )?;
                             self.door_prompt_until = Some(self.steps + DOOR_PROMPT_STEPS);
+                            self.door_press_at = Some((map.map_key.clone(), map.player));
                             st2 = self.client.get_state()?;
                             let (b2, _) = vis_check(&st2);
                             st2_battle = b2;
@@ -7190,7 +8349,7 @@ pub fn step_once(&mut self, stage: &str, milestone_epoch: usize) -> Result<()> {
                                     ));
                                     self.graph.active_goal = None;
                                     let cnt =
-                                        self.edge_ui_interrupts.entry(edge_id.clone()).or_insert(0);
+                                        self.border_push_misses.entry(edge_id.clone()).or_insert(0);
                                     *cnt += 1;
                                     if *cnt >= 12 {
                                         self.graph.mark_edge_blocked(edge_id);
@@ -7800,10 +8959,23 @@ pub fn run_stage(
     let t0 = Instant::now();
     let mut cleared = false;
     let mut saved_next: Option<String> = None;
+    pilot.stop_badges = target_badges;
+    pilot.stop_champion = target_champion;
 
+    // The milestone endpoint rebuilds the whole game state, which every step reads anyway,
+    // and the server refreshes the list once a second at most.
+    let mut milestones = 0usize;
+    let mut polled: Option<Instant> = None;
+    let mut iterations = 0usize;
     for _ in 0..max_iters {
-        let done = pilot.completed_set().unwrap_or_default();
-        pilot.step_once(stage_name, done.len())?;
+        iterations += 1;
+        if polled.is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(1050)) {
+            if let Ok(done) = pilot.completed_set() {
+                milestones = done.len();
+            }
+            polled = Some(Instant::now());
+        }
+        pilot.step_once(stage_name, milestones)?;
         let is_done = (target_champion && pilot.last_is_champion)
             || target_badges.is_some_and(|tb| pilot.last_seen_badges >= tb);
         if is_done {
@@ -7819,8 +8991,9 @@ pub fn run_stage(
     let wall_s = t0.elapsed().as_secs_f64();
     let in_game_s = pilot.total_gba_frames as f64 / 60.0;
     let passed = cleared && pilot.vision_wd == 0;
+    println!("[PERF {stage_name}] wall={wall_s:.1}s {}", pp_bridge::perf::summary());
     println!(
-        "[STAGE {stage_name} (offset={offset_frames}f)] {} badges={} champion={} steps={} in_game={:.1}s wall={:.1}s cog={} wd={}",
+        "[STAGE {stage_name} (offset={offset_frames}f)] {} badges={} champion={} steps={} in_game={:.1}s wall={:.1}s cog={} wd={} iters={iterations}/{max_iters}",
         if passed { "PASS" } else { "FAIL" },
         pilot.last_seen_badges,
         pilot.last_is_champion,
@@ -7840,6 +9013,8 @@ pub fn run_stage(
             "passed": passed,
             "offset_frames": offset_frames,
             "steps": pilot.steps,
+            "iterations": iterations,
+            "max_iters": max_iters,
             "in_game_60fps_s": (in_game_s * 100.0).round() / 100.0,
             "wall_clock_s": (wall_s * 100.0).round() / 100.0,
             "badges": pilot.last_seen_badges,
@@ -8415,10 +9590,26 @@ mod battle_tests {
     }
 
     #[test]
+    fn an_arrival_is_over_when_the_game_gives_the_controls_back() {
+        // Known from the game: neither a missed fade nor a still picture matters.
+        assert!(!RustPilot::arrival_over(Some(true), 0, true, 9));
+        assert!(!RustPilot::arrival_over(Some(false), 1, true, 9));
+        assert!(RustPilot::arrival_over(Some(false), 2, false, 1));
+        // An older server does not say: judged by the picture as before.
+        assert!(!RustPilot::arrival_over(None, 0, false, 5));
+        assert!(RustPilot::arrival_over(None, 0, false, 6));
+        assert_eq!(RustPilot::controls_locked(&json!({"game": {}})), None);
+        assert_eq!(
+            RustPilot::controls_locked(&json!({"game": {"controls_locked": true}})),
+            Some(true)
+        );
+    }
+
+    #[test]
     fn warp_settle_done_waits_for_dark_fade_and_post_arrival_stability() {
         assert!(!RustPilot::warp_settle_done(false, 1));
-        assert!(!RustPilot::warp_settle_done(false, 17));
-        assert!(RustPilot::warp_settle_done(false, 18));
+        assert!(!RustPilot::warp_settle_done(false, 5));
+        assert!(RustPilot::warp_settle_done(false, 6));
         assert!(!RustPilot::warp_settle_done(true, 0));
         assert!(!RustPilot::warp_settle_done(true, 1));
         assert!(RustPilot::warp_settle_done(true, 2));
@@ -8618,6 +9809,7 @@ mod battle_tests {
             false,
             false,
             false,
+            false,
         );
         assert!(!in_bat && !ent && !ex);
         assert_eq!(bat_s, 1);
@@ -8631,6 +9823,7 @@ mod battle_tests {
             1,
             &mk_v("field_overworld", 0.85, 0.25, 0.55),
             true,
+            false,
             false,
             false,
         );
@@ -8648,6 +9841,7 @@ mod battle_tests {
             false,
             false,
             false,
+            false,
         );
         let (ent2, _) = RustPilot::step_vis_in_battle(
             &mut in_bat,
@@ -8656,6 +9850,7 @@ mod battle_tests {
             &mut nb_s,
             1,
             &mk_v("battle_moves", 0.74, 0.08, 0.55),
+            false,
             false,
             false,
             false,
@@ -8673,6 +9868,7 @@ mod battle_tests {
             true,
             false,
             false,
+            false,
         );
         assert!(!in_bat && ex_ow);
 
@@ -8684,6 +9880,7 @@ mod battle_tests {
             &mut nb_s,
             1,
             &mk_v("battle_root", 0.80, 0.20, 0.55),
+            false,
             false,
             false,
             false,
@@ -8702,6 +9899,7 @@ mod battle_tests {
                 false,
                 false,
                 false,
+                false,
             );
             assert!(
                 in_bat && !ex_d,
@@ -8715,6 +9913,7 @@ mod battle_tests {
             &mut nb_s,
             1,
             &mk_v("dialog", 0.75, 0.15, 0.55),
+            false,
             false,
             false,
             false,
@@ -8772,6 +9971,7 @@ mod battle_tests {
             false,
             pc0,
             lc0,
+            false,
         );
         assert!(ent && !ex && in_bat);
         anchor_xy = Some((12, 18));
@@ -8796,6 +9996,7 @@ mod battle_tests {
                 false,
                 pc,
                 lc,
+                false,
             );
             assert!(
                 in_bat && !exited,
@@ -8821,6 +10022,7 @@ mod battle_tests {
             false,
             pc_m,
             lc_m,
+            false,
         );
         assert!(!in_bat && ex_m);
         anchor_xy = None;
@@ -8835,6 +10037,7 @@ mod battle_tests {
             &mut nb_s,
             1,
             &mk_v("battle_root", 0.99, 0.25),
+            false,
             false,
             false,
             false,
@@ -8859,8 +10062,256 @@ mod battle_tests {
             false,
             pc_w,
             lc_w,
+            false,
         );
         assert!(!in_bat && ex_w);
+    }
+
+    #[test]
+    fn a_battle_is_not_over_while_the_game_says_it_runs() {
+        let field = |score: f32, margin: f32| VisionEval {
+            proto_id: 0,
+            proto_name: "field_path_progress".to_string(),
+            screen_family: "field_overworld",
+            bottom_arena_family: "field_overworld",
+            score,
+            margin,
+            surprisal_z: 2.0,
+            pooled_768: vec![],
+            arena_768: vec![],
+            watchdog_triggered: false,
+            is_trap: false,
+            surface_sig: 0,
+            mean_luma: 0.55,
+            center_luma: 0.55,
+            bottom_left_luma: 0.72,
+            bottom_right_luma: 0.64,
+            bottom_white_frac: 0.01,
+            bottom_left_cool_frac: 0.01,
+            upper_right_white_frac: 0.0,
+            upper_text_frac: 0.0,
+        };
+        let (mut in_bat, mut bat_s, mut ow_s, mut nb_s) = (true, 0u8, 0u8, 0u8);
+        // An animation that looks like the field, even with full confidence.
+        for _ in 0..40 {
+            let (_, ex) = RustPilot::step_vis_in_battle(
+                &mut in_bat, &mut bat_s, &mut ow_s, &mut nb_s, 4, &field(0.97, 0.78), true, true,
+                false, true,
+            );
+            assert!(in_bat && !ex);
+        }
+        // The flag drops: the same frame now ends the battle at once.
+        let (_, ex) = RustPilot::step_vis_in_battle(
+            &mut in_bat, &mut bat_s, &mut ow_s, &mut nb_s, 4, &field(0.97, 0.78), true, false,
+            false, false,
+        );
+        assert!(!in_bat && ex);
+        // A flag that never drops does not trap the pilot forever.
+        in_bat = true;
+        let mut left_after = None;
+        for i in 0..255 {
+            let (_, ex) = RustPilot::step_vis_in_battle(
+                &mut in_bat, &mut bat_s, &mut ow_s, &mut nb_s, 4, &field(0.97, 0.78), true, false,
+                false, true,
+            );
+            if ex {
+                left_after = Some(i);
+                break;
+            }
+        }
+        assert_eq!(left_after, Some(199));
+    }
+
+    #[test]
+    fn restocking_counts_what_is_in_the_bag() {
+        // Every loss of the failed League run, as (potions left, money after it).
+        let buys = |have, money| {
+            let n = RustPilot::restock_amount(have, money);
+            if n >= RustPilot::RESTOCK_MIN { n } else { 0 }
+        };
+        assert_eq!(buys(14, 57_900), 6);
+        assert_eq!(buys(14, 36_600), 6);
+        assert_eq!(buys(0, 28_700), 19);
+        assert_eq!(buys(9, 12_750), 8);
+        assert_eq!(buys(1, 16_775), 11);
+        assert_eq!(buys(17, 57_900), 0, "three more are not worth the way");
+        assert_eq!(buys(30, 57_900), 0);
+        assert_eq!(buys(1, 3_344), 0);
+    }
+
+    #[test]
+    fn in_a_double_battle_the_partner_is_asked_second() {
+        let mon = |name: &str, hp: u32, mv: &str, pp: u32| {
+            json!({"species": name, "current_hp": hp, "max_hp": 200,
+                   "moves": [mv, "NONE", "NONE", "NONE"], "move_pp": [pp, 0, 0, 0]})
+        };
+        let st = |double: bool, phase: u32, partner_hp: u32| {
+            json!({"player": {"party": []}, "game": {"battle_info": {
+                "is_double_battle": double, "battle_phase": phase,
+                "player_pokemon": mon("Swampert", 200, "SURF", 9),
+                "partner_pokemon": mon("Gardevoir", partner_hp, "PSYCHIC", 8)}}})
+        };
+        let who = |s: &Value| battler_name(active_battler(s).unwrap()).to_string();
+        assert_eq!(who(&st(true, 2, 150)), "Swampert");
+        assert_eq!(who(&st(true, 5, 150)), "Gardevoir");
+        assert_eq!(who(&st(true, 5, 0)), "Swampert", "the partner is down");
+        assert_eq!(who(&st(false, 5, 150)), "Swampert", "single battle");
+    }
+
+    #[test]
+    fn a_talk_is_not_mistaken_for_a_menu() {
+        assert!(RustPilot::talk_outranks_menu_label(1, "field_overworld", false));
+        assert!(!RustPilot::talk_outranks_menu_label(0, "field_overworld", false));
+        assert!(!RustPilot::talk_outranks_menu_label(1, "bag_menu", false));
+        assert!(!RustPilot::talk_outranks_menu_label(1, "field_overworld", true));
+    }
+
+    #[test]
+    fn doors_between_rooms_of_one_map_are_recognised() {
+        assert!(RustPilot::is_same_map_door("GYM->warp:9:GYM@7,79", "GYM"));
+        assert!(!RustPilot::is_same_map_door("GYM->warp:1:TOWN@4,112", "GYM"));
+        assert!(!RustPilot::is_same_map_door("GYM->warp:1:OLDGYM2@4,112", "GYM"));
+        assert!(!RustPilot::is_same_map_door("GYM->border:up:ROUTE", "GYM"));
+    }
+
+    #[test]
+    fn a_lone_member_close_to_evolving_is_worth_training() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let dex = Gen3DexDb::load(&repo);
+        let party = |v: &[(&str, u32)]| {
+            json!({"player": {"party": v.iter()
+                .map(|(s, l)| json!({"species_name": s, "level": l})).collect::<Vec<_>>()}})
+        };
+        let want = |v: &[(&str, u32)]| RustPilot::level_worth_waiting_for(&party(v), &dex);
+        assert_eq!(want(&[("Torchic", 14)]), Some(16));
+        assert_eq!(want(&[("Torchic", 12)]), None, "too far away");
+        assert_eq!(want(&[("Combusken", 16)]), None);
+        assert_eq!(want(&[("Blaziken", 67)]), None);
+        assert_eq!(want(&[("Torchic", 14), ("Zigzagoon", 5)]), None);
+    }
+
+    #[test]
+    fn a_status_is_cured_with_an_item_that_fits() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let dex = Gen3DexDb::load(&repo);
+        let st = |status: &str, hp: u32, items: &[&str]| {
+            json!({"player": {
+                "party": [
+                    {"current_hp": 40, "max_hp": 40, "status": "OK"},
+                    {"current_hp": hp, "max_hp": 40, "status": status}
+                ],
+                "inventory": {"items": items.iter()
+                    .map(|n| json!({"name": n, "quantity": 2})).collect::<Vec<_>>()}}})
+        };
+        let find = |s: Value| RustPilot::status_cure_targets(&s, &dex);
+        assert_eq!(find(st("PARALYSIS", 30, &["Potion", "Full Heal"])), Some((1, 1)));
+        // The name as the game state gives it, not as the item table spells it.
+        assert_eq!(find(st("PARALYSIS", 30, &["Paralyze Heal"])), Some((0, 1)));
+        assert_eq!(find(st("POISON", 30, &["Parlyz Heal", "Potion"])), None);
+        assert_eq!(find(st("OK", 30, &["Full Heal"])), None);
+        assert_eq!(find(st("BURN", 0, &["Full Heal"])), None, "fainted");
+        // In a match only what keeps the member from acting is worth a turn, and the item
+        // made for it goes first.
+        let cure_at = |low: bool, status: &str, items: &[&str]| {
+            let s = st(status, 30, items);
+            let mon = s["player"]["party"][1].clone();
+            RustPilot::cure_in_battle(&s, &mon, &dex, low)
+        };
+        let cure = |status: &str, items: &[&str]| cure_at(false, status, items);
+        assert_eq!(cure_at(true, "FREEZE", &["Full Heal", "Full Restore"]), Some((1, true)));
+        assert_eq!(cure_at(true, "SLEEP", &["Hyper Potion", "Full Heal"]), Some((1, false)));
+        assert_eq!(cure("FREEZE", &["Hyper Potion", "Full Restore", "Full Heal"]), Some((2, false)));
+        assert_eq!(cure("SLEEP", &["Hyper Potion", "Full Restore"]), Some((1, true)));
+        assert_eq!(cure("FREEZE", &["Hyper Potion"]), None);
+        assert_eq!(cure("POISON", &["Full Heal"]), None);
+    }
+
+    #[test]
+    fn the_partner_on_the_field_is_no_reserve() {
+        let mon = |name: &str, hp: u32| json!({"species_name": name, "current_hp": hp, "max_hp": 150});
+        let st = |party: Value, partner: Value| {
+            json!({"player": {"party": party},
+                   "game": {"battle_info": {"player_pokemon": mon("Blaziken", 0), "partner_pokemon": partner}}})
+        };
+        let (down, left) = (mon("Swampert", 0), mon("Swampert", 80));
+        let duo = |third: &Value| json!([mon("Blaziken", 0), mon("Gardevoir", 115), third]);
+        assert!(!someone_in_reserve(&st(duo(&down), mon("Gardevoir", 115))));
+        assert!(someone_in_reserve(&st(duo(&left), mon("Gardevoir", 115))));
+        assert!(someone_in_reserve(&st(duo(&down), Value::Null)), "single battle");
+    }
+
+    #[test]
+    fn the_last_item_of_a_bag_can_be_seen_to_go() {
+        let bag = |items: Value| json!({"player": {"party": [{}], "inventory": {"items": items}}});
+        assert_eq!(RustPilot::item_pocket_total(&bag(json!([{"name": "Potion", "quantity": 1}]))), Some(1));
+        assert_eq!(RustPilot::item_pocket_total(&json!({"player": {"party": [{}]}})), Some(0), "empty");
+        assert_eq!(RustPilot::item_pocket_total(&json!({"player": {}})), None, "not read");
+    }
+
+    #[test]
+    fn a_move_that_strikes_twice_counts_twice() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let dex = Gen3DexDb::load(&repo);
+        assert_eq!(dex.move_value("", "DOUBLE KICK"), 60.0);
+        assert!(dex.move_value("", "DOUBLE KICK") > dex.move_value("", "EMBER"));
+    }
+
+    #[test]
+    fn party_order_and_fainting_are_not_level_ups() {
+        let party = |v: &[(&str, u32, u32)]| {
+            json!({"player": {"party": v.iter().map(|(s, l, h)| json!({
+                "species_name": s, "level": l, "current_hp": h, "max_hp": 200,
+                "moves": ["A", "B", "C", "D"], "move_pp": [5, 5, 5, 5]
+            })).collect::<Vec<_>>()}})
+        };
+        let a = party(&[("Swampert", 64, 0), ("Blaziken", 66, 200)]);
+        let b = party(&[("Blaziken", 66, 200), ("Swampert", 64, 90)]);
+        let c = party(&[("Blaziken", 67, 200), ("Swampert", 64, 90)]);
+        let sum = |s: &Value| RustPilot::party_level_sum(s);
+        assert!(!RustPilot::party_leveled_up(sum(&a), sum(&b)));
+        assert!(RustPilot::party_leveled_up(sum(&b), sum(&c)));
+        assert!(!RustPilot::party_leveled_up(sum(&c), sum(&b)));
+        // A member joined: the sum grew, nobody gained a level.
+        let d = party(&[("Blaziken", 67, 200), ("Swampert", 64, 90), ("Gardevoir", 64, 100)]);
+        assert!(!RustPilot::party_leveled_up(sum(&c), sum(&d)));
+        assert!(!RustPilot::party_leveled_up(None, sum(&a)));
+        assert!(!RustPilot::party_leveled_up(sum(&a), sum(&json!({}))));
+    }
+
+    #[test]
+    fn a_is_pressed_only_for_an_evolution_or_a_better_move() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let dex = Gen3DexDb::load(&repo);
+        let mon = |sp: &str, lv: u32, mv: [&str; 4]| {
+            json!({"player": {"party": [{"species_name": sp, "level": lv, "current_hp": 30,
+                "max_hp": 40, "moves": mv, "move_pp": [5, 5, 5, 5]}]}})
+        };
+        let old = ["SCRATCH", "GROWL", "FOCUS_ENERGY", "EMBER"];
+        let entry = |sp: &str, lv: u32| vec![(sp.to_string(), lv)];
+        let ask = |st: &Value, e: &[(String, u32)], fresh, trainer, paid| {
+            RustPilot::level_up_prompt_for(st, e, &dex, fresh, trainer, paid)
+        };
+        // No level gained in this battle.
+        let st = mon("Torchic", 15, old);
+        assert_eq!(ask(&st, &entry("Torchic", 15), true, false, false), LevelUpPrompt::None);
+        // Evolution after a wild battle, however long ago the level was gained.
+        let st = mon("Torchic", 16, old);
+        assert_eq!(ask(&st, &entry("Torchic", 15), false, false, false), LevelUpPrompt::PressA);
+        // Against a trainer it is due only once the prize is paid.
+        assert_eq!(ask(&st, &entry("Torchic", 15), false, true, false), LevelUpPrompt::None);
+        assert_eq!(ask(&st, &entry("Torchic", 15), false, true, true), LevelUpPrompt::PressA);
+        // Evolved: the new form is offered a better move than the first one.
+        let st = mon("Combusken", 16, ["PECK", "GROWL", "FOCUS_ENERGY", "EMBER"]);
+        assert_eq!(ask(&st, &entry("Torchic", 15), true, false, false), LevelUpPrompt::PressA);
+        let st = mon("Combusken", 16, ["DOUBLE_KICK", "GROWL", "FOCUS_ENERGY", "EMBER"]);
+        assert_eq!(ask(&st, &entry("Torchic", 15), true, false, false), LevelUpPrompt::None);
+        // One level later a peck must not replace the kick.
+        let st = mon("Combusken", 17, ["DOUBLE_KICK", "GROWL", "FOCUS_ENERGY", "EMBER"]);
+        assert_eq!(ask(&st, &entry("Combusken", 16), true, false, false), LevelUpPrompt::Decline);
+        assert_eq!(ask(&st, &entry("Combusken", 16), false, false, false), LevelUpPrompt::None);
+        // Fully evolved, nothing to learn: a level-up in a long match asks nothing.
+        let st = mon("Blaziken", 67, ["FLAMETHROWER", "BRICK_BREAK", "SKY_UPPERCUT", "BLAZE_KICK"]);
+        assert_eq!(ask(&st, &entry("Blaziken", 66), true, true, false), LevelUpPrompt::None);
     }
 
     #[test]
@@ -9053,6 +10504,7 @@ mod battle_tests {
             false,
             false,
             false,
+            false,
         );
         assert!(
             !in_bat && !ent && !ex,
@@ -9071,6 +10523,7 @@ mod battle_tests {
             true,
             false,
             false,
+            false,
         );
         assert!(!in_bat);
         assert_eq!(bat_s, 0);
@@ -9083,6 +10536,7 @@ mod battle_tests {
             &mut nb_s,
             1,
             &mk_v("battle_root", "battle_fight", 0.95, 0.70),
+            false,
             false,
             false,
             false,

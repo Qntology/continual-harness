@@ -1,0 +1,44 @@
+{
+  "all_passed": true,
+  "gpu_backend": "state-only (no vision/JEV)",
+  "offset_frames": 0,
+  "runner": "raon-pokepilot-red",
+  "schema": "red-rom-benchmark/1",
+  "stages": [
+    {
+      "badges": [
+        "Boulder",
+        "Cascade",
+        "Thunder",
+        "Rainbow",
+        "Soul",
+        "Marsh",
+        "Volcano",
+        "Earth"
+      ],
+      "battles_seen": 188,
+      "end_location": "HallOfFame",
+      "error": null,
+      "guide_finished": true,
+      "in_game_60fps_s": 7033.6,
+      "is_champion": true,
+      "max_iters": 25000,
+      "missing": [],
+      "passed": true,
+      "required": [
+        "INDIGO_PLATEAU",
+        "ELITE_FOUR_LORELEI",
+        "ELITE_FOUR_BRUNO",
+        "ELITE_FOUR_AGATHA",
+        "ELITE_FOUR_LANCE",
+        "CHAMPION"
+      ],
+      "stage": "11_league",
+      "steps": 4896,
+      "total_frames": 422016,
+      "wall_clock_s": 111.71
+    }
+  ],
+  "stages_passed": 1,
+  "stages_total": 1
+}

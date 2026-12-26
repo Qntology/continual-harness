@@ -1,0 +1,40 @@
+{
+  "all_passed": true,
+  "gpu_backend": "state-only (no vision/JEV)",
+  "offset_frames": 41,
+  "runner": "raon-pokepilot-red",
+  "schema": "red-rom-benchmark/1",
+  "stages": [
+    {
+      "badges": [
+        "Boulder",
+        "Cascade",
+        "Thunder",
+        "Rainbow",
+        "Soul",
+        "Marsh",
+        "Volcano"
+      ],
+      "battles_seen": 28,
+      "end_location": "CinnabarIsland",
+      "error": null,
+      "guide_finished": false,
+      "in_game_60fps_s": 1436.47,
+      "is_champion": false,
+      "max_iters": 12000,
+      "missing": [],
+      "passed": true,
+      "required": [
+        "CINNABAR_ISLAND",
+        "CINNABAR_GYM",
+        "VOLCANO_BADGE"
+      ],
+      "stage": "09_cinnabar",
+      "steps": 1312,
+      "total_frames": 86188,
+      "wall_clock_s": 25.1
+    }
+  ],
+  "stages_passed": 1,
+  "stages_total": 1
+}

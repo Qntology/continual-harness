@@ -544,6 +544,8 @@ struct Node {
     g: f32,
     x: i32,
     y: i32,
+    /// Elevation of the walker; 0 on maps with a single level.
+    e: u8,
 }
 
 impl Eq for Node {}
@@ -584,7 +586,18 @@ pub fn astar_path(
 
 /// 5-Group Pull/Push Potential-Field A*: includes Group 3 radial NPC/trainer/grass repulsion + Group 5 visit_heat repulsion
 /// and unconditional directed `blocked_moves` (e.g. one-sided escalator railings).
-pub fn astar_path_field(
+/// A floor switch rebuilds the walls, so a path that crosses one is not the planned path
+/// any more a step later: the pilot walked over two of them forty times in one gym. High,
+/// not forbidden, because a switch can be the only way through.
+const SWITCH_CROSS_COST: f32 = 40.0;
+
+/// Step between two elevations, which the game refuses. Any real way round is cheaper; a
+/// goal that seems reachable only like this stays a candidate, as before.
+const LEVEL_CROSS_COST: f32 = 400.0;
+
+/// The search without tables by tile. It allows a start outside the drawn map, as when the
+/// player steps over a border, and is what the faster one is tested against.
+fn astar_path_reference(
     map: &LiveMapData,
     goal: (i32, i32),
     blocked: &HashSet<(String, i32, i32)>,
@@ -638,32 +651,44 @@ pub fn astar_path_field(
         })
         .collect();
 
-    let mut dist: HashMap<(i32, i32), f32> = HashMap::new();
-    let mut prev: HashMap<(i32, i32), ((i32, i32), Button)> = HashMap::new();
+    // A tile below a bridge can be reached on either level, and the way on differs, so the
+    // elevation of the walker is part of the place.
+    type Place = (i32, i32, u8);
+    let levels = crate::elevation::current_for(&map.map_key, map.width, map.height);
+    let start: Place = (
+        sx,
+        sy,
+        levels.as_ref().map_or(0, |l| {
+            crate::elevation::walker_level(&map.map_key, l.at(sx, sy))
+        }),
+    );
+    let mut dist: HashMap<Place, f32> = HashMap::new();
+    let mut prev: HashMap<Place, (Place, Button)> = HashMap::new();
     let mut pq = BinaryHeap::new();
     let h0 = ((gx - sx).abs() + (gy - sy).abs()) as f32;
-    dist.insert((sx, sy), 0.0);
+    dist.insert(start, 0.0);
     pq.push(Node {
         f: h0,
         g: 0.0,
         x: sx,
         y: sy,
+        e: start.2,
     });
 
-    let mut best = (sx, sy);
+    let mut best = start;
     let mut best_h = (gx - sx).abs() + (gy - sy).abs();
 
-    while let Some(Node { g, x, y, .. }) = pq.pop() {
-        if g > *dist.get(&(x, y)).unwrap_or(&f32::INFINITY) {
+    while let Some(Node { g, x, y, e, .. }) = pq.pop() {
+        if g > *dist.get(&(x, y, e)).unwrap_or(&f32::INFINITY) {
             continue;
         }
         let hd = (gx - x).abs() + (gy - y).abs();
         if hd < best_h {
             best_h = hd;
-            best = (x, y);
+            best = (x, y, e);
         }
         if (x, y) == (gx, gy) {
-            best = (x, y);
+            best = (x, y, e);
             break;
         }
         for (dx, dy, btn) in [
@@ -697,6 +722,17 @@ pub fn astar_path_field(
                 continue;
             }
             let mut cost = 1.0f32;
+            if sym == '*' && !is_g {
+                cost += SWITCH_CROSS_COST;
+            }
+            if let Some(l) = &levels {
+                // Doors, stairs and ledges move the player by their own rules.
+                if !matches!(sym, 'D' | 'S' | '↓' | '←' | '→' | '↑')
+                    && crate::elevation::refuses(e, l.at(nx, ny))
+                {
+                    cost += LEVEL_CROSS_COST;
+                }
+            }
             if avoid_grass && sym == '~' {
                 cost += 6.0;
             }
@@ -734,15 +770,19 @@ pub fn astar_path_field(
                 cost += 0.5;
             }
             let ng = g + cost;
-            if ng < *dist.get(&(nx, ny)).unwrap_or(&f32::INFINITY) {
-                dist.insert((nx, ny), ng);
-                prev.insert((nx, ny), ((x, y), btn));
+            let ne = levels
+                .as_ref()
+                .map_or(0, |l| crate::elevation::after_step(e, l.at(nx, ny)));
+            if ng < *dist.get(&(nx, ny, ne)).unwrap_or(&f32::INFINITY) {
+                dist.insert((nx, ny, ne), ng);
+                prev.insert((nx, ny, ne), ((x, y, e), btn));
                 let f = ng + ((gx - nx).abs() + (gy - ny).abs()) as f32;
                 pq.push(Node {
                     f,
                     g: ng,
                     x: nx,
                     y: ny,
+                    e: ne,
                 });
             }
         }
@@ -752,7 +792,248 @@ pub fn astar_path_field(
     let mut cur = best;
     while let Some(&(p, b)) = prev.get(&cur) {
         path.push(b);
-        if p == (sx, sy) {
+        if p == start {
+            break;
+        }
+        cur = p;
+    }
+    path.reverse();
+    path
+}
+
+pub fn astar_path_field(
+    map: &LiveMapData,
+    goal: (i32, i32),
+    blocked: &HashSet<(String, i32, i32)>,
+    avoid_grass: bool,
+    visit_heat: Option<&HashMap<(String, i32, i32), f32>>,
+    blocked_moves: Option<&HashSet<(String, i32, i32, i32, i32)>>,
+) -> Vec<Button> {
+    let (sx, sy) = map.player;
+    if !(0..map.width).contains(&sx) || !(0..map.height).contains(&sy) {
+        return astar_path_reference(map, goal, blocked, avoid_grass, visit_heat, blocked_moves);
+    }
+    let gx = goal.0.clamp(0, map.width - 1);
+    let gy = goal.1.clamp(0, map.height - 1);
+    if (sx, sy) == (gx, gy) {
+        return vec![];
+    }
+
+    // The tables are asked for every neighbour of every tile, dozens of times per decision.
+    // With the map's name in their keys that meant three string copies per question, and
+    // half a second of planning in a city. So this map's part is laid out by tile first.
+    let tiles = (map.width * map.height) as usize;
+    let at = |x: i32, y: i32| (y * map.width + x) as usize;
+    let inside = |x: i32, y: i32| (0..map.width).contains(&x) && (0..map.height).contains(&y);
+    let mut heat = vec![0.0f32; if visit_heat.is_some() { tiles } else { 0 }];
+    for ((key, x, y), h) in visit_heat.into_iter().flatten() {
+        if *key == map.map_key && inside(*x, *y) {
+            heat[at(*x, *y)] = *h;
+        }
+    }
+    let mut shut = vec![false; tiles];
+    for (key, x, y) in blocked {
+        if *key == map.map_key && inside(*x, *y) {
+            shut[at(*x, *y)] = true;
+        }
+    }
+    let refused: HashSet<(i32, i32, i32, i32)> = blocked_moves
+        .into_iter()
+        .flatten()
+        .filter(|m| m.0 == map.map_key)
+        .map(|m| (m.1, m.2, m.3, m.4))
+        .collect();
+
+    let mut warp_set: HashSet<(i32, i32)> = map
+        .warps
+        .iter()
+        .flat_map(|w| [(w.x, w.y), resolve_warp_tile(map, w.x, w.y).0])
+        .filter(|&p| p != (sx, sy) && p != (gx, gy))
+        .collect();
+    // Border warps shifted onto extended edges leave 'D'/'S' tiles inside map.grid; penalize stepping onto them unintentionally,
+    // except a doorway 'D' mat directly adjacent to a 'D' goal (which is the entry tile for that door).
+    let goal_is_door = map.cell(gx, gy) == Some('D');
+    for y in 0..map.height {
+        for x in 0..map.width {
+            if matches!(map.cell(x, y), Some('D' | 'S'))
+                && (x, y) != (sx, sy)
+                && (x, y) != (gx, gy)
+                && !(goal_is_door
+                    && map.cell(x, y) == Some('D')
+                    && (x - gx).abs() + (y - gy).abs() == 1)
+            {
+                warp_set.insert((x, y));
+            }
+        }
+    }
+    let real_objs = map.real_objects();
+    for o in map.solid_obstacles() {
+        let p = (o.x, o.y);
+        if p != (sx, sy)
+            && p != (gx, gy)
+            && inside(p.0, p.1)
+            && heat.get(at(p.0, p.1)).is_none_or(|h| *h <= 0.0)
+        {
+            shut[at(p.0, p.1)] = true;
+        }
+    }
+    let mut warp_at = vec![false; tiles];
+    for (x, y) in warp_set {
+        if inside(x, y) {
+            warp_at[at(x, y)] = true;
+        }
+    }
+    // People push the path away within three tiles; elsewhere there is nobody to ask.
+    let mut near_someone = vec![false; tiles];
+    for o in &real_objs {
+        for (dx, dy) in (-3..=3).flat_map(|dx| (-3..=3).map(move |dy| (dx, dy))) {
+            if inside(o.x + dx, o.y + dy) {
+                near_someone[at(o.x + dx, o.y + dy)] = true;
+            }
+        }
+    }
+
+    // A tile below a bridge can be reached on either level, and the way on differs, so the
+    // elevation of the walker is part of the place.
+    type Place = (i32, i32, u8);
+    let levels = crate::elevation::current_for(&map.map_key, map.width, map.height);
+    let start: Place = (
+        sx,
+        sy,
+        levels.as_ref().map_or(0, |l| {
+            crate::elevation::walker_level(&map.map_key, l.at(sx, sy))
+        }),
+    );
+    let depth = if levels.is_some() { 16 } else { 1 };
+    let slot = |p: Place| p.2 as usize * tiles + at(p.0, p.1);
+    let mut dist = vec![f32::INFINITY; tiles * depth];
+    let mut prev: Vec<Option<(Place, Button)>> = vec![None; tiles * depth];
+    let mut pq = BinaryHeap::new();
+    let h0 = ((gx - sx).abs() + (gy - sy).abs()) as f32;
+    dist[slot(start)] = 0.0;
+    pq.push(Node {
+        f: h0,
+        g: 0.0,
+        x: sx,
+        y: sy,
+        e: start.2,
+    });
+
+    let mut best = start;
+    let mut best_h = (gx - sx).abs() + (gy - sy).abs();
+
+    while let Some(Node { g, x, y, e, .. }) = pq.pop() {
+        if g > dist[slot((x, y, e))] {
+            continue;
+        }
+        let hd = (gx - x).abs() + (gy - y).abs();
+        if hd < best_h {
+            best_h = hd;
+            best = (x, y, e);
+        }
+        if (x, y) == (gx, gy) {
+            best = (x, y, e);
+            break;
+        }
+        for (dx, dy, btn) in [
+            (0, -1, Button::Up),
+            (0, 1, Button::Down),
+            (-1, 0, Button::Left),
+            (1, 0, Button::Right),
+        ] {
+            let mut nx = x + dx;
+            let mut ny = y + dy;
+            let Some(sym) = map.cell(nx, ny) else {
+                continue;
+            };
+            let is_g = (nx, ny) == (gx, gy);
+            if !passable(sym, dx, dy, is_g) {
+                continue;
+            }
+            if !refused.is_empty() && refused.contains(&(x, y, nx, ny)) {
+                continue;
+            }
+            if !is_g && shut[at(nx, ny)] {
+                continue;
+            }
+            if !is_g && warp_at[at(nx, ny)] {
+                // A warp tile triggers on entry. Crossing one on the way to a
+                // different goal teleports the player away (stage_04: the path
+                // to B1F warp17 at (8,6) crossed warp2 at (8,9) -> 1F (9,9)).
+                // Block intermediate warps; the goal tile itself is allowed.
+                continue;
+            }
+            let mut cost = 1.0f32;
+            if sym == '*' && !is_g {
+                cost += SWITCH_CROSS_COST;
+            }
+            if let Some(l) = &levels {
+                // Doors, stairs and ledges move the player by their own rules.
+                if !matches!(sym, 'D' | 'S' | '↓' | '←' | '→' | '↑')
+                    && crate::elevation::refuses(e, l.at(nx, ny))
+                {
+                    cost += LEVEL_CROSS_COST;
+                }
+            }
+            if avoid_grass && sym == '~' {
+                cost += 6.0;
+            }
+            // Group 3: Radial soft repulsion from wandering NPCs & optional trainers
+            for o in real_objs.iter().filter(|_| near_someone[at(nx, ny)]) {
+                let d2 = (nx - o.x).pow(2) + (ny - o.y).pow(2);
+                if d2 > 0 {
+                    if o.movement_type.contains("WANDER") && d2 <= 4 {
+                        cost += 2.5 / (d2 as f32);
+                    }
+                    if avoid_grass
+                        && !o.trainer_type.is_empty()
+                        && o.trainer_type != "TRAINER_TYPE_NONE"
+                        && d2 <= 9
+                    {
+                        cost += 5.0 / (d2 as f32);
+                    }
+                }
+            }
+            // Group 5: Exploration & Stall Avoidance (anti-oscillation visit_heat Push)
+            if let Some(&h) = heat.get(at(nx, ny)) {
+                cost += 0.5 * h;
+            }
+            if matches!(sym, '↓' | '←' | '→' | '↑') {
+                nx += dx;
+                ny += dy;
+                if map.cell(nx, ny).is_none() {
+                    continue;
+                }
+                if (nx, ny) != (gx, gy) && warp_at[at(nx, ny)] {
+                    continue;
+                }
+                cost += 0.5;
+            }
+            let ng = g + cost;
+            let ne = levels
+                .as_ref()
+                .map_or(0, |l| crate::elevation::after_step(e, l.at(nx, ny)));
+            let next = slot((nx, ny, ne));
+            if ng < dist[next] {
+                dist[next] = ng;
+                prev[next] = Some(((x, y, e), btn));
+                let f = ng + ((gx - nx).abs() + (gy - ny).abs()) as f32;
+                pq.push(Node {
+                    f,
+                    g: ng,
+                    x: nx,
+                    y: ny,
+                    e: ne,
+                });
+            }
+        }
+    }
+
+    let mut path = Vec::new();
+    let mut cur = best;
+    while let Some((p, b)) = prev[slot(cur)] {
+        path.push(b);
+        if p == start {
             break;
         }
         cur = p;
@@ -1183,6 +1464,12 @@ pub struct DynamicWorldGraph {
     pub current_map: String,
     pub prev_map: String,
     pub current_step: u64,
+    /// Decisions on the field since the last milestone, badge or key item.
+    pub no_progress_ticks: u32,
+    pub cur_badges: u32,
+    /// Gym -> badge count at which it was left with nobody to fight. It opens with the
+    /// next badge; milestones of other places used to put it back on the planner's list.
+    pub fightless_arenas: HashMap<String, u32>,
     pub entry_warp_cooldown_until: u64,
     pub entry_border_hold_until: u64,
     /// Place to get back to after a detour, as (map, component), with the step
@@ -1301,6 +1588,9 @@ impl DynamicWorldGraph {
             current_map: String::new(),
             prev_map: String::new(),
             current_step: 0,
+            no_progress_ticks: 0,
+            cur_badges: 0,
+            fightless_arenas: HashMap::new(),
             entry_warp_cooldown_until: 0,
             entry_border_hold_until: 0,
             resume_comp: None,
@@ -1417,7 +1707,27 @@ impl DynamicWorldGraph {
                     self.prev_comp = Some(last.clone());
                 }
                 self.arrived_by = None;
-                if let Some(edge) = self.last_portal_edge.take() {
+                // The door the player last stood in moved it, whatever was planned since:
+                // a new goal picked while the door was still closing took the credit.
+                let planned = self.last_portal_edge.take();
+                let stood_in = self
+                    .last_player_tile
+                    .as_ref()
+                    // The tile the player landed on can be a passage as well, but it is not
+                    // the one it left by: a whole room is often crossed in one burst.
+                    .filter(|(m, px, py)| {
+                        *m == last.0 && self.entry_tile.get(m) != Some(&(*px, *py))
+                    })
+                    .and_then(|(m, px, py)| {
+                        self.edges
+                            .get(m)?
+                            .iter()
+                            .find(|e| {
+                                matches!(e.kind, DynamicEdgeKind::Warp { x, y } if (x, y) == (*px, *py))
+                            })
+                            .map(|e| (last.0.clone(), last.1, e.edge_id.clone()))
+                    });
+                if let Some(edge) = stood_in.or(planned) {
                     let cross_map = last.0 != comp.0;
                     if edge.0 == last.0 && (edge.1 == last.1 || cross_map) {
                         // We came through it, so it is open. A door that first
@@ -1603,13 +1913,34 @@ impl DynamicWorldGraph {
             .retain(|(m, x, y, _, _)| m != map_key || far(*x, *y));
     }
 
-    pub fn record_arena_whiteout(&mut self, arena_key: &str, party_lv: u32) -> u32 {
+    /// `train_to`: a level that is known to change the odds. It asks for training at
+    /// once, instead of after a second loss at the same strength, and until that level.
+    pub fn record_arena_whiteout(
+        &mut self,
+        arena_key: &str,
+        party_lv: u32,
+        train_to: Option<u32>,
+    ) -> u32 {
+        let has_training_ground = self
+            .grass_maps
+            .iter()
+            .any(|m| !self.arena_maps.contains(m));
         let entry = self
             .arena_whiteouts
             .entry(arena_key.to_string())
             .or_insert((0, 0));
         entry.0 += 1;
         entry.1 = entry.1.max(party_lv);
+        if !has_training_ground {
+            // Nowhere to train is known, so the next attempt is the training. Looking for
+            // a place led into a cave for a third of a failed run.
+            entry.0 = entry.0.min(1);
+            return entry.0;
+        }
+        if let Some(goal) = train_to.filter(|g| *g > party_lv) {
+            entry.0 = entry.0.max(2);
+            entry.1 = entry.1.max(goal - 1);
+        }
         entry.0
     }
 
@@ -1643,6 +1974,13 @@ impl DynamicWorldGraph {
             }
         }
         unlocked
+    }
+
+    /// A match lost more than once asked for training, and the level is there now.
+    pub fn arena_training_done(&self, party_lv: u32) -> bool {
+        self.arena_whiteouts
+            .values()
+            .any(|&(cnt, lv)| cnt >= 2 && lv > 0 && party_lv > lv)
     }
 
     pub fn arena_needs_grind(&self, map_key: &str, party_lv: u32) -> bool {
@@ -2344,6 +2682,12 @@ impl DynamicWorldGraph {
             self.pending_object_maps.remove(prev_map);
             self.open_frontier_maps.remove(prev_map);
             self.arena_retreat_maps.remove(prev_map);
+            // The next floor of the same place is no way out of it, and a trip to a nurse
+            // says nothing about who is left inside.
+            if !heal_committed && !self.arena_maps.contains(&self.current_map) {
+                self.fightless_arenas
+                    .insert(prev_map.to_string(), self.cur_badges);
+            }
             return;
         }
         if progressed
@@ -2353,6 +2697,10 @@ impl DynamicWorldGraph {
         {
             self.empty_exit_counts.remove(prev_map);
             self.epoch_exhausted_rooms.remove(prev_map);
+            if battled_inside {
+                // Somebody was there to fight after all.
+                self.fightless_arenas.remove(prev_map);
+            }
             return;
         }
         let vc = self.visit_counts.get(prev_map).copied().unwrap_or(0);
@@ -3293,6 +3641,13 @@ impl DynamicWorldGraph {
             if self.cleared_minor_rooms.contains(k)
                 || self.epoch_exhausted_rooms.contains(k)
                 || self.service_maps.contains(k)
+            {
+                continue;
+            }
+            // Left without a fight at this badge count and never lost there: nothing in
+            // it has changed.
+            if self.fightless_arenas.get(k) == Some(&self.cur_badges)
+                && !self.arena_whiteouts.contains_key(k)
             {
                 continue;
             }
@@ -4689,18 +5044,208 @@ mod warp_tests_2 {
     }
 
     #[test]
+    fn the_faster_search_finds_the_same_paths() {
+        // Pseudo-random maps with walls, water, grass, ledges, doors, people, blocked tiles
+        // and levels: every path must match the old search step for step.
+        let mut seed = 20_261_226u64;
+        let mut roll = move |n: u64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) % n
+        };
+        let mut found = 0;
+        for round in 0..400 {
+            let (w, h) = (6 + roll(20) as i32, 6 + roll(16) as i32);
+            let key = format!("MAZE{round}");
+            let glyphs: Vec<char> = "..........~~###W↓←→*D".chars().collect();
+            let grid: Vec<Vec<char>> = (0..h)
+                .map(|_| (0..w).map(|_| glyphs[roll(glyphs.len() as u64) as usize]).collect())
+                .collect();
+            let mut spot = || (roll(w as u64) as i32, roll(h as u64) as i32);
+            let (player, goal) = (spot(), spot());
+            let objects = (0..4)
+                .map(|i| {
+                    let (x, y) = spot();
+                    ObjInfo {
+                        x,
+                        y,
+                        graphics_id: "OBJ_EVENT_GFX_MAN_1".into(),
+                        movement_type: if i % 2 == 0 { "MOVEMENT_TYPE_WANDER_AROUND".into() } else { "MOVEMENT_TYPE_FACE_DOWN".into() },
+                        trainer_type: if i == 3 { "TRAINER_TYPE_NORMAL".into() } else { "TRAINER_TYPE_NONE".into() },
+                        range_x: 0,
+                        range_y: 0,
+                    }
+                })
+                .collect();
+            let blocked: HashSet<_> = (0..5).map(|i| { let (x, y) = spot(); (if i == 0 { "ELSEWHERE".to_string() } else { key.clone() }, x, y) }).collect();
+            let moves: HashSet<_> = (0..12).map(|_| { let (x, y) = spot(); (key.clone(), x, y, x + 1, y) }).collect();
+            let heat: HashMap<_, _> = (0..15).map(|i| { let (x, y) = spot(); ((key.clone(), x, y), i as f32 * 0.7) }).collect();
+            let map = LiveMapData {
+                location: key.clone(),
+                map_key: key.clone(),
+                player,
+                width: w,
+                height: h,
+                grid,
+                warps: vec![],
+                objects,
+                connections: vec![],
+                has_puzzle_tiles: false,
+            };
+            if round % 2 == 0 {
+                let raw: Vec<Vec<Vec<u8>>> = (0..h)
+                    .map(|_| (0..w).map(|_| vec![1, 0, 0, [3, 3, 3, 4, 0, 15][roll(6) as usize]]).collect())
+                    .collect();
+                crate::elevation::refresh(&serde_json::json!({"map": {"porymap": {"raw_tiles": raw}}}), &key);
+            }
+            let avoid = round % 3 == 0;
+            let (h_opt, m_opt) = ((round % 4 != 0).then_some(&heat), (round % 5 != 0).then_some(&moves));
+            let fast = astar_path_field(&map, goal, &blocked, avoid, h_opt, m_opt);
+            assert_eq!(fast, astar_path_reference(&map, goal, &blocked, avoid, h_opt, m_opt), "round {round}");
+            found += usize::from(!fast.is_empty());
+        }
+        assert!(found > 200, "most mazes lead somewhere: {found}");
+    }
+
+    #[test]
+    fn a_path_goes_round_a_change_of_elevation() {
+        let map = LiveMapData {
+            location: "BRIDGETOWN".into(),
+            map_key: "BRIDGETOWN".into(),
+            player: (0, 0),
+            width: 3,
+            height: 4,
+            grid: vec![vec!['.'; 3]; 4],
+            warps: vec![],
+            objects: vec![],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        let path = |m: &LiveMapData| {
+            astar_path_field(m, (0, 1), &HashSet::new(), false, None, None).len()
+        };
+        assert_eq!(path(&map), 1);
+        // The top row is a bridge (4), the yard below lies at 3; the stairs are at (2, 1).
+        let rows = [[4, 4, 4], [3, 3, 0], [3, 3, 3], [3, 3, 3]];
+        let raw: Vec<Vec<Vec<u8>>> = rows
+            .iter()
+            .map(|r| r.iter().map(|e| vec![1, 0, 0, *e]).collect())
+            .collect();
+        crate::elevation::refresh(
+            &serde_json::json!({"map": {"porymap": {"raw_tiles": raw}}}),
+            "BRIDGETOWN",
+        );
+        assert_eq!(path(&map), 5, "over the stairs");
+    }
+
+    #[test]
+    fn a_path_can_lead_down_and_under_the_bridge() {
+        // A bridge (4) crosses the way (3) in the middle column; the ladder (0) at the
+        // right end leads down. From the bridge to the yard north of it.
+        let rows = [[3, 3, 3, 3], [4, 15, 4, 0], [3, 3, 3, 3]];
+        let map = LiveMapData {
+            location: "TREETOWN".into(),
+            map_key: "TREETOWN".into(),
+            player: (0, 1),
+            width: 4,
+            height: 3,
+            grid: ["#.##", "....", "#..."].iter().map(|r| r.chars().collect()).collect(),
+            warps: vec![],
+            objects: vec![],
+            connections: vec![],
+            has_puzzle_tiles: false,
+        };
+        let raw: Vec<Vec<Vec<u8>>> = rows
+            .iter()
+            .map(|r| r.iter().map(|e| vec![1, 0, 0, *e]).collect())
+            .collect();
+        crate::elevation::refresh(
+            &serde_json::json!({"map": {"porymap": {"raw_tiles": raw}}}),
+            "TREETOWN",
+        );
+        let path = |m: &LiveMapData| {
+            astar_path_field(m, (1, 0), &HashSet::new(), false, None, None)
+        };
+        use Button::{Down, Left, Right, Up};
+        // Straight up from the crossing is refused: along, down the ladder, back below.
+        assert_eq!(path(&map), vec![Right, Right, Right, Down, Left, Left, Up, Up]);
+        // Standing on the crossing itself, the level decides.
+        let mut below = map.clone();
+        below.player = (1, 1);
+        crate::elevation::note_walker("TREETOWN", 1, 2);
+        crate::elevation::note_walker("TREETOWN", 1, 1);
+        assert_eq!(path(&below), vec![Up]);
+        crate::elevation::note_walker("TREETOWN", 0, 1);
+        crate::elevation::note_walker("TREETOWN", 1, 1);
+        assert_eq!(path(&below).len(), 7);
+    }
+
+    #[test]
+    fn training_starts_at_once_when_a_level_is_known_to_help() {
+        let mut g = DynamicWorldGraph::new();
+        g.arena_maps.insert("GYM".into());
+        g.grass_maps.insert("ROUTE".into());
+        assert_eq!(g.record_arena_whiteout("GYM", 14, Some(16)), 2);
+        assert!(g.any_arena_needs_grind(14));
+        assert!(g.any_arena_needs_grind(15), "one level is not enough");
+        assert!(!g.any_arena_needs_grind(16));
+        assert!(!g.arena_training_done(15));
+        assert!(g.arena_training_done(16));
+        g.on_party_level_up(16);
+        assert!(!g.arena_training_done(16), "announced once");
+    }
+
+    #[test]
+    fn no_training_is_asked_for_when_there_is_no_place_for_it() {
+        let mut g = DynamicWorldGraph::new();
+        g.arena_maps.insert("LEAGUE".into());
+        for lv in [66, 66, 67] {
+            assert_eq!(g.record_arena_whiteout("LEAGUE", lv, None), 1);
+        }
+        assert!(!g.any_arena_needs_grind(66));
+    }
+
+    #[test]
+    fn a_gym_left_without_a_fight_waits_for_the_next_badge() {
+        let mut g = DynamicWorldGraph::new();
+        let edge = |from: &str, to: &str| DynamicEdge {
+            edge_id: format!("{from}->warp:0:{to}@1,1"),
+            dest_key: to.into(),
+            kind: DynamicEdgeKind::Warp { x: 1, y: 1 },
+        };
+        g.edges.insert("TOWN".into(), vec![edge("TOWN", "GYM")]);
+        g.edges.insert("GYM".into(), vec![edge("GYM", "TOWN")]);
+        g.arena_maps.insert("GYM".into());
+        g.open_frontier_maps.insert("GYM".into());
+        g.cur_badges = 1;
+        let offered = |g: &DynamicWorldGraph| {
+            g.rank_cognitive_candidates("TOWN", false, 20, 6)
+                .iter()
+                .any(|k| k.contains("GYM"))
+        };
+        assert!(offered(&g));
+        g.record_indoor_exit_outcome("GYM", false, false, false);
+        // A milestone somewhere else re-opens rooms, but not this one.
+        g.epoch_exhausted_rooms.clear();
+        g.open_frontier_maps.insert("GYM".into());
+        assert!(!offered(&g));
+        g.cur_badges = 2;
+        assert!(offered(&g));
+    }
+
+    #[test]
     fn finished_training_reopens_the_arena_that_was_lost_twice() {
         let mut g = DynamicWorldGraph::new();
         g.arena_maps.insert("GYM".into());
+        g.grass_maps.insert("ROUTE".into());
         g.interacted_keys.insert("obj:GYM:5,2".into());
         g.interacted_keys.insert("obj:TOWN:1,1".into());
-        g.record_arena_whiteout("GYM", 15);
+        g.record_arena_whiteout("GYM", 15, None);
         // One loss: retry is handled by the retreat logic, no training needed.
         g.epoch_exhausted_rooms.insert("GYM".into());
         g.on_party_level_up(16);
         assert!(g.epoch_exhausted_rooms.contains("GYM"));
         // Second loss: training is required, then the arena must come back.
-        g.record_arena_whiteout("GYM", 16);
+        g.record_arena_whiteout("GYM", 16, None);
         assert!(g.arena_needs_grind("GYM", 16));
         g.on_party_level_up(17);
         assert!(!g.arena_needs_grind("GYM", 17));

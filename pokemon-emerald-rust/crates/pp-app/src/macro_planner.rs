@@ -220,6 +220,7 @@ impl MacroPlanner {
         macro_target: Option<&str>,
         room_exit_blocked: bool,
     ) -> Option<ExploreGoal> {
+        let _span = pp_bridge::perf::span("plan");
         self.revisit_candidates.remove(&map.map_key);
         let mut gate_mask = 0u8;
         for o in map.solid_obstacles() {

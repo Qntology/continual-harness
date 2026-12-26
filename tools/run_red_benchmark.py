@@ -15,6 +15,10 @@ Usage:
     python tools/run_red_benchmark.py --check       # prerequisites only
     python tools/run_red_benchmark.py --stage 01_starter
     python tools/run_red_benchmark.py --server-url http://127.0.0.1:8000
+    python tools/run_red_benchmark.py --offset-frames 41 --out reports/pass2.json
+
+The game stands still while the pilot decides, so a second run with the same offset is the
+same run again. Two independent passes need two offsets.
 """
 
 from __future__ import annotations
@@ -83,6 +87,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--server-url", default=None, help="use an already-running Red server")
     ap.add_argument("--stage", default=None, help="run only this split (e.g. 01_starter)")
     ap.add_argument("--max-iters", type=int, default=None, help="override manifest max_iters")
+    ap.add_argument("--offset-frames", type=int, default=0,
+                    help="idle frames after loading each split; changes the game's luck")
+    ap.add_argument("--manifest", type=pathlib.Path, default=MANIFEST)
+    ap.add_argument("--out", type=pathlib.Path, default=REPORT, help="report path")
     ap.add_argument("--save-next", action="store_true",
                     help="refresh the next split's start state after each pass")
     ap.add_argument("--check", action="store_true", help="prerequisites only, do not run")
@@ -167,20 +175,35 @@ def main(argv: list[str] | None = None) -> int:
             "--repo",
             str(REPO),
         ]
+        manifest, report = args.manifest.resolve(), args.out.resolve()
+        if args.max_iters is not None:
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+            for split in data["splits"]:
+                split["max_iters"] = args.max_iters
+            manifest = report.with_suffix(".manifest.json")
+            manifest.parent.mkdir(parents=True, exist_ok=True)
+            manifest.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        cmd += ["--manifest", str(manifest), "--out", str(report),
+                "--offset-frames", str(args.offset_frames)]
         if args.save_next:
             cmd.append("--save-next")
         if args.stage:
             cmd += ["--stage", args.stage]
         print("[bench] " + " ".join(cmd))
+        started = time.time()
         rc = subprocess.call(cmd, cwd=str(REPO))
-        if REPORT.is_file():
-            print(f"[bench] report: {REPORT}")
+        if not report.is_file() or report.stat().st_mtime < started - 2:
+            # An older report on disk used to be read out as the result of this run.
+            print(f"[bench] ABORTED: no new report, exit code {rc}", file=sys.stderr)
+            return rc or 2
+        if report.is_file():
+            print(f"[bench] report: {report}")
             try:
-                rep = json.loads(REPORT.read_text(encoding="utf-8"))
+                rep = json.loads(report.read_text(encoding="utf-8"))
                 print(
                     "[bench] summary: "
                     f"{rep.get('stages_passed')}/{rep.get('stages_total')} passed, "
-                    f"all_passed={rep.get('all_passed')}"
+                    f"all_passed={rep.get('all_passed')}, offset_frames={rep.get('offset_frames')}"
                 )
             except Exception as exc:  # noqa: BLE001
                 print(f"[bench] could not parse report: {exc}")

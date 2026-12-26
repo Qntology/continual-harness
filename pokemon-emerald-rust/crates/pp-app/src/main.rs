@@ -1,8 +1,11 @@
 //! `raon-pokepilot`: clean-room sidecar CLI (doctor / audit / synth-shards / bench / serve-bridge / replay).
 //! Talks to the original Python server over loopback only; never links an emulator or reads ROM graphics.
 
+mod battle_tactics;
 mod cognitive;
 mod dex_db;
+mod elevation;
+mod foe_plate;
 mod ice_puzzle;
 mod jev_vulkan;
 mod macro_planner;
