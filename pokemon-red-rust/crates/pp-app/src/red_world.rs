@@ -71,10 +71,29 @@ pub struct Move {
     pub accuracy: f64,
     pub kind: String,
     pub effect: i64,
+    /// Lands a critical hit almost always (the cartridge keeps a list of these).
+    pub crit: bool,
+}
+
+/// Worth of a move that nearly always lands a critical hit against one that sometimes
+/// does. The level counts twice then, but the badge boost on the attack does not.
+const SURE_CRIT: f64 = 1.5;
+
+/// Effects that make a move useless here: the user faints, the foe has to sleep, it hits
+/// one time in three, or the user rages on without a menu until the battle is over.
+const USELESS_EFFECTS: [i64; 4] = [7, 8, 38, 81];
+
+impl Move {
+    fn crit_worth(&self) -> f64 {
+        if self.crit { SURE_CRIT } else { 1.0 }
+    }
+    fn is_useless(&self) -> bool {
+        self.power <= 0.0 || USELESS_EFFECTS.contains(&self.effect)
+    }
 }
 
 /// Facts about the live game that change which edges are open.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Live {
     /// Sprites on the current map.
     pub occupied: HashSet<(i32, i32)>,
@@ -101,6 +120,13 @@ pub struct Live {
     pub avoid: HashSet<usize>,
 }
 
+impl Live {
+    /// The same facts, with every other map closed.
+    pub fn stay_on(&self, map: usize, maps: usize) -> Self {
+        Self { avoid: (0..maps).filter(|m| *m != map).collect(), ..self.clone() }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hop {
     Walk(Button),
@@ -124,6 +150,11 @@ fn text(v: &Value) -> String {
 
 fn int(v: &Value) -> i32 {
     v.as_i64().unwrap_or(0) as i32
+}
+
+/// One name or a list of them.
+fn names(v: &Value) -> Vec<String> {
+    v.as_str().map(|s| vec![s.to_string()]).unwrap_or_else(|| list(v).iter().map(text).collect())
 }
 
 fn list(v: &Value) -> &[Value] {
@@ -213,6 +244,7 @@ impl World {
                     accuracy: m["acc"].as_f64().unwrap_or(1.0),
                     kind: text(&m["type"]),
                     effect: m["effect"].as_i64().unwrap_or(0),
+                    crit: m["crit"].as_bool().unwrap_or(false),
                 },
             );
         }
@@ -234,7 +266,8 @@ impl World {
     /// Worth of a move outside any particular match-up.
     pub fn base_value(&self, mv: &str, types: &Value) -> f64 {
         let stab = |m: &Move| if list(types).iter().any(|t| t.as_str() == Some(&m.kind)) { 1.5 } else { 1.0 };
-        self.moves.get(mv).map_or(0.0, |m| m.power * m.accuracy * stab(m))
+        let useful = self.moves.get(mv).filter(|m| !m.is_useless());
+        useful.map_or(0.0, |m| m.power * m.accuracy * stab(m) * m.crit_worth())
     }
 
     /// Add the guide's `holes`: `[map, x, y, to_map, to_x, to_y]`.
@@ -330,6 +363,11 @@ impl World {
         self.moves.get(mv).is_some_and(|m| m.accuracy >= 0.9)
     }
 
+    /// Leaves the foe's HP alone, like GROWL.
+    pub fn is_harmless(&self, mv: &str) -> bool {
+        self.moves.get(mv).is_some_and(|m| m.power <= 0.0 && !USELESS_EFFECTS.contains(&m.effect))
+    }
+
     /// Damage `mv` does at least (lowest roll, no critical hit).
     pub fn sure_damage(&self, mv: &str, me: &Value, foe: &Value) -> f64 {
         let accuracy = self.moves.get(mv).map_or(1.0, |m| m.accuracy).max(0.01);
@@ -340,10 +378,7 @@ impl World {
     /// Expected damage of `mv` in arbitrary units (Gen 1 rules).
     pub fn move_value(&self, mv: &str, me: &Value, foe: &Value) -> f64 {
         let Some(m) = self.moves.get(mv) else { return 0.0 };
-        const SELF_KO: i64 = 7;
-        const DREAM_EATER: i64 = 8;
-        const OHKO: i64 = 38;
-        if m.power <= 0.0 || [SELF_KO, DREAM_EATER, OHKO].contains(&m.effect) {
+        if m.is_useless() {
             return 0.0;
         }
         let special = ["Water", "Grass", "Fire", "Ice", "Electric", "Psychic", "Dragon"]
@@ -360,7 +395,7 @@ impl World {
             .iter()
             .map(|t| self.chart.get(&(m.kind.clone(), text(t))).copied().unwrap_or(1.0))
             .product();
-        m.power * m.accuracy * stab * eff * ratio
+        m.power * m.accuracy * stab * eff * ratio * m.crit_worth()
     }
 
     /// Tiles from which pressing A talks to a sprite at `pos`, with the facing.
@@ -437,6 +472,36 @@ impl World {
         }
         let pick_up = if map == here && live.items.contains(&(nx, ny)) { FIELD_MOVE_COST } else { 0 };
         Some((n, STEP_COST + pick_up + if ch == '~' { live.grass_cost } else { 0 }))
+    }
+
+    /// Map of the spot nearest to the entrance of `goal`.
+    pub fn nearest_to(&self, goal: usize, live: &Live, spots: &HashMap<Node, Button>) -> Option<usize> {
+        let door = self.maps[goal].warps.first()?;
+        // Around the goal only those count who always stand there, such as a boulder.
+        let there = self.maps[goal].npcs.iter().filter(|n| n.stays).map(|n| n.pos).collect();
+        let nobody = Live { occupied: HashSet::new(), remembered: there, items: HashSet::new(), ..live.clone() };
+        let path = self.route((goal, door.x, door.y), &nobody, |n| spots.contains_key(&n))?;
+        path.last().map(|s| s.0 .0)
+    }
+
+    /// Map to head for among `spots`: the one chosen before while a way is left, else the
+    /// nearest. People who stand in the way are only known for the current map, so the
+    /// nearest place can change at a border and back again at the next step.
+    pub fn keep_choice(
+        &self,
+        at: Node,
+        live: &Live,
+        spots: &HashMap<Node, Button>,
+        kept: Option<usize>,
+    ) -> Option<usize> {
+        if spots.contains_key(&at) {
+            return Some(at.0);
+        }
+        let way = |only: Option<usize>| {
+            let path = self.route(at, live, |n| spots.contains_key(&n) && only.is_none_or(|m| n.0 == m))?;
+            path.last().map(|s| s.0 .0)
+        };
+        kept.and_then(|m| way(Some(m))).or_else(|| way(None))
     }
 
     /// Cheapest route from `start` to a node accepted by `goal`. The start
@@ -550,6 +615,9 @@ pub struct StoryStep {
     /// which the next one is known to be a neighbour of the last.
     pub search: Option<char>,
     pub near_after: String,
+    /// Where the search is worth starting, and which neighbour follows which find.
+    pub search_first: Vec<(i32, i32)>,
+    pub search_next: HashMap<(i32, i32), (i32, i32)>,
     pub avoid: Vec<String>,
     /// Boulder (its text id) to push onto a tile.
     pub push: String,
@@ -558,12 +626,17 @@ pub struct StoryStep {
     pub switches: Vec<(String, i32, i32)>,
     /// Goods to buy from the clerk talked to: name and wanted stock.
     pub buy: Vec<Goods>,
-    /// Item to sell to that clerk, one at a time, until none is left.
-    pub sell: String,
+    /// Items to sell to that clerk until none is left: they only fill the bag.
+    pub sell: Vec<String>,
     done: Value,
 }
 
 impl StoryStep {
+    /// Nothing but a conversation proves this step.
+    pub fn only_talk(&self) -> bool {
+        self.done.as_object().is_some_and(|r| r.len() == 1 && r.contains_key("talked"))
+    }
+
     /// Text that ends the step once it has been on screen.
     pub fn awaited_text(&self) -> Option<&str> {
         self.done["seen"].as_str()
@@ -580,6 +653,7 @@ impl StoryStep {
             "party_min" => list(&g["party"]).len() as i64 >= want.as_i64().unwrap_or(1),
             "item" => has_item(want.as_str().unwrap_or("")),
             "no_item" => !has_item(want.as_str().unwrap_or("")),
+            "none_of" => !names(want).iter().any(|n| has_item(n)),
             "talked" => talked,
             // Enough in the bag, or no money for one more.
             "stock" => list(want).iter().all(|w| missing_goods(st, &goods(w)) == 0),
@@ -600,8 +674,18 @@ fn goods(v: &Value) -> Goods {
     (text(&v[0]), v[1].as_i64().unwrap_or(1), v[2].as_i64().unwrap_or(1).max(1))
 }
 
-/// How many more to buy, within the player's means.
+/// Kinds of items the bag holds.
+pub const BAG_SLOTS: usize = 20;
+
+pub fn bag_is_full(st: &Value) -> bool {
+    list(&st["game"]["items"]).len() >= BAG_SLOTS
+}
+
+/// How many more to buy, within the player's means and what fits into the bag.
 pub fn missing_goods(st: &Value, (item, want, price): &Goods) -> i64 {
+    if bag_is_full(st) && stock_of(st, item) == 0 {
+        return 0; // the clerk refuses, again and again
+    }
     let affordable = st["game"]["money"].as_i64().unwrap_or(0) / price;
     (want - stock_of(st, item)).min(affordable).max(0)
 }
@@ -637,11 +721,16 @@ pub fn load_guide(repo: &Path, world: &mut World) -> Result<Vec<StoryStep>> {
             at: s["at"].is_array().then(|| (int(&s["at"][0]), int(&s["at"][1]))),
             search: s["search"].as_str().and_then(|t| t.chars().next()),
             near_after: text(&s["near_after"]),
+            search_first: list(&s["search_first"]).iter().map(|p| (int(&p[0]), int(&p[1]))).collect(),
+            search_next: list(&s["search_next"])
+                .iter()
+                .map(|p| ((int(&p[0]), int(&p[1])), (int(&p[2]), int(&p[3]))))
+                .collect(),
             avoid: list(&s["avoid"]).iter().map(text).collect(),
             push: text(&s["push"]),
             onto: (int(&s["onto"][0]), int(&s["onto"][1])),
             switches: list(&s["switches"]).iter().map(|w| (text(&w[0]), int(&w[1]), int(&w[2]))).collect(),
-            sell: text(&s["sell"]),
+            sell: names(&s["sell"]),
             buy: list(&s["buy"]).iter().map(goods).collect(),
             done: s["done"].clone(),
         })
@@ -703,6 +792,20 @@ mod tests {
     }
 
     #[test]
+    fn a_heal_trip_keeps_its_goal() {
+        let w = tiny();
+        let (a, b, c) = (w.find("A").unwrap(), w.find("B").unwrap(), w.find("C").unwrap());
+        let spots: HashMap<Node, Button> = HashMap::from([((b, 0, 0), Button::Up), ((c, 1, 1), Button::Up)]);
+        let live = Live::default();
+        assert_eq!(w.keep_choice((a, 0, 1), &live, &spots, None), Some(c), "the nearest");
+        assert_eq!(w.keep_choice((a, 0, 1), &live, &spots, Some(b)), Some(b), "chosen before");
+        let shut = Live { avoid: HashSet::from([b]), ..Live::default() };
+        assert_eq!(w.keep_choice((a, 0, 1), &shut, &spots, Some(b)), Some(c), "no way left");
+        assert_eq!(w.keep_choice((b, 0, 0), &live, &spots, Some(c)), Some(b), "already there");
+        assert_eq!(w.nearest_to(b, &live, &spots), Some(b), "next to the goal, not to the player");
+    }
+
+    #[test]
     fn move_value_applies_type_chart_and_stab() {
         let w = tiny();
         let me = json!({"attack": 10, "special": 10, "types": ["Fire", "Fire"]});
@@ -710,6 +813,41 @@ mod tests {
         assert!(w.move_value("EMBER", &me, &foe("Grass")) > w.move_value("TACKLE", &me, &foe("Grass")));
         assert_eq!(w.move_value("TACKLE", &me, &foe("Ghost")), 0.0);
         assert_eq!(w.move_value("NONE", &me, &foe("Grass")), 0.0);
+    }
+
+    #[test]
+    fn a_move_that_always_lands_a_critical_hit_beats_a_stronger_one() {
+        let w = World::from_json(&json!({"moves": {
+            "SLASH": {"power": 70, "acc": 1.0, "type": "Normal", "crit": true},
+            "STRENGTH": {"power": 80, "acc": 1.0, "type": "Normal"},
+            "DIG": {"power": 100, "acc": 1.0, "type": "Ground"}}}));
+        let fire = json!(["Fire", "Flying"]);
+        assert!(w.base_value("SLASH", &fire) > w.base_value("STRENGTH", &fire));
+        assert!(w.base_value("SLASH", &fire) > w.base_value("DIG", &fire));
+        let me = json!({"level": 50, "attack": 100, "special": 100, "types": ["Fire", "Flying"]});
+        let foe = json!({"stats": {"defense": 100, "special": 100}, "types": ["Water"]});
+        assert!(w.move_value("SLASH", &me, &foe) > w.move_value("STRENGTH", &me, &foe) * 1.2);
+    }
+
+    #[test]
+    fn a_move_that_takes_the_controls_away_is_never_used() {
+        let w = World::load(&repo()).unwrap();
+        let me = json!({"level": 27, "attack": 60, "special": 60, "types": ["Fire", "Fire"]});
+        let foe = json!({"stats": {"defense": 20, "special": 20}, "types": ["Normal"]});
+        assert_eq!(w.move_value("RAGE", &me, &foe), 0.0);
+        assert_eq!(w.base_value("RAGE", &json!(["Fire", "Fire"])), 0.0);
+        assert!(w.move_value("SCRATCH", &me, &foe) > 0.0);
+    }
+
+    #[test]
+    fn nothing_new_is_bought_for_a_full_bag() {
+        let mut items: Vec<Value> = (0..BAG_SLOTS).map(|i| json!({"name": format!("I{i}"), "quantity": 1})).collect();
+        let wish = ("REVIVE".to_string(), 2, 1500);
+        let st = |items: &[Value]| json!({"game": {"money": 9000, "items": items}});
+        assert_eq!(missing_goods(&st(&items), &wish), 0);
+        assert_eq!(missing_goods(&st(&items), &("I3".to_string(), 4, 1500)), 3, "more of the same fits");
+        items.pop();
+        assert_eq!(missing_goods(&st(&items), &wish), 2);
     }
 
     /// The shipped guide must name real maps and sprites, and every step must
@@ -725,7 +863,8 @@ mod tests {
             let map = w.find(&s.goto).unwrap_or_else(|| panic!("{}: unknown map", s.id));
             let path = w.route(at, &live, |n| n.0 == map);
             // Rooms without a way back open their doors only after a victory.
-            assert!(path.is_some() || at.0 == map || s.no_nurse, "{}: no route", s.id);
+            let closed = s.no_nurse && s.goto.ends_with("ROOM");
+            assert!(path.is_some() || at.0 == map || closed, "{}: no route", s.id);
             if let Some(p) = path {
                 at = p.last().unwrap().0;
             }

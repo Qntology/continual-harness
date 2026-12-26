@@ -7456,21 +7456,29 @@ pub fn run_red_splits(
             continue;
         }
 
-        client.reset_milestones()?;
-        client.load_state(&state_rel)?;
-        std::thread::sleep(std::time::Duration::from_millis(200));
-
-        if offset_frames > 0 {
-            client.post_action_timed(&[Button::Wait], "red_offset", None, Some(0), Some(offset_frames))?;
-            client.wait_queue_empty(45_000)?;
-        }
-
         let mut pilot = crate::red_pilot::RedPilot::new(&client, repo)?;
         let t0 = Instant::now();
-        if let Some(id) = split["guide_from"].as_str() {
-            pilot.start_guide_at(id)?;
+        let to_the_end = split["guide_to_end"].as_bool().unwrap_or(false);
+        // One failed request used to end the whole run without a report, and with it every
+        // split that had passed or was still to come.
+        let outcome = (|| -> Result<bool> {
+            client.reset_milestones()?;
+            client.load_state(&state_rel)?;
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            if offset_frames > 0 {
+                client.post_action_timed(&[Button::Wait], "red_offset", None, Some(0), Some(offset_frames))?;
+                client.wait_queue_empty(45_000)?;
+            }
+            if let Some(id) = split["guide_from"].as_str() {
+                pilot.start_guide_at(id)?;
+            }
+            pilot.run_until(&reqs, to_the_end, max_iters)
+        })();
+        let error = outcome.as_ref().err().map(|e| format!("{e:#}"));
+        if let Some(e) = &error {
+            println!("[RUST RED SPLIT {name}] ERROR {e}");
         }
-        let passed = pilot.run_until(&reqs, split["guide_to_end"].as_bool().unwrap_or(false), max_iters)?;
+        let passed = outcome.unwrap_or(false);
         if let Some(next) = split["save_next"].as_str().filter(|_| save_next && passed) {
             if let Some(dir) = repo.join(next).parent() {
                 std::fs::create_dir_all(dir)?;
@@ -7479,7 +7487,7 @@ pub fn run_red_splits(
         }
         let elapsed_s = t0.elapsed().as_secs_f64();
         let in_game_s = pilot.total_frames as f64 / 60.0;
-        let done = pilot.completed_set()?;
+        let done = pilot.completed_set().unwrap_or_default();
         let missing: Vec<String> = reqs_owned
             .iter()
             .filter(|r| !done.contains(r.as_str()))
@@ -7525,7 +7533,10 @@ pub fn run_red_splits(
             "total_frames": pilot.total_frames,
             "end_location": end_location,
             "badges": badges,
-            "is_champion": pilot.last_is_champion,
+            // The game's own flag is already set with the eighth badge.
+            "is_champion": to_the_end && pilot.guide_finished(),
+            "max_iters": max_iters,
+            "error": error,
         }));
     }
 
@@ -7533,7 +7544,8 @@ pub fn run_red_splits(
         .iter()
         .filter(|r| r["passed"].as_bool().unwrap_or(false))
         .count();
-    let all_ok = all_passed && passed_count == results.len();
+    // A name that matches no split must not read as a pass.
+    let all_ok = all_passed && !results.is_empty() && passed_count == results.len();
     let report = json!({
         "schema": "red-rom-benchmark/1",
         "runner": "raon-pokepilot-red",
