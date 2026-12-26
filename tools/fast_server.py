@@ -12,14 +12,23 @@ v4 improvements over v3:
 import io
 import json
 import os
+import struct as _struct
+import sys
 import threading
 import time as _real_time
+
+# No language model runs here, yet every button press rewrote its cost file (14 ms on
+# the shared disk). Values in memory are kept as before.
+os.environ.setdefault("LLM_METRICS_WRITE_ENABLED", "false")
 
 import numpy as _np
 from PIL import Image as _PILImage
 
 import mgba.core as _mgba_core
+import pydantic_core as _pydantic_core
+from fastapi import Response as _Response
 from mgba._pylib import ffi as _mgba_ffi
+from mgba._pylib import lib as _mgba_lib
 import pokemon_env.emulator as _pe_emu
 import pokemon_env.memory_reader as _pe_mr
 import server.app as _sa
@@ -300,13 +309,43 @@ def _quiet_print(*args, **kwargs):
 _sa.print = _quiet_print
 
 
+# Game frames that pass at least between two button batches. A menu needs some to open, and
+# the pilot used to give them without knowing: every request was held up for 50 ms on its way
+# in. Counted in frames, the pause no longer depends on how fast the PC or the network is.
+_MIN_IDLE_FRAMES = 60
+_MIN_IDLE_FRAMES_INTRO = 17
+_idle_frames = _MIN_IDLE_FRAMES
+
+
+def _pause_before_buttons(core, intro):
+    global _idle_frames
+    missing = (_MIN_IDLE_FRAMES_INTRO if intro else _MIN_IDLE_FRAMES) - _idle_frames
+    _idle_frames = 0
+    if missing <= 0 or core is None:
+        return
+    with _sa.memory_lock:
+        video = getattr(getattr(core, "_native", None), "video", None)
+        if video is not None:
+            video.frameskip = 49
+        for _ in range(missing):
+            core.run_frame()
+        if video is not None:
+            video.frameskip = 0
+            video.frameskipCounter = 0
+        _sa.frame_count_since_log += missing
+
+
 # 2. 50x Turbo step_environment: tight C bursts with frameskip=49, lossless end-frames
 def _turbo_step_environment(actions_pressed):
-    global _frame_idx, _last_obs_ts, _was_busy
+    global _frame_idx, _last_obs_ts, _was_busy, _idle_frames
     _frame_idx += 1
     busy_now = _is_busy() or bool(actions_pressed)
     core = getattr(_sa.env, "core", None)
     intro = _in_intro()
+    if busy_now and not _was_busy:
+        _pause_before_buttons(core, intro)
+    elif not busy_now:
+        _idle_frames += 1 if intro else 8
     extra = 0
     if not intro and core is not None:
         if actions_pressed and _sa.action_frames_remaining >= 2:
@@ -406,6 +445,27 @@ _JSON_MAP_CACHE = {}
 _orig_build_json_map = _pjb.build_json_map_for_llm
 
 
+def _keep_drawn_water(json_map):
+    """Take water back from the drawn map.
+
+    A few city maps are drawn by hand and name their water 'W', but the shared
+    conversion to tiles turns letters it does not know into floor. The pilot reads
+    the grid, so it kept walking into the sea.
+    """
+    drawn, grid = json_map.get("ascii"), json_map.get("grid")
+    if not isinstance(drawn, str) or not isinstance(grid, list):
+        return json_map
+    rows = drawn.split("\n")
+    if len(rows) != len(grid):
+        return json_map
+    fixed = []
+    for row, line in zip(grid, rows):
+        new = ["W" if c == "." and x < len(line) and line[x] == "W" else c for x, c in enumerate(row)]
+        fixed.append(new if isinstance(row, list) else "".join(new))
+    json_map["grid"] = fixed
+    return json_map
+
+
 def _close_false_floor(json_map):
     """Draw solid tiles as walls.
 
@@ -445,7 +505,7 @@ def _cached_build_json_map_for_llm(map_name, pokeemerald_root, badge_count=0, *a
     if cached is None:
         cached = _orig_build_json_map(map_name, pokeemerald_root, badge_count=badge_count, *args, **kwargs)
         if cached is not None:
-            cached = _close_false_floor(dict(cached))
+            cached = _close_false_floor(_keep_drawn_water(dict(cached)))
             _JSON_MAP_CACHE[key] = cached
     if cached is None:
         return None
@@ -458,37 +518,109 @@ def _cached_build_json_map_for_llm(map_name, pokeemerald_root, badge_count=0, *a
 _pjb.build_json_map_for_llm = _cached_build_json_map_for_llm
 
 _PORYMAP_INFO_CACHE = {}
-_orig_format_porymap_info = _reconciled_ps_format
+# The folder does not move, but finding it asked the disk a dozen times per request.
+_find_porymap_root = _ps._get_pokeemerald_root
+_porymap_root = None
+
+
+def _kept_porymap_root():
+    global _porymap_root
+    if _porymap_root is None:
+        _porymap_root = _find_porymap_root()
+    return _porymap_root
+
+
+_ps._get_pokeemerald_root = _kept_porymap_root
+
+
+def _map_info_key(location_name, player_coords, badges, reader, objects):
+    """Everything the formatted map depends on, or None when it must be built anew."""
+    from utils.mapping.dynamic_map_overlay import is_dynamic_location
+
+    if reader is None or is_dynamic_location(location_name):
+        return None
+    fields = ("current_x", "current_y", "x", "y", "local_id", "graphics_id", "movement_type", "flag", "source")
+    try:
+        with _sa.memory_lock:
+            save = reader._read_u32(reader.addresses.SAVE_BLOCK1_PTR)
+            flags = reader.read_memory(save + reader.addresses.SAVE_BLOCK1_FLAGS_OFFSET, 0x12C)
+        seen = tuple(tuple(str(o.get(f)) for f in fields) for o in (objects or []))
+        return (str(location_name), tuple(player_coords or ()), badges, bytes(flags), seen)
+    except Exception:
+        return None
+
+
+# Locations no map file was found for. The formatter then compares the name with all
+# 518 map folders, about a second per request, and finds nothing again.
+_NO_MAP_FILE = {}
+
+
+_DRAWN_MAP_LEVELS = {}
+
+
+def _tell_real_elevations(json_map, location_name):
+    """A few towns are drawn by hand, with elevation 3 on every tile. The pilot needs the real
+    ones: a rope bridge and the yard below it look alike, and the step between is refused.
+    Only what it is told changes; the drawn grid was made before and stays as it is."""
+    raw = json_map.get("raw_tiles")
+    folder = _ps.ROM_TO_PORYMAP_MAP.get(location_name)
+    if not raw or not folder or not json_map.get("ascii_from_override"):
+        return
+    if folder not in _DRAWN_MAP_LEVELS:
+        try:
+            root = _ps._get_pokeemerald_root()
+            layout = _pjb.PokeemeraldMapLoader(root).load_map(folder)["layout"]
+            _DRAWN_MAP_LEVELS[folder] = _pjb.PokeemeraldLayoutParser(root).parse_map_bin(layout)
+        except Exception as exc:
+            print(f"[FAST_SERVER] no elevations for {folder}: {exc}", flush=True)
+            _DRAWN_MAP_LEVELS[folder] = None
+    real = _DRAWN_MAP_LEVELS[folder]
+    if real and (len(real), len(real[0])) == (len(raw), len(raw[0])):
+        json_map["raw_tiles"] = [
+            [(*tile[:3], packed >> 12) for tile, packed in zip(row, real_row)]
+            for row, real_row in zip(raw, real)
+        ]
+
+
+def _orig_format_porymap_info(location_name, player_coords=None, *args, **kwargs):
+    if _NO_MAP_FILE.get(location_name, 0) >= 3:
+        return _ps.PorymapResult(context_parts=[])
+    result = _reconciled_ps_format(location_name, player_coords, *args, **kwargs)
+    if getattr(result, "json_map", None):
+        _tell_real_elevations(result.json_map, location_name)
+    # Only complete requests count, and only for names outside the table: a map that is
+    # found by its similar name must not be given up after one bad read.
+    if player_coords and location_name and location_name not in _ps.ROM_TO_PORYMAP_MAP:
+        if getattr(result, "json_map", None):
+            _NO_MAP_FILE.pop(location_name, None)
+        else:
+            _NO_MAP_FILE[location_name] = _NO_MAP_FILE.get(location_name, 0) + 1
+    return result
 
 
 def _cached_format_porymap_info(location_name, player_coords, memory_reader=None, runtime_object_events=None, *args, **kwargs):
-    if args or kwargs:
+    if args or set(kwargs) - {"badge_count"}:
         return _orig_format_porymap_info(
             location_name, player_coords, memory_reader=memory_reader,
             runtime_object_events=runtime_object_events, *args, **kwargs
         )
-    ev_sig = tuple(
-        (o.get("current_x"), o.get("current_y"), o.get("flag"))
-        for o in (runtime_object_events or [])
-        if isinstance(o, dict)
-    )
-    badges = 0
+    badges = ("given", kwargs["badge_count"]) if kwargs else 0
     try:
-        if memory_reader is not None and hasattr(memory_reader, "read_badges"):
+        if not kwargs and memory_reader is not None and hasattr(memory_reader, "read_badges"):
             with _sa.memory_lock:
                 b = memory_reader.read_badges()
             badges = len(b) if isinstance(b, (list, tuple, set)) else int(b or 0)
     except Exception:
         badges = 0
-    key = (str(location_name), tuple(player_coords) if player_coords else None, badges, ev_sig)
-    res = _PORYMAP_INFO_CACHE.get(key)
+    key = _map_info_key(location_name, player_coords, badges, memory_reader, runtime_object_events)
+    res = _PORYMAP_INFO_CACHE.get(key) if key else None
     if res is None:
         with _sa.memory_lock:
             res = _orig_format_porymap_info(
                 location_name, player_coords, memory_reader=memory_reader,
-                runtime_object_events=runtime_object_events,
+                runtime_object_events=runtime_object_events, **kwargs
             )
-        if res is not None:
+        if res is not None and key:
             if len(_PORYMAP_INFO_CACHE) >= 256:
                 _PORYMAP_INFO_CACHE.clear()
             _PORYMAP_INFO_CACHE[key] = res
@@ -499,6 +631,68 @@ def _cached_format_porymap_info(location_name, player_coords, memory_reader=None
 
 _ps._format_porymap_info = _cached_format_porymap_info
 _sf._format_porymap_info = _cached_format_porymap_info
+
+
+def _missing_map_names():
+    """Names for map ids the upstream enum lacks or gives to another map, from Porymap's own tables.
+
+    The reader calls an unknown map "Map_18_2B": no map file, no doors, no walls. Its indoor
+    groups 0x12 to 0x17 are off by one, so a rest house came with the walls, doors and people
+    of another house. A name stays only if it leads to this very map and is the one its doors use.
+    """
+    from pokemon_env.enums import MapLocation
+
+    def key(text):  # the way the pilot compares a place with a door that leads there
+        return "".join(c for c in text.upper() if c.isalnum()).removesuffix("ALT")
+
+    maps_dir = _ps._get_pokeemerald_root() / "data" / "maps"
+    groups = json.loads((maps_dir / "map_groups.json").read_text(encoding="utf-8"))
+    told = {int(m): m.name.replace("_", " ") for m in MapLocation}
+    names = {}
+    for bank, group in enumerate(groups["group_order"]):
+        for num, folder in enumerate(groups[group]):
+            old = told.get(bank << 8 | num, f"Map_{bank:02X}_{num:02X}")
+            if _ps.ROM_TO_PORYMAP_MAP.get(old) == folder and key(old) == key(folder):
+                continue
+            map_id = json.loads((maps_dir / folder / "map.json").read_text(encoding="utf-8"))["id"]
+            name = map_id[len("MAP_"):].replace("_", " ")
+            if _ps.ROM_TO_PORYMAP_MAP.setdefault(name, folder) == folder:
+                names[old] = name
+    return names
+
+
+try:
+    _MISSING_MAP_NAMES = _missing_map_names()
+except Exception as _exc:  # No Porymap data: keep the reader's own names.
+    print(f"[FAST_SERVER] map names not extended: {_exc}", flush=True)
+    _MISSING_MAP_NAMES = {}
+_orig_read_location = _pe_mr.PokemonEmeraldReader.read_location
+
+
+def _named_read_location(self):
+    name = _orig_read_location(self)
+    return _MISSING_MAP_NAMES.get(name, name)
+
+
+_pe_mr.PokemonEmeraldReader.read_location = _named_read_location
+
+_orig_read_player_name = _pe_mr.PokemonEmeraldReader.read_player_name
+
+
+def _any_player_name(self):
+    """A single letter is a name, too. The reader took it for none and reported the title
+    screen for the rest of the game: no map, no doors, and stage 01 never got out."""
+    name = _orig_read_player_name(self)
+    if name:
+        return name
+    try:
+        base = self._read_u32(self.addresses.SAVE_BLOCK2_PTR)
+        return self._decode_pokemon_text(self._read_bytes(base, 8)).strip() if base else name
+    except Exception:
+        return name
+
+
+_pe_mr.PokemonEmeraldReader.read_player_name = _any_player_name
 
 # 5. Frame-exact cache invalidation + thread-safe memory_lock around load_state & HTTP get_comprehensive_state
 _orig_inv = _pe_emu.EmeraldEmulator._invalidate_mem_cache
@@ -516,7 +710,7 @@ _orig_load_state = _pe_emu.EmeraldEmulator.load_state
 
 
 def _locked_load_state(self, *args, **kwargs):
-    global _last_obs_ts, _was_busy
+    global _last_obs_ts, _was_busy, _last_state
     with _sa.memory_lock:
         res = _orig_load_state(self, *args, **kwargs)
         self._cached_state_time = 0.0
@@ -527,6 +721,7 @@ def _locked_load_state(self, *args, **kwargs):
             mr._cached_behaviors_layout_sig = None
         _last_obs_ts = 0.0
         _was_busy = True
+        _last_state = None
         return res
 
 
@@ -549,9 +744,25 @@ def _locked_save_state(self, *args, **kwargs):
 _pe_emu.EmeraldEmulator.save_state = _locked_save_state
 
 
+def _frame_memo(reader):
+    """Results that hold until the next frame. The reader drops `_mem_cache` on every
+    frame, so the same dict means the same memory."""
+    memo = reader.__dict__.get("_frame_memo")
+    if memo is None or memo[0] is not reader._mem_cache:
+        memo = reader._frame_memo = (reader._mem_cache, {})
+    return memo[1]
+
+
 def _sync_layout_cache(reader):
     if reader is None:
         return None
+    memo = _frame_memo(reader)
+    if "layout" not in memo:
+        memo["layout"] = _check_layout(reader)
+    return memo["layout"]
+
+
+def _check_layout(reader):
     layout_base = reader.get_map_layout_base_address()
     if not layout_base:
         return None
@@ -648,11 +859,88 @@ def _synced_get_all_metatile_behaviors(self):
 
 _pe_mr.PokemonEmeraldReader.get_all_metatile_behaviors = _synced_get_all_metatile_behaviors
 
+# The same values with fewer calls. One request read 1,350 tiles through seven calls each
+# and 11,000 bytes one at a time, while the game had to wait for it.
+_BEHAVIORS = []
+for _byte in range(256):
+    try:
+        _BEHAVIORS.append(_pe_mr.MetatileBehavior(_byte))
+    except ValueError:
+        _BEHAVIORS.append(_pe_mr.MetatileBehavior.NORMAL)
+_ROM_REGIONS = {}
+
+
+def _keep_rom_region(cls):
+    """The cartridge never changes, but its 16 MB were copied again after every frame."""
+    fresh = cls._get_memory_region
+
+    def region(self, region_id):
+        if region_id < 8:
+            return fresh(self, region_id)
+        if region_id not in _ROM_REGIONS:
+            _ROM_REGIONS[region_id] = fresh(self, region_id)
+        return _ROM_REGIONS[region_id]
+
+    cls._get_memory_region = region
+
+
+_keep_rom_region(_pe_mr.PokemonEmeraldReader)
+_keep_rom_region(_pe_emu.EmeraldEmulator)
+_orig_read_bytes = _pe_mr.PokemonEmeraldReader._read_bytes
+_orig_read_map_metatiles = _pe_mr.PokemonEmeraldReader.read_map_metatiles
+_orig_read_map_window = _pe_mr.PokemonEmeraldReader._read_map_data_internal
+
+
+def _sliced_read_bytes(self, address, length):
+    try:
+        region = self._get_memory_region(address >> _mgba_lib.BASE_OFFSET)
+        start = address & (len(region) - 1)
+        if 0 < length and start + length <= len(region):
+            return bytes(region[start:start + length])
+    except Exception:
+        pass
+    return _orig_read_bytes(self, address, length)
+
+
+def _block_read_map_metatiles(self, x_start=0, y_start=0, width=None, height=None):
+    base, map_width, map_height = self._map_buffer_addr, self._map_width, self._map_height
+    if base and map_width and map_height and x_start >= 0 and y_start >= 0:
+        w = min(map_width if width is None else width, map_width - x_start)
+        h = min(map_height if height is None else height, map_height - y_start)
+        behaviors = self.get_all_metatile_behaviors()
+        if w > 0 and h > 0 and len(behaviors) == 0x400:
+            rows = []
+            for y in range(y_start, y_start + h):
+                raw = self._read_bytes(base + 2 * (x_start + y * map_width), 2 * w)
+                rows.append([
+                    (v & 0x3FF, _BEHAVIORS[behaviors[v & 0x3FF]], (v & 0xC00) >> 10, (v & 0xF000) >> 12)
+                    for v in _struct.unpack(f"<{w}H", raw)
+                ])
+            return rows
+    return _orig_read_map_metatiles(self, x_start, y_start, width, height)
+
+
+def _read_map_window_once(self, radius=7):
+    memo = _frame_memo(self)
+    key = ("window", radius, self._map_buffer_addr, self._map_width, self._map_height)
+    if key not in memo:
+        rows = _orig_read_map_window(self, radius)
+        if not rows:
+            return rows
+        memo[key] = rows
+    return [list(row) for row in memo[key]]
+
+
+_pe_mr.PokemonEmeraldReader._read_bytes = _sliced_read_bytes
+_pe_mr.PokemonEmeraldReader.read_map_metatiles = _block_read_map_metatiles
+_pe_mr.PokemonEmeraldReader._read_map_data_internal = _read_map_window_once
+
 # The upstream reader reports party slot 0 as the active battler. After a switch
 # that is the fainted lead, so the pilot saw "active HP 0" for the rest of the
 # fight: it reopened the party menu every turn and skipped heals. gBattleMons
 # follows gBattlersCount (0x0202406C) and holds the mon that is really out.
 _G_BATTLE_MONS = 0x02024084
+_BATTLE_MON_SIZE = 0x58
 _BATTLE_MON_LEVEL, _BATTLE_MON_MAX_HP = 0x2A, 0x2C
 _orig_battle_info = _pe_mr.PokemonEmeraldReader.read_comprehensive_battle_info
 
@@ -667,23 +955,8 @@ def _pick_active_mon(party, species, level, max_hp):
     return hits[0] if len(hits) == 1 else None
 
 
-def _active_battle_info(self):
-    info = _orig_battle_info(self)
-    shown = (info or {}).get("player_pokemon")
-    if not shown:
-        return info
-    try:
-        species = self._read_u16(_G_BATTLE_MONS)
-        level = self._read_u8(_G_BATTLE_MONS + _BATTLE_MON_LEVEL)
-        max_hp = self._read_u16(_G_BATTLE_MONS + _BATTLE_MON_MAX_HP)
-        if (level, max_hp) == (shown["level"], shown["max_hp"]):
-            return info
-        mon = _pick_active_mon(self.read_party_pokemon(), species, level, max_hp)
-    except Exception:
-        return info
-    if mon is None:
-        return info
-    info["player_pokemon"] = {
+def _battler_dict(mon):
+    return {
         "species": mon.species_name,
         "nickname": mon.nickname or mon.species_name,
         "level": mon.level,
@@ -696,19 +969,70 @@ def _active_battle_info(self):
         "move_pp": mon.move_pp,
         "is_fainted": mon.current_hp == 0,
     }
+
+
+def _partner_battler(self):
+    """Our own second member in a double battle (battler 2), or None."""
+    base = _G_BATTLE_MONS + 2 * _BATTLE_MON_SIZE
+    mon = _pick_active_mon(
+        self.read_party_pokemon(),
+        self._read_u16(base),
+        self._read_u8(base + _BATTLE_MON_LEVEL),
+        self._read_u16(base + _BATTLE_MON_MAX_HP),
+    )
+    return _battler_dict(mon) if mon is not None else None
+
+
+def _active_battle_info(self):
+    info = _orig_battle_info(self)
+    shown = (info or {}).get("player_pokemon")
+    if not shown:
+        return info
+    if info.get("is_double_battle"):
+        try:
+            info["partner_pokemon"] = _partner_battler(self)
+        except Exception:
+            info["partner_pokemon"] = None
+    try:
+        species = self._read_u16(_G_BATTLE_MONS)
+        level = self._read_u8(_G_BATTLE_MONS + _BATTLE_MON_LEVEL)
+        max_hp = self._read_u16(_G_BATTLE_MONS + _BATTLE_MON_MAX_HP)
+        if (level, max_hp) == (shown["level"], shown["max_hp"]):
+            return info
+        mon = _pick_active_mon(self.read_party_pokemon(), species, level, max_hp)
+    except Exception:
+        return info
+    if mon is None:
+        return info
+    info["player_pokemon"] = _battler_dict(mon)
     return info
 
 
 _pe_mr.PokemonEmeraldReader.read_comprehensive_battle_info = _active_battle_info
 
 _orig_get_state = _pe_emu.EmeraldEmulator.get_comprehensive_state
+# sLockFieldControls: 1 while a script, a menu, a door or the return from a battle holds
+# the controls on the field. Found by comparing memory with the menu open and closed.
+_FIELD_CONTROLS_LOCKED = 0x03000F2C
+_last_state = None
 
 
 def _fast_get_state(self, screenshot=None):
+    global _last_state
     if threading.current_thread() is _main_thread:
         return {"player": {}}
+    # /action asks twice for the state, only for its own log and the milestones. What the
+    # pilot was just told is good enough; two full reads held the game up for 75 ms.
+    if _last_state is not None and sys._getframe(1).f_code.co_name == "take_action":
+        return _last_state
     with _sa.memory_lock:
-        return _orig_get_state(self, screenshot=screenshot)
+        state = _orig_get_state(self, screenshot=screenshot)
+        try:
+            state["game"]["controls_locked"] = self.read_u8(_FIELD_CONTROLS_LOCKED) != 0
+        except Exception:
+            pass
+    _last_state = {k: v for k, v in state.items() if k not in ("map", "visual")}
+    return state
 
 
 _pe_emu.EmeraldEmulator.get_comprehensive_state = _fast_get_state
@@ -741,6 +1065,23 @@ def _fast_pil_save(self, fp, format=None, **params):
 
 
 _PILImage.Image.save = _fast_pil_save
+
+
+# 7. The generic encoder walks 80 KB of state in Python (17 ms); the compiled one writes
+# the same JSON.
+def _encode_natively(path):
+    for route in _sa.app.router.routes:
+        if getattr(route, "path", None) == path:
+            handler = route.dependant.call
+
+            async def encoded(_handler=handler):
+                return _Response(_pydantic_core.to_json(await _handler()), media_type="application/json")
+
+            route.dependant.call = encoded
+
+
+_encode_natively("/state")
+_encode_natively("/mcp/get_map_data")
 
 
 if __name__ == "__main__":

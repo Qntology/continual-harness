@@ -1166,6 +1166,17 @@ fn enumerate_candidates(
         if graph.blocked_edges.contains(&e.edge_id) {
             continue;
         }
+        if let DynamicEdgeKind::Warp { x, y } = &e.kind {
+            // A trainer stands in this hole or doorway, so it cannot be entered now.
+            let held = map.objects.iter().any(|o| {
+                (o.x, o.y) == (*x, *y)
+                    && o.trainer_type.starts_with("TRAINER_TYPE_")
+                    && o.trainer_type != "TRAINER_TYPE_NONE"
+            });
+            if held && solid_set.contains(&(*x, *y)) {
+                continue;
+            }
+        }
         let Some(mut g) = graph.resolve_edge_goal(map, &e) else {
             continue;
         };
@@ -1842,16 +1853,21 @@ pub fn select_goal_sds(
         1.0
     };
 
+    // While training is the errand, a half-empty bag must not hand the turn to houses that
+    // were never opened: one potion left sent the pilot through three of them first.
+    let shop_cut = if grind_mode { 0.20 } else { 0.65 };
+    let house_cut = if grind_mode { 1.0 - shop_cut * eff_su } else { 1.0 };
     let row_weights = [
         (eff_hu + ctx.row_boost[0]).clamp(0.0, 1.0),
         (0.88 * eff_su + ctx.row_boost[1] * (1.0 - eff_hu)).clamp(0.0, 0.96),
-        ((0.98 * arena_f + ctx.row_boost[2]) * (1.0 - eff_hu) * (1.0 - 0.65 * eff_su))
+        ((0.98 * arena_f + ctx.row_boost[2]) * (1.0 - eff_hu) * (1.0 - shop_cut * eff_su))
             .clamp(0.0, 1.0),
         ((0.92 + ctx.row_boost[3]) * (1.0 - 0.78 * eff_hu) * (1.0 - service_interior_f))
             .clamp(0.0, 1.0),
-        (0.88 * (1.0 - 0.72 * eff_hu)
+        ((0.88 * (1.0 - 0.72 * eff_hu)
             + 0.10 * svc_exit_boost
             + ctx.row_boost[4] * (1.0 - 0.72 * eff_hu))
+            * house_cut)
             .clamp(0.0, 1.0),
         ((0.94 * has_macro_f + ctx.row_boost[5])
             * (1.0 - eff_hu)
@@ -1947,6 +1963,16 @@ pub fn select_goal_sds(
         }
     }
 
+    let nearest_new_border = cands
+        .iter()
+        .filter(|c| {
+            matches!(&c.kind, CandKind::Edge { edge, .. }
+                if matches!(edge.kind, DynamicEdgeKind::Border { .. })
+                    && graph.visit_counts.get(&edge.dest_key).copied().unwrap_or(0) == 0
+                    && !graph.completed_map_keys.contains(&edge.dest_key))
+        })
+        .map(|c| c.path_len)
+        .min();
     for (c_idx, cand) in cands.iter().enumerate() {
         let same_comp_uturn_damp = if let CandKind::Edge {
             edge,
@@ -2105,7 +2131,8 @@ pub fn select_goal_sds(
                         / ((1.0 + 0.01 * cand.path_len as f32) * (1.0 + 0.85 * *heat))
                 }
                 CandKind::GrassTile { heat } if grind_mode => {
-                    0.95 / (1.0 + 0.025 * cand.path_len as f32 + 0.12 * heat)
+                    // Known grass 59 tiles away lost to a door that had not been opened.
+                    0.95 / (1.0 + 0.006 * cand.path_len as f32 + 0.12 * heat)
                 }
                 CandKind::InteractObj { .. }
                     if !grind_mode
@@ -2132,8 +2159,10 @@ pub fn select_goal_sds(
                         let is_border_f =
                             matches!(edge.kind, DynamicEdgeKind::Border { .. }) as u8 as f32;
                         let f_grass_hop =
-                            (valid_hop(cur_d_grass, *d_grass, min_d_grass) as u8 as f32) * 0.85
-                                / (1.0 + 0.25 * (*d_grass + 1) as f32);
+                            // Training is the errand now: unvisited houses on the way
+                            // (0.68-0.77) must not win against the grass next door.
+                            (valid_hop(cur_d_grass, *d_grass, min_d_grass) as u8 as f32) * 0.98
+                                / (1.0 + 0.04 * *d_grass as f32);
                         let f_border_unvis = is_border_f * ((vc == 0) as u8 as f32) * 0.60;
                         let s2 = f_grass_hop.max(f_border_unvis);
                         if s2 > 0.01 {
@@ -2317,8 +2346,23 @@ pub fn select_goal_sds(
                         * has_macro_f
                         * macro_info_damp
                         * (ctx.row_boost[5] / 0.25).clamp(0.0, 1.0);
+                // Without progress for a long time, an unseen building at hand comes before
+                // an unseen border at least twice as far. The far one used to win and cost
+                // up to 1,100 steps, with the next step of the story behind the near door.
+                let near_door = graph.no_progress_ticks >= 360
+                    && !map.connections.is_empty()
+                    && !is_town_hub
+                    && matches!(edge.kind, DynamicEdgeKind::Warp { .. })
+                    && vc == 0
+                    && !*is_entry
+                    && is_svc_f < 0.5
+                    && is_cleared_f < 0.5
+                    && nearest_new_border.is_some_and(|b| cand.path_len * 2 <= b);
+                let f_near_door = (near_door as u8 as f32) * 0.90
+                    / (1.0 + 0.0012 * cand.path_len as f32);
                 let u_novel = novelty_f
                     * f_town_bldg
+                        .max(f_near_door)
                         .max(f_border)
                         .max(f_untried_door)
                         .max(f_generic_warp)
@@ -2626,7 +2670,11 @@ pub fn select_goal_sds(
                 .or_default()
                 .extend(inner.iter().map(|&(_, i)| cands[i].key.clone()));
         }
+        // Standing in the chosen doorway already: it is about to move the player.
+        let in_doorway = matches!(&cands[win_c].kind, CandKind::Edge { edge, .. }
+            if matches!(edge.kind, DynamicEdgeKind::Warp { x, y } if (x, y) == map.player));
         if resume_hop.is_none()
+            && !in_doorway
             && inner.iter().any(|&(_, i)| i == win_c)
             && !sds.is_untried_passage(&cands[win_c].key)
         {
@@ -4456,8 +4504,9 @@ mod axis1_arena_tests {
                     y: 4,
                     dest_map: "OUTSIDE".into(),
                 },
+                // Beside the trainer at (2, 1): a passage somebody stands in is not offered.
                 WarpInfo {
-                    x: 2,
+                    x: 3,
                     y: 1,
                     dest_map: "ARENA".into(),
                 },

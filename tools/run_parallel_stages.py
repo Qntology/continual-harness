@@ -198,6 +198,10 @@ def start_wsl_servers(ports: list[int], initial_load_state: str, log_dir: Path, 
             f"exec /opt/pokevenv/bin/python -u tools/fast_server.py "
             f"--game emerald --port {port} --no-ocr --load-state {initial_load_state}"
         )
+        # A server names its cache after the second it starts in, so a group started together
+        # shared one milestone file and wiped it: half of the groups began without theirs.
+        # One stream, because wsl.exe writes the two over each other in the log.
+        bash_cmd = f"export RUN_NAME=p{port}; {bash_cmd} 2>&1"
         proc = subprocess.Popen(
             ["wsl.exe", "-d", "PokeUbuntu", "--", "bash", "-c", bash_cmd],
             stdout=log_f,
